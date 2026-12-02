@@ -173,9 +173,7 @@ impl App {
                 self.save_prefs_soon();
             }
             Level::Brightness => {
-                if let Some(b) = &self.energy.backlight {
-                    let _ = b.set_percent((value * 100.0).round() as u8);
-                }
+                self.set_brightness_fraction(value);
             }
         }
         if let Some(ui) = self.ui() {
@@ -247,7 +245,7 @@ impl App {
             if let Some(image) = self.live.thumb_cache.nearest(target) {
                 p.set_scrub_image(image.clone());
             }
-        } else if let Some(thumbs) = &self.live.thumbs {
+        } else if let Some(thumbs) = self.live.thumbnails() {
             thumbs.request(target);
         }
         p.set_scrub_fine(preview.is_some_and(|p| p.fine));
@@ -292,7 +290,7 @@ impl App {
     }
 
     pub(crate) fn sync_previews_power(&self) {
-        if let Some(thumbs) = &self.live.thumbs {
+        if let Some(thumbs) = self.live.thumbnails() {
             thumbs.set_paused(self.previews_paused());
         }
     }
@@ -303,7 +301,7 @@ impl App {
         }
         self.view.scrub = Some(fraction);
         self.show_scrub(fraction as f64 * self.live.state.duration, None);
-        self.sync_player();
+        self.sync_player_fast();
     }
 
     pub(crate) fn seek_commit(&mut self, fraction: f32) {

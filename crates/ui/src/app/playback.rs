@@ -5,6 +5,22 @@ use mio_ui_state::prefs::OpenEpisode;
 
 const RESUME_MODAL: &str = "resume";
 
+impl super::PlayerLive {
+    pub(super) fn start_thumbnails(&self) -> Option<&mio_player::Thumbnailer> {
+        self.thumbs
+            .get_or_init(|| {
+                mio_player::Thumbnailer::new(|frame| super::post(move |app| app.thumb_ready(frame)))
+                    .map_err(|e| eprintln!("mio: no seek previews: {e:#}"))
+                    .ok()
+            })
+            .as_ref()
+    }
+
+    pub(super) fn thumbnails(&self) -> Option<&mio_player::Thumbnailer> {
+        self.thumbs.get().and_then(Option::as_ref)
+    }
+}
+
 impl App {
     pub(super) fn start(&mut self, path: PathBuf, series: Option<usize>) {
         self.files.clear_pending_details();
@@ -21,6 +37,7 @@ impl App {
     }
 
     pub(super) fn begin(&mut self, what: Playable, series: Option<usize>) {
+        self.hero_timer.stop();
         self.save_progress(false);
         let (path, stream) = match what {
             Playable::File(path) => (path, None),
@@ -44,7 +61,9 @@ impl App {
         self.live.thumb_cache.clear();
         self.apply_languages();
         self.player.set_pause(ask);
-        if let Some(thumbs) = &self.live.thumbs {
+        let previews_paused = self.previews_paused();
+        if let Some(thumbs) = self.live.start_thumbnails() {
+            thumbs.set_paused(previews_paused);
             if stream.is_some() {
                 let ram = self.torrents.thumbnail_url();
                 thumbs.open_source(ram.as_deref());
@@ -281,7 +300,7 @@ impl App {
         if self.overlays.close_modal(RESUME_MODAL) {
             self.sync_overlays();
         }
-        if let Some(thumbs) = &self.live.thumbs {
+        if let Some(thumbs) = self.live.thumbnails() {
             thumbs.open(None);
         }
         self.upnext_reset(true);
@@ -322,9 +341,9 @@ impl App {
         if let Some(s) = &mut self.series {
             let index = s.index;
             if let Some(series) = self.library.series.get(index) {
-                let nav = s.nav.index();
+                let nav = s.controls.episodes.index();
                 *s = SeriesState::open(index, series, &*self.store, remote);
-                s.nav.select(nav);
+                s.controls.episodes.select(nav);
             }
         }
         self.apply_series_list();
@@ -508,6 +527,9 @@ impl App {
     }
 
     pub(super) fn hide_overlay(&mut self) {
+        if self.view.scrub.is_some() || self.view.gesture.pressed() {
+            return;
+        }
         self.view.overlay_shown = false;
         self.reset_bar();
         self.sync_player();

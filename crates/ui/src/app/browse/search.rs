@@ -9,7 +9,7 @@ use crate::nav::ListNav;
 use crate::screen::{Action, Screen};
 use crate::{Browse, CardData, FilterItem, ShelfData};
 use mio_anilist::{ArtKind, Filter, Show};
-use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, SharedString};
 use std::sync::Arc;
 
 pub(super) const GENRES: [&str; 19] = [
@@ -426,47 +426,44 @@ impl App {
         });
         b.set_search_filters(self.search.filters);
         let browsing = self.search.query.trim().is_empty() && self.search.facets.is_empty();
-        let shelves: Vec<ShelfData> = kinds
-            .iter()
-            .map(|kind| match kind {
-                ShelfKind::Local => {
-                    let cards: Vec<Card> = entries
-                        .iter()
-                        .map(|&i| self.library_view.entries[i].card.clone())
-                        .collect();
-                    let cells: Vec<Cell> = entries
-                        .iter()
-                        .map(|&i| Cell::Series(self.library_view.entries[i].series))
-                        .collect();
+        let shelves = kinds.iter().map(|kind| match kind {
+            ShelfKind::Local => {
+                let cards: Vec<Card> = entries
+                    .iter()
+                    .map(|&i| self.library_view.entries[i].card.clone())
+                    .collect();
+                let cells: Vec<Cell> = entries
+                    .iter()
+                    .map(|&i| Cell::Series(self.library_view.entries[i].series))
+                    .collect();
+                let cards = self.cards_data(&cards, &cells, false);
+                (
                     ShelfData {
                         title: "On this PC".into(),
-                        tag: SharedString::new(),
-                        tag_icon: Default::default(),
-                        tag_accent: false,
-                        more: SharedString::new(),
-                        wide: false,
-                        cards: self.cards_model(&cards, &cells, false),
-                    }
-                }
-                ShelfKind::AniList => ShelfData {
+                        ..ShelfData::default()
+                    },
+                    cards,
+                )
+            }
+            ShelfKind::AniList => (
+                ShelfData {
                     title: if browsing {
-                        "Trending on AniList".into()
+                        "Trending on AniList"
                     } else {
-                        "AniList".into()
-                    },
-                    tag: SharedString::new(),
-                    tag_icon: Default::default(),
-                    tag_accent: false,
+                        "AniList"
+                    }
+                    .into(),
                     more: if self.search.anilist.more {
-                        "More results".into()
+                        "More results"
                     } else {
-                        SharedString::new()
-                    },
-                    wide: false,
-                    cards: ModelRc::new(VecModel::from(self.anilist_cards())),
+                        ""
+                    }
+                    .into(),
+                    ..ShelfData::default()
                 },
-            })
-            .collect();
+                self.anilist_cards(),
+            ),
+        });
         let anilist_shown = self.search.scope != 1 && self.anilist_filter().is_some();
         let note = if !anilist_shown {
             ""

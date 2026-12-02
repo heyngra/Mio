@@ -508,12 +508,13 @@ impl App {
     }
 
     fn pad_search(&mut self) {
-        let typing = match self.screen {
-            Screen::Search | Screen::Timezone => true,
-            Screen::Wifi => self.net.password_for.is_some(),
-            _ => false,
-        };
-        if !typing {
+        if self.password_card() {
+            self.net.pw_typing = true;
+            self.net.pw_osk = true;
+            self.show_screen();
+            return;
+        }
+        if !matches!(self.screen, Screen::Search | Screen::Timezone) {
             self.navigate(RailItem::Search);
             if self.screen != Screen::Search {
                 return;

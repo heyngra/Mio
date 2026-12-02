@@ -68,6 +68,9 @@ pub(super) struct NetUi {
     pub(super) status: NetStatus,
     pub(super) off: bool,
     pub(super) picked: bool,
+    pub(super) password: String,
+    pub(super) pw_typing: bool,
+    pub(super) pw_osk: bool,
     pub(super) pw_caret: usize,
     pub(super) show_password: bool,
 }
@@ -88,9 +91,20 @@ impl NetUi {
             status: NetStatus::Unknown,
             off: false,
             picked: false,
+            password: String::new(),
+            pw_typing: false,
+            pw_osk: false,
             pw_caret: 0,
             show_password: false,
         }
+    }
+    fn clear_password(&mut self) {
+        self.password_for = None;
+        self.password.clear();
+        self.pw_caret = 0;
+        self.pw_typing = false;
+        self.pw_osk = false;
+        self.show_password = false;
     }
 }
 
@@ -406,11 +420,8 @@ impl App {
         self.screen = Screen::Wifi;
         self.net.picked = false;
         self.net.list = WifiState::new();
-        self.net.password_for = None;
         self.net.hidden = None;
-        self.search.typing = false;
-        self.search.osk = false;
-        self.search.query.clear();
+        self.net.clear_password();
         self.show_screen();
         self.wifi_refresh();
         self.net
@@ -426,11 +437,8 @@ impl App {
     pub(super) fn leave_wifi(&mut self) {
         self.net.timer.stop();
         self.net.first.stop();
-        self.net.password_for = None;
         self.net.hidden = None;
-        self.search.typing = false;
-        self.search.osk = false;
-        self.search.query.clear();
+        self.net.clear_password();
     }
 
     pub(super) fn wifi_live(&self) -> bool {
@@ -564,45 +572,30 @@ impl App {
         self.net.list.busy = Some(format!("Connecting to {}...", network.ssid));
         self.net.list.error = None;
         self.show_screen();
+        let store = self.store.clone();
         std::thread::spawn(move || {
             let result = connect_blocking(&client, &network, passphrase.as_deref(), &Cancel::new());
-            post(move |app| app.connected(network, passphrase, result));
+            if result.is_ok() {
+                save_wifi_connection(&*store, &network, passphrase.as_deref(), false);
+            } else if passphrase.is_some() {
+                let _ = client.forget(&network);
+                wifi::forget_profile(&network.ssid);
+            }
+            let supplied_password = passphrase.is_some();
+            post(move |app| app.connected(network, supplied_password, result));
         });
     }
 
-    fn connected(
-        &mut self,
-        network: Network,
-        passphrase: Option<String>,
-        result: Result<(), String>,
-    ) {
+    fn connected(&mut self, network: Network, supplied_password: bool, result: Result<(), String>) {
         self.net.list.busy = None;
         match result {
             Ok(()) => {
-                if self.net.hidden.take().is_some()
-                    && let Err(e) = self
-                        .store
-                        .set_setting(&wifi::hidden_setting_name(&network.ssid), "1")
-                {
-                    eprintln!("mio: cannot save the hidden network: {e:#}");
-                }
-                let saved = passphrase
-                    .clone()
-                    .or_else(|| (!network.secured).then(String::new));
-                if let Some(p) = saved
-                    && let Err(e) = self
-                        .store
-                        .set_setting(&wifi::setting_name(&network.ssid), &p)
-                {
-                    eprintln!("mio: cannot save the Wi-Fi password: {e:#}");
-                }
+                self.net.hidden = None;
                 self.net.status = NetStatus::Connected(network.ssid.clone());
                 self.refresh_net_status();
                 self.meta.data.retry(&self.scanned);
                 self.net.list.error = None;
-                self.net.password_for = None;
-                self.net.show_password = false;
-                self.search.query.clear();
+                self.net.clear_password();
                 if self.screen == Screen::Wifi && self.onboarding == Some(Step::Wifi) {
                     self.onboarding_next();
                     return;
@@ -615,13 +608,7 @@ impl App {
                 }
             }
             Err(why) => {
-                if passphrase.is_some() {
-                    if let Some(client) = &self.net.client {
-                        let _ = client.forget(&network);
-                    }
-                    wifi::forget_profile(&network.ssid);
-                }
-                if network.enterprise && passphrase.is_none() {
+                if network.enterprise && !supplied_password {
                     self.open_eap_form(network, Some(why));
                     return;
                 }
@@ -629,8 +616,8 @@ impl App {
                 if self.net.password_for.is_some()
                     && self.net.hidden.as_ref().is_none_or(HiddenJoin::typing)
                 {
-                    self.search.typing = true;
-                    self.search.osk = true;
+                    self.net.pw_typing = true;
+                    self.net.pw_osk = true;
                     self.choices.osk_kept = true;
                 }
             }
@@ -683,6 +670,15 @@ impl App {
         });
     }
 
+    pub(super) fn ask_wifi_password(&mut self, network: Network) {
+        self.net.clear_password();
+        self.net.password_for = Some(network);
+        self.net.pw_typing = true;
+        self.net.pw_osk = true;
+        self.net.list.error = None;
+        self.choices.osk_kept = true;
+    }
+
     pub(super) fn submit_password(&mut self) {
         if self.net.list.busy.is_some() {
             return;
@@ -694,15 +690,15 @@ impl App {
         let Some(network) = self.net.password_for.clone() else {
             return;
         };
-        let passphrase = self.search.query.clone();
+        let passphrase = self.net.password.clone();
         if !wifi::valid_passphrase(&passphrase) {
             self.net.list.error = Some(PASSWORD_RULE.into());
             self.show_screen();
             return;
         }
         self.net.list.error = None;
-        self.search.typing = false;
-        self.search.osk = false;
+        self.net.pw_typing = false;
+        self.net.pw_osk = false;
         self.connect_network(network, Some(passphrase));
     }
 
@@ -710,7 +706,7 @@ impl App {
         self.screen = Screen::Wifi;
         self.net.hidden = Some(HiddenJoin::new());
         self.net.list.error = None;
-        self.search.query.clear();
+        self.net.password.clear();
         self.show_hidden_step();
     }
 
@@ -718,9 +714,9 @@ impl App {
         let Some(join) = &self.net.hidden else { return };
         self.net.password_for = Some(join.network());
         self.net.show_password = join.step == HiddenStep::Name;
-        self.net.pw_caret = self.search.query.chars().count();
-        self.search.typing = join.typing();
-        self.search.osk = join.typing();
+        self.net.pw_caret = self.net.password.chars().count();
+        self.net.pw_typing = join.typing();
+        self.net.pw_osk = join.typing();
         self.choices.osk_kept = true;
         self.show_screen();
     }
@@ -729,20 +725,20 @@ impl App {
         let Some(join) = self.net.hidden.as_mut() else {
             return;
         };
-        match join.submit(&self.search.query) {
+        match join.submit(&self.net.password) {
             HiddenNext::Invalid(why) => {
                 self.net.list.error = Some(why.into());
                 self.show_screen();
             }
             HiddenNext::Ask => {
                 self.net.list.error = None;
-                self.search.query.clear();
+                self.net.password.clear();
                 self.show_hidden_step();
             }
             HiddenNext::Connect { ssid, passphrase } => {
                 self.net.list.error = None;
-                self.search.typing = false;
-                self.search.osk = false;
+                self.net.pw_typing = false;
+                self.net.pw_osk = false;
                 self.connect_hidden(ssid, passphrase);
             }
         }
@@ -780,12 +776,11 @@ impl App {
         network.ssid = ssid;
         self.net.list.busy = Some(format!("Connecting to {}...", network.ssid));
         self.show_screen();
+        let store = self.store.clone();
         std::thread::spawn(move || {
+            let client = client.map_or_else(Wifi::open, Ok);
             let result = (|| {
-                let client = match client {
-                    Some(c) => c,
-                    None => Wifi::open().map_err(|e| format!("{e:#}"))?,
-                };
+                let client = client.as_ref().map_err(|e| format!("{e:#}"))?;
                 wifi::save_profile(
                     &network.ssid,
                     passphrase.as_deref().unwrap_or_default(),
@@ -797,10 +792,18 @@ impl App {
                     .connect_hidden(&network.ssid)
                     .map_err(|e| format!("{e:#}"))
             })();
-            if result.is_err() {
+            if result.is_ok() {
+                save_wifi_connection(&*store, &network, passphrase.as_deref(), true);
+            } else {
+                if passphrase.is_some()
+                    && let Ok(client) = client
+                {
+                    let _ = client.forget(&network);
+                }
                 wifi::forget_profile(&network.ssid);
             }
-            post(move |app| app.connected(network, passphrase, result));
+            let supplied_password = passphrase.is_some();
+            post(move |app| app.connected(network, supplied_password, result));
         });
     }
 
@@ -809,7 +812,7 @@ impl App {
             && self.net.list.busy.is_none()
             && join.back()
         {
-            self.search.query = if join.step == HiddenStep::Name {
+            self.net.password = if join.step == HiddenStep::Name {
                 join.name.clone()
             } else {
                 String::new()
@@ -819,12 +822,8 @@ impl App {
             return;
         }
         self.net.hidden = None;
-        self.net.password_for = None;
-        self.net.show_password = false;
+        self.net.clear_password();
         self.net.list.error = None;
-        self.search.typing = false;
-        self.search.osk = false;
-        self.search.query.clear();
         if self.onboarding.is_none() && self.screen == Screen::Wifi {
             self.leave_wifi();
             self.screen = Screen::Settings;
@@ -900,7 +899,7 @@ impl App {
     }
 
     pub(super) fn store_detached(&mut self) {
-        if self.ejecting || !self.data.on_stick() || !self.store.is_persistent() {
+        if self.ejecting || !self.data.on_stick() {
             return;
         }
         match self.data {
@@ -973,12 +972,8 @@ impl App {
     }
 
     pub(super) fn rebuild_settings(&mut self) {
-        let selected = self.settings.nav.index();
-        self.settings = crate::settings::SettingsState::new(
-            self.energy.backlight.is_some(),
-            self.data.on_stick(),
-        );
-        self.settings.nav.select(selected);
+        self.settings
+            .reset_hardware(self.energy.backlight.is_some(), self.data.on_stick());
     }
 
     pub(super) fn forget_device(&mut self) {
@@ -1268,6 +1263,22 @@ fn watch_routes() {
     });
     if let Err(e) = started {
         eprintln!("mio: cannot watch the network: {e}");
+    }
+}
+
+fn save_wifi_connection(
+    store: &dyn mio_store::Store,
+    network: &Network,
+    passphrase: Option<&str>,
+    hidden: bool,
+) {
+    if hidden && let Err(e) = store.set_setting(&wifi::hidden_setting_name(&network.ssid), "1") {
+        eprintln!("mio: cannot save the hidden network: {e:#}");
+    }
+    if let Some(password) = passphrase.or_else(|| (!network.secured).then_some(""))
+        && let Err(e) = store.set_setting(&wifi::setting_name(&network.ssid), password)
+    {
+        eprintln!("mio: cannot save the Wi-Fi password: {e:#}");
     }
 }
 

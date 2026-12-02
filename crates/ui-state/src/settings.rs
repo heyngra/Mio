@@ -18,34 +18,19 @@ pub struct SettingsState {
     pub nav: ListNav,
     pub cat: ListNav,
     pub in_page: bool,
-    pub items: Vec<Item>,
+    items: Vec<Item>,
     pub confirm_forget: bool,
     pub device: Option<String>,
     pub pad: Option<usize>,
     pad_right: bool,
     has_backlight: bool,
-    night_hours: bool,
     stick_attached: bool,
-    forget_available: bool,
-    networks: usize,
-    wifi_radio: Option<bool>,
-    vpn: usize,
     has_ethernet: bool,
-    extensions: usize,
-    repositories: usize,
-    outputs: usize,
-    bt: Option<(usize, usize)>,
-    bt_missing: bool,
-    dev: Option<usize>,
-    gamepads: usize,
-    pads: (usize, usize),
     pads_scan: crate::bluetooth::PadScan,
-    updates: crate::updates::Shape,
     pub licences: bool,
     want: Option<Item>,
-    switches: Vec<(usize, bool)>,
+    switches: Vec<Option<bool>>,
     scale_cap: f32,
-    mal: bool,
 }
 
 #[cfg(test)]
@@ -107,15 +92,12 @@ mod tests {
             folders: 2,
             data: DataState::Stick,
             brightness: Some(70),
-            confirm_forget: false,
             layout: "German",
             screen: "1920 × 1080, 60 Hz",
-            panel: "1920 × 1080",
             scale: 1.25,
             scale_cap: 0.0,
             networks,
             link: mio_system::wifi::Link::default(),
-            wifi_note: "",
             wired: false,
             timezone: "UTC",
             extensions: &[],
@@ -1227,11 +1209,7 @@ mod tests {
         let forget = at(&mut state, Item::Forget, &[]);
         assert_eq!(state.activate(forget, &mut prefs), None);
         assert!(state.confirm_forget);
-        let asking = SettingsView {
-            confirm_forget: true,
-            ..view(&prefs, &[])
-        };
-        let page = state.page(&asking);
+        let page = state.page(&view(&prefs, &[]));
         let row = page
             .groups
             .iter()

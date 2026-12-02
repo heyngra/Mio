@@ -16,7 +16,7 @@ pub(super) struct Modals {
 }
 
 #[derive(Clone, Copy)]
-enum Layer {
+pub(super) enum Layer {
     Dialog,
     Picker,
     Notes,
@@ -26,50 +26,58 @@ enum Layer {
     CardMenu,
     LibraryMenu,
     Fix,
-    Sheet,
+    Sheet(crate::OverlayKind),
 }
 
-const PRIORITY: [Layer; 10] = [
-    Layer::Dialog,
-    Layer::Picker,
-    Layer::Notes,
-    Layer::StatusFacet,
-    Layer::ListMenu,
-    Layer::Edit,
-    Layer::CardMenu,
-    Layer::LibraryMenu,
-    Layer::Fix,
-    Layer::Sheet,
-];
-
 impl App {
+    pub(super) fn modal_layer(&self) -> Option<Layer> {
+        Some(if self.overlays.has_modal() {
+            Layer::Dialog
+        } else if self.modals.picker.is_some() {
+            Layer::Picker
+        } else if self
+            .ui()
+            .is_some_and(|ui| ui.global::<crate::Notes>().get_open())
+        {
+            Layer::Notes
+        } else if self.modals.status_facet.is_some() {
+            Layer::StatusFacet
+        } else if self.accounts.menu.is_some() {
+            Layer::ListMenu
+        } else if self.accounts.edit.is_some() {
+            Layer::Edit
+        } else if self.modals.card_menu.is_some() {
+            Layer::CardMenu
+        } else if self.modals.library_menu.is_some() {
+            Layer::LibraryMenu
+        } else if self.modals.fix.is_some() {
+            Layer::Fix
+        } else {
+            let sheet = self.sheet();
+            if sheet == crate::OverlayKind::None {
+                return None;
+            }
+            Layer::Sheet(sheet)
+        })
+    }
+
     pub(super) fn modal_open(&self) -> bool {
-        self.overlays.has_modal()
-            || self.modals.picker.is_some()
-            || self
-                .ui()
-                .is_some_and(|ui| ui.global::<crate::Notes>().get_open())
-            || self.modals.status_facet.is_some()
-            || self.accounts.menu.is_some()
-            || self.accounts.edit.is_some()
-            || self.modals.card_menu.is_some()
-            || self.modals.library_menu.is_some()
-            || self.modals.fix.is_some()
-            || self.sheet() != crate::OverlayKind::None
+        self.modal_layer().is_some()
     }
 
     pub(super) fn input_modals(&mut self, input: Input) -> bool {
-        PRIORITY.into_iter().any(|layer| match layer {
-            Layer::Dialog => self.input_modal(input),
-            Layer::Picker => self.input_picker(input),
-            Layer::Notes => self.input_release_notes(input),
-            Layer::StatusFacet => self.input_status_facet(input),
-            Layer::ListMenu => self.input_list_menu(input),
-            Layer::Edit => self.input_edit(input),
-            Layer::CardMenu => self.input_card_menu(input),
-            Layer::LibraryMenu => self.input_library_menu(input),
-            Layer::Fix => self.input_fix(input),
-            Layer::Sheet => self.input_sheet(input),
-        })
+        match self.modal_layer() {
+            Some(Layer::Dialog) => self.input_modal(input),
+            Some(Layer::Picker) => self.input_picker(input),
+            Some(Layer::Notes) => self.input_release_notes(input),
+            Some(Layer::StatusFacet) => self.input_status_facet(input),
+            Some(Layer::ListMenu) => self.input_list_menu(input),
+            Some(Layer::Edit) => self.input_edit(input),
+            Some(Layer::CardMenu) => self.input_card_menu(input),
+            Some(Layer::LibraryMenu) => self.input_library_menu(input),
+            Some(Layer::Fix) => self.input_fix(input),
+            Some(Layer::Sheet(_)) => self.input_sheet(input),
+            None => false,
+        }
     }
 }

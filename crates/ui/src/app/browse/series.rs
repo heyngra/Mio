@@ -3,46 +3,21 @@ use std::path::Path;
 use super::super::App;
 use super::cards::episode_number;
 use super::cards::series_facts;
-use super::cards::strings;
 use crate::art;
 use crate::browser::{languages_tag, quality_tag, video_meta};
 use crate::icons::icon;
 use crate::input::{Input, Key};
-use crate::nav::ListNav;
 use crate::overlays::{Kind, Modal};
 use crate::screen::{Action, Screen};
-use crate::series::{Focus as SeriesFocus, PER_PAGE, Remote, Row, SeriesState, remote_of};
+use crate::series::{Focus, PER_PAGE, Remote, Row, SeriesNav, SeriesState, remote_of};
 use crate::{Browse, EpisodeData, FileData, FilterItem, SeriesData, SourceData};
-use mio_anilist::{ArtKind, Show};
+use mio_anilist::{ArtKind, EpisodeInfo, Show};
 use mio_core::library::{Episode, Series, torrent_source};
 use mio_core::resume::ResumeState;
 use mio_sources::local::{DirEntry, EntryKind};
-use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, SharedString};
 
-pub(crate) struct SeriesParts<'a> {
-    pub show: Option<&'a Show>,
-    pub title: &'a str,
-    pub art_title: &'a str,
-    pub banner: Image,
-    pub cover: Image,
-    pub facts: Vec<String>,
-    pub primary: SharedString,
-    pub progress: SharedString,
-    pub sources: Vec<SourceData>,
-    pub tabs: ModelRc<FilterItem>,
-    pub files: ModelRc<FileData>,
-    pub ranges: Vec<FilterItem>,
-    pub range: usize,
-    pub range_shown: bool,
-    pub filler: bool,
-    pub episodes: Vec<EpisodeData>,
-    pub local: bool,
-    pub play: bool,
-    pub tab: usize,
-    pub note: SharedString,
-}
-
-pub(crate) fn range_items(pages: usize, on: usize, total: usize) -> Vec<FilterItem> {
+fn range_items(pages: usize, on: usize, total: usize) -> Vec<FilterItem> {
     (0..pages)
         .map(|page| FilterItem {
             label: format!(
@@ -61,24 +36,78 @@ pub(crate) fn range_items(pages: usize, on: usize, total: usize) -> Vec<FilterIt
 }
 
 impl App {
-    pub(crate) fn sync_series(&self) {
+    pub(crate) fn sync_series(&mut self) {
         let Some(ui) = self.ui() else { return };
-        let Some(data) = self.series_data() else {
+        let browse = ui.global::<Browse>();
+        let old = browse.get_series();
+        let data = match self.screen {
+            Screen::Series => {
+                if let Some(tab) = self.series.as_ref().map(|state| state.controls.tab) {
+                    let len = self.series_tab_len(tab);
+                    if let Some(state) = &mut self.series {
+                        state.controls.other.resize(len);
+                    }
+                }
+                self.series_data(&old)
+            }
+            Screen::Preview => self.preview_data(&old),
+            _ => return,
+        };
+        if let Some(data) = data {
+            browse.set_series(data);
+            self.set_series_focus(&browse);
+        }
+    }
+
+    fn set_series_focus(&self, browse: &Browse) {
+        let Some(controls) = self.series_controls() else {
             return;
         };
-        let state = self.series.as_ref();
-        let ui_data = ui.global::<Browse>();
-        ui_data.set_series(crate::models::series(&ui_data.get_series(), data));
-        ui_data.set_series_focus(match state.map(|s| s.focus) {
-            Some(SeriesFocus::Actions) => 0,
-            Some(SeriesFocus::Range) => 1,
-            Some(SeriesFocus::Tabs) => 3,
-            Some(SeriesFocus::Synopsis) => 4,
-            _ => 2,
+        browse.set_series_focus(match controls.focus {
+            Focus::Actions => 0,
+            Focus::Range => 1,
+            Focus::Episodes => 2,
+            Focus::Tabs => 3,
+            Focus::Synopsis => 4,
         });
-        ui_data.set_series_synopsis_open(state.is_some_and(|s| s.synopsis_open));
-        ui_data.set_series_action(state.map_or(0, |s| s.action as i32));
-        ui_data.set_series_episode(state.map_or(0, |s| if s.tab == 0 { s.local() } else { s.other.index() } as i32));
+        browse.set_series_synopsis_open(controls.synopsis_open);
+        browse.set_series_action(controls.action as i32);
+        browse.set_series_episode(controls.selected() as i32);
+    }
+
+    fn sync_series_focus(&self) {
+        if let Some(ui) = self.ui() {
+            self.set_series_focus(&ui.global::<Browse>());
+        }
+    }
+
+    fn series_controls(&self) -> Option<&SeriesNav> {
+        match self.screen {
+            Screen::Series => self.series.as_ref().map(|state| &state.controls),
+            Screen::Preview => self.preview.as_ref().map(|state| &state.controls),
+            _ => None,
+        }
+    }
+
+    fn series_controls_mut(&mut self) -> Option<&mut SeriesNav> {
+        match self.screen {
+            Screen::Series => self.series.as_mut().map(|state| &mut state.controls),
+            Screen::Preview => self.preview.as_mut().map(|state| &mut state.controls),
+            _ => None,
+        }
+    }
+
+    fn local_series_show(&self) -> Option<&Show> {
+        let series = self.library.series.get(self.series.as_ref()?.index)?;
+        self.meta.data.series(series)
+    }
+
+    fn detail_show(&self) -> Option<&Show> {
+        match self.screen {
+            Screen::Series => self.local_series_show(),
+            Screen::Preview => self.meta.data.by_id(self.preview.as_ref()?.id),
+            _ => None,
+        }
     }
 
     pub(crate) fn series_remote(&self, series: &Series) -> Vec<Remote> {
@@ -154,42 +183,16 @@ impl App {
         )
     }
 
-    pub(super) fn series_data(&self) -> Option<SeriesData> {
+    fn series_data(&self, old: &SeriesData) -> Option<SeriesData> {
         let state = self.series.as_ref()?;
         let series = self.library.series.get(state.index)?;
-        let total = series.episodes.len();
         let watched = state.watched();
         let current = self.series_start()?;
-        let (first, last) = state.page();
+        let controls = &state.controls;
+        let (first, last) = controls.page();
         let show = self.meta.data.series(series);
-        let banner = show.map_or_else(Image::default, |s| {
-            self.meta.data.image(&s.banner, ArtKind::Banner)
-        });
-        let cover = show.map_or_else(Image::default, |s| {
-            self.meta.data.image(&s.cover, ArtKind::Cover)
-        });
-
-        let facts: Vec<String> = match show {
-            Some(show) => series_facts(show, total),
-            None => vec![
-                crate::home::format_of(total).to_string(),
-                crate::fmt::count(total, "episode"),
-            ],
-        };
-        let sources = self.series_sources(series);
-        let ranges = range_items(state.pages(), state.range, state.rows.len());
-        if state.tab == 3 {
-            let start = state.other.index().saturating_sub(8);
-            self.files.queue_details(
-                series
-                    .episodes
-                    .iter()
-                    .skip(start)
-                    .take(64)
-                    .map(|episode| &episode.file)
-                    .filter(|file| torrent_source(&file.path).is_none())
-                    .map(|file| (file.path.as_path(), file.size, file.modified)),
-            );
+        if controls.tab == 3 {
+            self.queue_series_file_details(state, series);
         } else {
             self.files.queue_details(
                 state.rows[first..last]
@@ -241,42 +244,8 @@ impl App {
                     }
                 };
                 let movie = season_show.filter(|s| s.is_movie());
-                let filler = info.is_some_and(|e| e.filler);
-                let minutes = file_minutes
-                    .or(info.and_then(|e| e.minutes))
-                    .or(season_show.and_then(|s| s.duration))
-                    .map_or_else(SharedString::new, |m| format!("{m} min").into());
+                let episode = self.episode_details(info, season_show, number, file_minutes, movie);
                 EpisodeData {
-                    number: number.into(),
-                    thumb: match (info.map(|e| e.image.as_str()), movie) {
-                        (Some(image), _) if !image.is_empty() => {
-                            self.meta.data.image(image, ArtKind::Still)
-                        }
-                        (_, Some(show)) => self.meta.data.image(&show.banner, ArtKind::Banner),
-                        _ => Image::default(),
-                    },
-                    warn: if filler {
-                        "Filler".into()
-                    } else {
-                        SharedString::new()
-                    },
-                    tag: if info.is_some_and(|e| e.recap) {
-                        "Recap".into()
-                    } else {
-                        SharedString::new()
-                    },
-                    faded: filler && self.prefs.dim_filler,
-                    label: match (info.map(|e| e.title.as_str()), movie) {
-                        (Some(title), _) if !title.is_empty() => title.into(),
-                        (_, Some(show)) => show.title().into(),
-                        _ => SharedString::new(),
-                    },
-                    synopsis: match (info.map(|e| e.synopsis.as_str()), movie) {
-                        (Some(synopsis), _) if !synopsis.is_empty() => synopsis.into(),
-                        (_, Some(show)) => show.description.as_str().into(),
-                        _ => SharedString::new(),
-                    },
-                    minutes,
                     quality: quality.into(),
                     audio: audio.into(),
                     left: state.left(i).into(),
@@ -291,85 +260,146 @@ impl App {
                     } else {
                         -1.0
                     },
+                    ..episode
                 }
             })
             .collect();
 
-        let (title, art_title) = (
-            show.map_or(series.title.as_str(), Show::title),
-            series.title.as_str(),
-        );
-        Some(
-            self.series_view(SeriesParts {
-                show,
-                title,
-                art_title,
-                banner,
-                cover,
-                facts,
-                primary: match state.rows.get(current) {
-                    _ if !state.states.is_empty()
-                        && state
-                            .states
-                            .iter()
-                            .all(|s| matches!(s, ResumeState::Watched)) =>
-                    {
-                        SharedString::from("Watch again")
-                    }
-                    None => SharedString::from("Continue"),
-                    Some(Row::Local(at)) => {
-                        let number = self.row_number(series, *at);
-                        if number.chars().all(|c| c.is_ascii_digit()) {
-                            format!("Continue episode {number}").into()
-                        } else if let Some(rest) = number.strip_prefix("SPECIAL") {
-                            format!("Continue special{rest}").into()
-                        } else {
-                            format!("Continue {number}").into()
-                        }
-                    }
-                    Some(Row::Remote { episode, .. }) => {
-                        format!("Continue episode {episode}").into()
-                    }
-                },
-                progress: format!("Watching {watched}/{}", state.rows.len()).into(),
-                sources,
-                tabs: self.tab_items(state.tab, show, Some(series.episodes.len())),
-                files: ModelRc::new(VecModel::from(
-                    series
-                        .episodes
+        use crate::models::reuse;
+        let files = if controls.tab == 3 {
+            series
+                .episodes
+                .iter()
+                .map(|episode| self.series_file(episode))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Some(SeriesData {
+            primary: match state.rows.get(current) {
+                _ if !state.states.is_empty()
+                    && state
+                        .states
                         .iter()
-                        .map(|e| self.series_file(e))
-                        .collect::<Vec<FileData>>(),
-                )),
-                ranges,
-                range: state.range,
-                range_shown: state.range_shown(),
-                filler: self.series_has_filler(series),
-                episodes,
-                local: true,
-                play: false,
-                tab: state.tab,
-                note: match state.tab {
-                    1 => self.tab_note(
-                        1,
-                        0,
-                        show,
-                        show.map_or(0, |s| self.related_rows(s).iter().sum()),
-                    ),
-                    2 => self.tab_note(2, 0, show, show.map_or(0, |s| s.characters.len())),
-                    _ => "",
+                        .all(|s| matches!(s, ResumeState::Watched)) =>
+                {
+                    SharedString::from("Watch again")
                 }
-                .into(),
-            }),
-        )
+                None => SharedString::from("Continue"),
+                Some(Row::Local(at)) => {
+                    let number = self.row_number(series, *at);
+                    if number.chars().all(|c| c.is_ascii_digit()) {
+                        format!("Continue episode {number}").into()
+                    } else if let Some(rest) = number.strip_prefix("SPECIAL") {
+                        format!("Continue special{rest}").into()
+                    } else {
+                        format!("Continue {number}").into()
+                    }
+                }
+                Some(Row::Remote { episode, .. }) => format!("Continue episode {episode}").into(),
+            },
+            progress: format!("Watching {watched}/{}", state.rows.len()).into(),
+            sources: reuse(&old.sources, self.series_sources(series)),
+            files: reuse(&old.files, files),
+            filler: self.series_has_filler(series),
+            episodes: reuse(&old.episodes, episodes),
+            ..self.series_view(old, controls, show, Some(series), 0)
+        })
     }
 
-    pub(crate) fn series_view(&self, p: SeriesParts) -> SeriesData {
-        let show = p.show;
-        let (c1, c2) = art::colors(p.art_title);
+    pub(crate) fn episode_details(
+        &self,
+        info: Option<&EpisodeInfo>,
+        show: Option<&Show>,
+        number: String,
+        file_minutes: Option<u32>,
+        movie: Option<&Show>,
+    ) -> EpisodeData {
+        let filler = info.is_some_and(|episode| episode.filler);
+        EpisodeData {
+            number: number.into(),
+            thumb: match info
+                .map(|episode| episode.image.as_str())
+                .filter(|image| !image.is_empty())
+            {
+                Some(image) => self.meta.data.image(image, ArtKind::Still),
+                None => movie.map_or_else(Image::default, |show| {
+                    self.meta.data.image(&show.banner, ArtKind::Banner)
+                }),
+            },
+            warn: if filler {
+                "Filler".into()
+            } else {
+                SharedString::new()
+            },
+            tag: if info.is_some_and(|episode| episode.recap) {
+                "Recap".into()
+            } else {
+                SharedString::new()
+            },
+            faded: filler && self.prefs.dim_filler,
+            label: info
+                .map(|episode| episode.title.as_str())
+                .filter(|title| !title.is_empty())
+                .or_else(|| movie.map(Show::title))
+                .unwrap_or_default()
+                .into(),
+            synopsis: info
+                .map(|episode| episode.synopsis.as_str())
+                .filter(|synopsis| !synopsis.is_empty())
+                .or_else(|| movie.map(|show| show.description.as_str()))
+                .unwrap_or_default()
+                .into(),
+            minutes: file_minutes
+                .or(info.and_then(|episode| episode.minutes))
+                .or(show.and_then(|show| show.duration))
+                .map_or_else(SharedString::new, |minutes| format!("{minutes} min").into()),
+            ..EpisodeData::default()
+        }
+    }
+
+    pub(crate) fn series_view(
+        &self,
+        old: &SeriesData,
+        controls: &SeriesNav,
+        show: Option<&Show>,
+        series: Option<&Series>,
+        preview_id: i64,
+    ) -> SeriesData {
+        use crate::models::reuse;
+
+        let local = series.is_some();
+        let tab = controls.tab;
+        let count = series.map_or(controls.episodes.len(), |series| series.episodes.len());
+        let title = show.map_or_else(
+            || series.map_or("", |series| series.title.as_str()),
+            Show::title,
+        );
+        let art_title = series.map_or(title, |series| series.title.as_str());
+        let (c1, c2) = art::colors(art_title);
         let (list_status, list_line, my_score) =
             self.list_summary(show.map(|s| s.id), show.and_then(|s| s.episodes));
         let account = show.is_some() && !self.list_accounts().is_empty();
+        let facts = match show {
+            Some(show) => series_facts(show, count),
+            None if local => vec![
+                crate::home::format_of(count).to_string(),
+                crate::fmt::count(count, "episode"),
+            ],
+            None => Vec::new(),
+        };
+        let note = if local && matches!(tab, 0 | 3) {
+            ""
+        } else {
+            let listed = if tab == 0 {
+                count.max(usize::from(show.is_some_and(|show| {
+                    show.next_episode.zip(show.next_airing).is_some()
+                })))
+            } else {
+                controls.other.len()
+            };
+            self.tab_note(tab, preview_id, show, listed)
+        };
         SeriesData {
             list_status,
             list_line: if account && list_status == 0 {
@@ -380,84 +410,137 @@ impl App {
             my_score,
             account,
             favourite: show.map_or(0, |s| self.favourite_state(s.id)),
-            title: p.title.into(),
-            banner: p.banner,
-            cover: p.cover,
+            title: title.into(),
+            banner: show.map_or_else(Image::default, |s| {
+                self.meta.data.image(&s.banner, ArtKind::Banner)
+            }),
+            cover: show.map_or_else(Image::default, |s| {
+                self.meta.data.image(&s.cover, ArtKind::Cover)
+            }),
             native: show.map_or_else(String::new, Show::alt_titles).into(),
             score: show.map_or_else(String::new, Show::score_label).into(),
-            facts: strings(p.facts),
-            genres: strings(
+            facts: reuse(
+                &old.facts,
+                facts.into_iter().map(SharedString::from).collect(),
+            ),
+            genres: reuse(
+                &old.genres,
                 show.into_iter()
-                    .flat_map(|s| s.genres.iter().take(3).cloned()),
+                    .flat_map(|s| s.genres.iter().take(3).map(|genre| genre.as_str().into()))
+                    .collect(),
             ),
             synopsis: show.map_or("", |s| s.description.as_str()).into(),
-            primary: p.primary,
-            progress: p.progress,
             c1: art::color(c1),
             c2: art::color(c2),
-            initials: art::initials(p.art_title).into(),
-            sources: ModelRc::new(VecModel::from(p.sources)),
-            tabs: p.tabs,
-            files: p.files,
-            ranges: ModelRc::new(VecModel::from(p.ranges)),
-            range: p.range as i32,
-            range_shown: p.range_shown,
-            filler: p.filler,
+            initials: art::initials(art_title).into(),
+            tabs: reuse(&old.tabs, self.tab_items(tab, show, local.then_some(count))),
+            ranges: reuse(
+                &old.ranges,
+                range_items(controls.pages(), controls.range(), controls.episodes.len()),
+            ),
+            range: controls.range() as i32,
+            range_shown: (local || tab == 0) && controls.range_shown(),
             skip_filler: self.prefs.skip_filler,
-            episodes: ModelRc::new(VecModel::from(p.episodes)),
-            local: p.local,
-            play: p.play,
-            tab: p.tab as i32,
-            related: ModelRc::new(VecModel::from(
+            local,
+            tab: tab as i32,
+            related: reuse(
+                &old.related,
                 show.map_or_else(Vec::new, |s| self.related_cards(s)),
-            )),
+            ),
             related_hl: show
                 .and_then(|s| s.related.iter().position(|r| r.relation == "SEQUEL"))
                 .map_or(-1, |i| i as i32),
-            recommended: ModelRc::new(VecModel::from(
-                show.filter(|_| p.tab == 1)
+            recommended: reuse(
+                &old.recommended,
+                show.filter(|_| tab == 1)
                     .map_or_else(Vec::new, |s| self.recommended_cards(s.id)),
-            )),
-            characters: ModelRc::new(VecModel::from(
+            ),
+            characters: reuse(
+                &old.characters,
                 show.map_or_else(Vec::new, |s| self.character_data(s)),
-            )),
-            note: p.note,
+            ),
+            note: note.into(),
+            ..SeriesData::default()
         }
     }
 
     pub(crate) fn series_tab_picked(&mut self, tab: usize) {
-        if self.ignore_input || self.screen != Screen::Series {
+        if self.ignore_input {
             return;
         }
-        let len = self.series_tab_len(tab);
-        let Some(state) = self.series.as_mut() else {
+        let tab = tab.min(self.last_series_tab());
+        let Some(controls) = self.series_controls_mut() else {
             return;
         };
-        state.tab = tab.min(3);
-        state.focus = SeriesFocus::Tabs;
-        state.other = ListNav::new(len);
-        self.sync_series();
+        let old = (controls.tab, controls.range());
+        controls.focus = Focus::Tabs;
+        self.change_series_tab(tab);
+        if self
+            .series_controls()
+            .is_some_and(|c| (c.tab, c.range()) != old)
+        {
+            self.sync_series();
+        } else {
+            self.sync_series_focus();
+        }
     }
 
-    pub(super) fn series_tab_len(&self, tab: usize) -> usize {
-        let show = self
-            .series
-            .as_ref()
-            .and_then(|s| self.library.series.get(s.index))
-            .and_then(|s| self.meta.data.series(s));
+    fn last_series_tab(&self) -> usize {
+        usize::from(
+            self.screen == Screen::Series
+                && self
+                    .series
+                    .as_ref()
+                    .and_then(|state| self.library.series.get(state.index))
+                    .is_some_and(|series| !series.episodes.is_empty()),
+        ) + 2
+    }
+
+    fn change_series_tab(&mut self, tab: usize) {
+        let preview = self.screen == Screen::Preview;
+        if let Some(controls) = self.series_controls_mut() {
+            controls.tab = tab;
+            controls.other.select(0);
+            if preview {
+                controls.episodes.select(0);
+            }
+        }
+    }
+
+    pub(crate) fn show_tab_len(&self, show: Option<&Show>, tab: usize) -> usize {
         match tab {
-            1 => show.map_or(0, |s| self.related_rows(s).iter().sum()),
-            2 => show.map_or(0, |s| s.characters.len()),
-            3 => self
-                .series
-                .as_ref()
-                .and_then(|s| self.library.series.get(s.index))
-                .map_or(0, |s| s.episodes.len()),
+            1 => show.map_or(0, |show| self.related_rows(show).iter().sum()),
+            2 => show.map_or(0, |show| show.characters.len()),
             _ => 0,
         }
     }
 
-    pub(super) fn series_file(&self, episode: &Episode) -> FileData {
+    fn series_tab_len(&self, tab: usize) -> usize {
+        if tab == 3 {
+            self.series
+                .as_ref()
+                .and_then(|state| self.library.series.get(state.index))
+                .map_or(0, |series| series.episodes.len())
+        } else {
+            self.show_tab_len(self.local_series_show(), tab)
+        }
+    }
+
+    fn queue_series_file_details(&self, state: &SeriesState, series: &Series) {
+        let start = state.controls.other.index().saturating_sub(8);
+        self.files.queue_details(
+            series
+                .episodes
+                .iter()
+                .skip(start)
+                .take(64)
+                .map(|episode| &episode.file)
+                .filter(|file| torrent_source(&file.path).is_none())
+                .map(|file| (file.path.as_path(), file.size, file.modified)),
+        );
+    }
+
+    fn series_file(&self, episode: &Episode) -> FileData {
         let path = &episode.file.path;
         let name = crate::fmt::file_name(path);
         let entry = DirEntry {
@@ -489,77 +572,7 @@ impl App {
         }
     }
 
-    pub(crate) fn series_related_picked(&mut self, index: usize) {
-        if self.ignore_input || self.screen != Screen::Series {
-            return;
-        }
-        let id = self
-            .series
-            .as_ref()
-            .and_then(|s| self.library.series.get(s.index))
-            .and_then(|s| self.meta.data.series(s))
-            .and_then(|s| self.related_id(s, index));
-        if let Some(state) = self.series.as_mut() {
-            state.focus = SeriesFocus::Episodes;
-            state.other.select(index);
-        }
-        let file = self.series.as_ref().filter(|s| s.tab == 3).and_then(|s| {
-            let path = self.library.series.get(s.index)?.episodes.get(index)?;
-            Some((path.file.path.clone(), s.index))
-        });
-        if let Some((path, series)) = file {
-            self.handle(Action::Play {
-                path,
-                series: Some(series),
-            });
-            return;
-        }
-        if let Some(id) = id {
-            self.open_show(id);
-        }
-    }
-
-    pub(super) fn input_series_grid(&mut self, input: Input) -> Option<Action> {
-        let (tab, len) = {
-            let state = self.series.as_ref()?;
-            (state.tab, self.series_tab_len(state.tab))
-        };
-        let rows = self
-            .series
-            .as_ref()
-            .filter(|_| tab == 1)
-            .and_then(|s| self.library.series.get(s.index))
-            .and_then(|s| self.meta.data.series(s))
-            .map(|s| self.related_rows(s))
-            .unwrap_or_default();
-        let cols = if tab == 3 {
-            1
-        } else {
-            self.page_cols(if tab == 1 { 198.0 } else { 320.0 })
-        };
-        let state = self.series.as_mut()?;
-        state.other.resize(len);
-        match input.key {
-            Key::Enter | Key::Space if tab == 1 || tab == 3 => {
-                let index = state.other.index();
-                self.series_related_picked(index);
-                return None;
-            }
-            Key::Escape | Key::Backspace => return Some(Action::Back),
-            key if tab == 1 => match crate::grid::rows_step(state.other.index(), &rows, key) {
-                Some(next) => state.other.select(next),
-                None => state.focus = SeriesFocus::Tabs,
-            },
-            key => match crate::grid::grid_step(state.other.index(), len, cols, key) {
-                Some(next) => state.other.select(next),
-                None => state.focus = SeriesFocus::Tabs,
-            },
-        }
-        self.sync_series();
-        None
-    }
-
-    pub(super) fn series_sources(&self, series: &Series) -> Vec<SourceData> {
+    fn series_sources(&self, series: &Series) -> Vec<SourceData> {
         let mut out = Vec::new();
         let roots = self.library_roots();
         let (streamed, local): (Vec<&Episode>, Vec<&Episode>) = series
@@ -664,118 +677,163 @@ impl App {
     }
 
     pub(crate) fn series_source_picked(&mut self, index: usize) {
-        if self.ignore_input || self.screen != Screen::Series || index == 0 {
-            return;
+        if self.screen == Screen::Preview || index > 0 {
+            self.series_action(2);
         }
-        self.series_action(2);
     }
 
     pub(crate) fn input_series(&mut self, input: Input) -> Option<Action> {
-        if self
-            .series
-            .as_ref()
-            .is_some_and(|s| s.tab != 0 && s.focus == SeriesFocus::Episodes)
-        {
-            return self.input_series_grid(input);
-        }
-        let long = self.synopsis_long();
-        let show = self
-            .series
-            .as_ref()
-            .and_then(|s| self.library.series.get(s.index))
-            .and_then(|s| self.meta.data.series(s))
-            .map(|s| s.id);
-        let order = self.action_order(show, true);
-        let key = {
-            let Some(state) = self.series.as_mut() else {
-                return Some(Action::Back);
-            };
-            if self.library.series.get(state.index).is_none() {
-                return Some(Action::Back);
-            }
-            series_key(state, input, long, &order)
+        let Some(controls) = self.series_controls() else {
+            return Some(Action::Back);
         };
-        match key {
-            SeriesKey::None => None,
-            SeriesKey::Back => Some(Action::Back),
-            SeriesKey::Sync => {
-                self.sync_series();
-                None
+        let local = self.screen == Screen::Series;
+        if local
+            && self
+                .series
+                .as_ref()
+                .and_then(|s| self.library.series.get(s.index))
+                .is_none()
+        {
+            return Some(Action::Back);
+        }
+        let tab = controls.tab;
+        let focus = controls.focus;
+        let order = if focus == Focus::Actions && matches!(input.key, Key::Left | Key::Right) {
+            self.action_order(
+                self.preview_id()
+                    .or_else(|| self.detail_show().map(|show| show.id)),
+                local,
+            )
+        } else {
+            Vec::new()
+        };
+        let rows = if focus == Focus::Episodes && tab == 1 {
+            self.detail_show()
+                .map_or([0; 2], |show| self.related_rows(show))
+        } else {
+            [0; 2]
+        };
+        let cols = if focus == Focus::Episodes && tab == 2 {
+            self.page_cols(320.0)
+        } else {
+            1
+        };
+        let long = focus == Focus::Actions && input.key == Key::Up && self.synopsis_long();
+        let controls = self.series_controls_mut()?;
+        match series_key(controls, input, local, long, &order, rows, cols) {
+            SeriesKey::None => {}
+            SeriesKey::Back => return Some(Action::Back),
+            SeriesKey::Data => self.sync_series(),
+            SeriesKey::Focus => {
+                if tab == 3
+                    && focus == Focus::Episodes
+                    && let Some(state) = &self.series
+                    && let Some(series) = self.library.series.get(state.index)
+                {
+                    self.queue_series_file_details(state, series);
+                }
+                self.sync_series_focus();
+            }
+            SeriesKey::Tab => {
+                let next = if input.key == Key::Left {
+                    tab.saturating_sub(1)
+                } else {
+                    (tab + 1).min(self.last_series_tab())
+                };
+                if next != tab {
+                    self.change_series_tab(next);
+                    self.sync_series();
+                }
             }
             SeriesKey::Action => {
-                let index = self.series.as_ref().map_or(0, |s| s.action);
+                let index = controls.action;
                 self.series_action(index);
-                None
             }
             SeriesKey::Episode => {
-                let local = self.series.as_ref().map_or(0, |s| s.local());
-                self.series_episode_picked(local);
-                None
+                let index = controls.selected();
+                self.series_item_picked(index);
             }
         }
+        None
+    }
+
+    fn preview_id(&self) -> Option<i64> {
+        self.preview
+            .as_ref()
+            .filter(|_| self.screen == Screen::Preview)
+            .map(|p| p.id)
     }
 
     pub(crate) fn series_action(&mut self, index: usize) {
-        if self.ignore_input || self.screen != Screen::Series {
+        if self.ignore_input {
             return;
         }
-        let start = self.series_start().unwrap_or(0);
-        let Some(state) = self.series.as_mut() else {
+        let Some(controls) = self.series_controls_mut() else {
             return;
         };
-        let Some(series) = self.library.series.get(state.index) else {
-            return;
+        controls.action = index;
+        self.sync_series_focus();
+        let preview = self.preview_id();
+        let show = self.detail_show();
+        let target = match preview {
+            Some(id) => Some(super::super::listui::ListTarget::find(show, id)),
+            None => show.map(super::super::listui::ListTarget::of),
         };
-        state.action = index;
         match index {
-            0 => {
-                state.jump_to(start);
-                let action = state.activate(state.local(), series);
-                self.after_action(action);
-            }
-            1 => {
-                let show = self
-                    .meta
-                    .data
-                    .series(series)
-                    .map(super::super::listui::ListTarget::of);
-                match show {
-                    Some(target) if !self.list_accounts().is_empty() => self.open_list_menu(target),
-                    _ => {
-                        if let Some(state) = self.series.as_mut() {
-                            state.jump_to_current();
-                        }
-                        self.sync_series();
+            0 if self.screen == Screen::Series => {
+                let start = self.series_start().unwrap_or(0);
+                if let Some(state) = &mut self.series
+                    && let Some(series) = self.library.series.get(state.index)
+                {
+                    let range = state.controls.range();
+                    state.controls.episodes.select(start);
+                    match state.activate(start % PER_PAGE, series) {
+                        Some(action) => self.handle(action),
+                        None if state.controls.range() != range => self.sync_series(),
+                        None => self.sync_series_focus(),
                     }
                 }
             }
-            4 => {
-                if let Some(target) = self
-                    .meta
-                    .data
-                    .series(series)
-                    .map(super::super::listui::ListTarget::of)
-                {
-                    self.open_edit(target);
+            1 => match target {
+                Some(target) if !self.list_accounts().is_empty() => self.open_list_menu(target),
+                _ if self.screen == Screen::Series => {
+                    if let Some(state) = &mut self.series {
+                        let range = state.controls.range();
+                        state.jump_to_current();
+                        if state.controls.range() != range {
+                            self.sync_series();
+                        } else {
+                            self.sync_series_focus();
+                        }
+                    }
                 }
-            }
-            5 => {
-                if let Some(id) = self.meta.data.series(series).map(|s| s.id) {
-                    self.toggle_favourite(id);
-                }
-            }
+                _ => {}
+            },
             2 => {
-                let index = state.index;
-                if let Some((show, episode)) = self.find_next_missing(index) {
+                if let Some(id) = preview {
+                    self.preview_find(id);
+                } else if let Some((show, episode)) = self
+                    .series
+                    .as_ref()
+                    .and_then(|s| self.find_next_missing(s.index))
+                {
                     self.open_find(show, episode, false);
                 } else if !self.has_sources() {
                     self.open_extensions_settings();
                 }
             }
             3 => self.open_series_menu(),
-            _ => {
-                self.sync_series();
+            4 => {
+                if let Some(target) = target {
+                    self.open_edit(target);
+                }
             }
+            5 => {
+                if let Some(id) = preview.or_else(|| show.map(|show| show.id)) {
+                    self.toggle_favourite(id);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -800,34 +858,32 @@ impl App {
         }
         self.prefs.skip_filler = !self.prefs.skip_filler;
         self.save_prefs();
-        if self.screen == Screen::Preview {
-            self.sync_preview();
-        } else {
-            self.sync_series();
-        }
+        self.sync_series();
     }
 
     pub(crate) fn series_range_picked(&mut self, page: usize) {
-        if self.ignore_input || self.screen != Screen::Series {
+        if self.ignore_input {
             return;
         }
-        let Some(state) = self.series.as_mut() else {
-            return;
-        };
-        state.pick_range(page);
-        self.sync_series();
+        if let Some(controls) = self.series_controls_mut() {
+            let old = controls.range();
+            controls.pick_range(page);
+            if controls.range() != old {
+                self.sync_series();
+            } else {
+                self.sync_series_focus();
+            }
+        }
     }
 
     pub(crate) fn series_synopsis_picked(&mut self) {
-        if self.ignore_input || self.screen != Screen::Series {
+        if self.ignore_input {
             return;
         }
-        let Some(state) = self.series.as_mut() else {
-            return;
-        };
-        state.synopsis_open = !state.synopsis_open;
-        state.focus = SeriesFocus::Synopsis;
-        self.sync_series();
+        if let Some(controls) = self.series_controls_mut() {
+            controls.toggle_synopsis();
+            self.sync_series_focus();
+        }
     }
 
     pub(crate) fn synopsis_long(&self) -> bool {
@@ -835,22 +891,52 @@ impl App {
             .is_some_and(|ui| ui.global::<Browse>().get_series_synopsis_long())
     }
 
-    pub(crate) fn series_episode_picked(&mut self, local: usize) {
-        if self.ignore_input || self.screen != Screen::Series {
+    pub(crate) fn series_item_picked(&mut self, local: usize) {
+        if self.ignore_input {
             return;
         }
-        let Some(state) = self.series.as_mut() else {
+        let Some(controls) = self.series_controls_mut() else {
             return;
         };
-        let Some(series) = self.library.series.get(state.index) else {
-            return;
-        };
-        state.focus = SeriesFocus::Episodes;
-        if state.is_current_page(state.range * PER_PAGE + local) {
-            state.nav.select(state.range * PER_PAGE + local);
+        let tab = controls.tab;
+        let index = controls.range() * PER_PAGE + local;
+        controls.focus = Focus::Episodes;
+        if tab != 0 {
+            controls.other.select(local);
+        } else if index < controls.page().1 {
+            controls.episodes.select(index);
         }
-        let action = state.activate(local, series);
-        self.after_action(action);
+        let action = match tab {
+            0 => match self.preview_id() {
+                Some(id) if self.has_sources() => Some(Action::Find {
+                    show: id,
+                    episode: index as u32 + 1,
+                    auto: true,
+                }),
+                Some(_) => None,
+                None => self
+                    .series
+                    .as_ref()
+                    .and_then(|state| state.activate(local, self.library.series.get(state.index)?)),
+            },
+            1 => self
+                .detail_show()
+                .and_then(|show| self.related_id(show, local))
+                .map(Action::OpenShow),
+            3 => self.series.as_ref().and_then(|state| {
+                let episode = self.library.series.get(state.index)?.episodes.get(local)?;
+                Some(Action::Play {
+                    path: episode.file.path.clone(),
+                    series: Some(state.index),
+                })
+            }),
+            _ => None,
+        };
+        if let Some(action) = action {
+            self.handle(action);
+        } else {
+            self.sync_series_focus();
+        }
     }
 
     pub(crate) fn series_back(&mut self) {
@@ -949,9 +1035,9 @@ impl App {
             self.save_show_watched(r.show, r.count);
         }
         if let (Some(state), Some(series)) = (&mut self.series, self.library.series.get(index)) {
-            let nav = state.nav.index();
+            let nav = state.controls.episodes.index();
             *state = SeriesState::open(index, series, &*self.store, remote);
-            state.nav.select(nav);
+            state.controls.episodes.select(nav);
         }
         self.apply_series_list();
         self.rebuild_library();
@@ -960,15 +1046,18 @@ impl App {
     }
 }
 
-pub(super) enum SeriesKey {
+#[derive(Debug, PartialEq, Eq)]
+enum SeriesKey {
     None,
-    Sync,
+    Focus,
+    Data,
     Back,
+    Tab,
     Action,
     Episode,
 }
 
-pub(crate) fn next_action(from: usize, forward: bool, order: &[usize]) -> usize {
+fn next_action(from: usize, forward: bool, order: &[usize]) -> usize {
     let at = order.iter().position(|a| *a == from).unwrap_or(0);
     let len = order.len();
     order[if forward {
@@ -978,113 +1067,79 @@ pub(crate) fn next_action(from: usize, forward: bool, order: &[usize]) -> usize 
     }]
 }
 
-pub(super) fn series_key(
-    state: &mut SeriesState,
+fn series_key(
+    nav: &mut SeriesNav,
     input: Input,
+    local: bool,
     long: bool,
     order: &[usize],
+    rows: [usize; 2],
+    cols: usize,
 ) -> SeriesKey {
-    match state.focus {
-        SeriesFocus::Actions => match input.key {
-            Key::Left => {
-                state.action = next_action(state.action, false, order);
-                SeriesKey::Sync
+    use Focus::*;
+    use Key::*;
+
+    if input.is_back() {
+        return SeriesKey::Back;
+    }
+    let before = (nav.focus, nav.action, nav.selected(), nav.synopsis_open);
+    let range = nav.range();
+    let above_episodes = if nav.tab == 0 && nav.range_shown() {
+        Range
+    } else {
+        Tabs
+    };
+    match (nav.focus, input.key) {
+        (Actions, Left | Right) => nav.action = next_action(nav.action, input.key == Right, order),
+        (Actions, Up) if long => nav.focus = Synopsis,
+        (Actions, Down) => nav.focus = Tabs,
+        (Actions, Enter | Space) => return SeriesKey::Action,
+        (Synopsis, Enter | Space) => nav.toggle_synopsis(),
+        (Synopsis, Down) | (Tabs, Up) => nav.focus = Actions,
+        (Tabs, Left | Right) => return SeriesKey::Tab,
+        (Tabs, Down) if above_episodes == Range => nav.focus = Range,
+        (Tabs, Down) => nav.focus = Episodes,
+        (Range, Left | Right) => {
+            let delta = if input.key == Left { -1 } else { 1 };
+            let next = if local {
+                (range as isize + delta).rem_euclid(nav.pages() as isize) as usize
+            } else {
+                range.saturating_add_signed(delta)
+            };
+            nav.pick_range(next);
+        }
+        (Range, Up) => nav.focus = Tabs,
+        (Range, Down) => nav.focus = Episodes,
+        (Episodes, Enter | Space) if nav.tab != 2 => return SeriesKey::Episode,
+        (Episodes, Up) if nav.tab == 0 && nav.selected() == 0 => nav.focus = above_episodes,
+        (Episodes, _) if nav.tab == 0 && local => {
+            nav.episodes.apply(input);
+        }
+        (Episodes, Left | Right | Up | Down) => {
+            let list = if nav.tab == 0 {
+                &mut nav.episodes
+            } else {
+                &mut nav.other
+            };
+            let next = if nav.tab == 1 {
+                crate::grid::rows_step(list.index(), &rows, input.key)
+            } else {
+                crate::grid::grid_step(list.index(), list.len(), cols, input.key)
+            };
+            if let Some(next) = next {
+                list.select(next);
+            } else {
+                nav.focus = Tabs;
             }
-            Key::Right => {
-                state.action = next_action(state.action, true, order);
-                SeriesKey::Sync
-            }
-            Key::Up if long => {
-                state.focus = SeriesFocus::Synopsis;
-                SeriesKey::Sync
-            }
-            Key::Down => {
-                state.focus = SeriesFocus::Tabs;
-                SeriesKey::Sync
-            }
-            Key::Enter | Key::Space => SeriesKey::Action,
-            Key::Escape | Key::Backspace => SeriesKey::Back,
-            _ => SeriesKey::None,
-        },
-        SeriesFocus::Synopsis => match input.key {
-            Key::Enter | Key::Space => {
-                state.synopsis_open = !state.synopsis_open;
-                SeriesKey::Sync
-            }
-            Key::Down => {
-                state.focus = SeriesFocus::Actions;
-                SeriesKey::Sync
-            }
-            Key::Escape | Key::Backspace => SeriesKey::Back,
-            _ => SeriesKey::None,
-        },
-        SeriesFocus::Tabs => match input.key {
-            Key::Left | Key::Right => {
-                state.tab = if input.key == Key::Left {
-                    state.tab.saturating_sub(1)
-                } else {
-                    (state.tab + 1).min(2)
-                };
-                state.other = ListNav::new(0);
-                SeriesKey::Sync
-            }
-            Key::Up => {
-                state.focus = SeriesFocus::Actions;
-                SeriesKey::Sync
-            }
-            Key::Down => {
-                state.focus = if state.tab == 0 && state.range_shown() {
-                    SeriesFocus::Range
-                } else {
-                    SeriesFocus::Episodes
-                };
-                SeriesKey::Sync
-            }
-            Key::Escape | Key::Backspace => SeriesKey::Back,
-            _ => SeriesKey::None,
-        },
-        SeriesFocus::Range => match input.key {
-            Key::Left | Key::Right => {
-                let pages = state.pages();
-                let at = state.range;
-                let next = if input.key == Key::Left {
-                    (at + pages - 1) % pages
-                } else {
-                    (at + 1) % pages
-                };
-                state.pick_range(next);
-                SeriesKey::Sync
-            }
-            Key::Up => {
-                state.focus = SeriesFocus::Tabs;
-                SeriesKey::Sync
-            }
-            Key::Down => {
-                state.focus = SeriesFocus::Episodes;
-                SeriesKey::Sync
-            }
-            Key::Escape | Key::Backspace => SeriesKey::Back,
-            _ => SeriesKey::None,
-        },
-        SeriesFocus::Episodes => match input.key {
-            Key::Up if state.local() == 0 => {
-                state.focus = if state.range_shown() {
-                    SeriesFocus::Range
-                } else {
-                    SeriesFocus::Tabs
-                };
-                SeriesKey::Sync
-            }
-            Key::Enter | Key::Space => SeriesKey::Episode,
-            Key::Escape | Key::Backspace => SeriesKey::Back,
-            _ => {
-                if state.step(input) {
-                    SeriesKey::Sync
-                } else {
-                    SeriesKey::None
-                }
-            }
-        },
+        }
+        _ => {}
+    }
+    if range != nav.range() {
+        SeriesKey::Data
+    } else if before != (nav.focus, nav.action, nav.selected(), nav.synopsis_open) {
+        SeriesKey::Focus
+    } else {
+        SeriesKey::None
     }
 }
 
@@ -1109,11 +1164,54 @@ mod tests {
     fn up_from_the_buttons_reaches_see_more_only_when_the_text_runs_long() {
         let show = series();
         let mut state = SeriesState::open(0, &show, &MemoryStore::new(), Vec::new());
-        state.focus = SeriesFocus::Actions;
-        series_key(&mut state, Input::plain(Key::Up), false, &[0, 1, 3]);
-        assert_eq!(state.focus, SeriesFocus::Actions);
-        series_key(&mut state, Input::plain(Key::Up), true, &[0, 1, 3]);
-        assert_eq!(state.focus, SeriesFocus::Synopsis);
+        state.controls.focus = Focus::Actions;
+        series_key(
+            &mut state.controls,
+            Input::plain(Key::Up),
+            true,
+            false,
+            &[0, 1, 3],
+            [0; 2],
+            1,
+        );
+        assert_eq!(state.controls.focus, Focus::Actions);
+        series_key(
+            &mut state.controls,
+            Input::plain(Key::Up),
+            true,
+            true,
+            &[0, 1, 3],
+            [0; 2],
+            1,
+        );
+        assert_eq!(state.controls.focus, Focus::Synopsis);
+    }
+
+    #[test]
+    fn only_a_page_change_requires_rebuilding_the_episode_model() {
+        for local in [true, false] {
+            let mut nav = SeriesNav {
+                episodes: crate::nav::ListNav::new(PER_PAGE + 3),
+                ..SeriesNav::default()
+            };
+            let step = |nav: &mut SeriesNav, key| {
+                series_key(nav, Input::plain(key), local, false, &[], [0; 2], 1)
+            };
+            assert_eq!(step(&mut nav, Key::Down), SeriesKey::Focus);
+            nav.episodes.select(PER_PAGE - 1);
+            assert_eq!(step(&mut nav, Key::Down), SeriesKey::Data);
+            assert_eq!((nav.range(), nav.selected()), (1, 0));
+            assert_eq!(step(&mut nav, Key::Up), SeriesKey::Focus);
+            assert_eq!(nav.focus, Focus::Range);
+            assert_eq!(
+                step(&mut nav, Key::Right),
+                if local {
+                    SeriesKey::Data
+                } else {
+                    SeriesKey::None
+                }
+            );
+        }
     }
 
     #[test]
@@ -1131,7 +1229,7 @@ mod tests {
         state.apply_list(&show, |_| None, |id, n| id == 42 && n <= 4, |_| false);
         assert_eq!(state.watched(), 4);
         assert_eq!(state.current(), 4);
-        assert_eq!(state.nav.index(), 4);
+        assert_eq!(state.controls.episodes.index(), 4);
         state.apply_list(&show, |_| None, |_, _| false, |_| false);
         assert_eq!(state.watched(), 4);
     }
@@ -1140,12 +1238,36 @@ mod tests {
     fn enter_opens_and_closes_the_description_and_down_leaves_it() {
         let show = series();
         let mut state = SeriesState::open(0, &show, &MemoryStore::new(), Vec::new());
-        state.focus = SeriesFocus::Synopsis;
-        series_key(&mut state, Input::plain(Key::Enter), true, &[0, 1, 3]);
-        assert!(state.synopsis_open);
-        series_key(&mut state, Input::plain(Key::Space), true, &[0, 1, 3]);
-        assert!(!state.synopsis_open);
-        series_key(&mut state, Input::plain(Key::Down), true, &[0, 1, 3]);
-        assert_eq!(state.focus, SeriesFocus::Actions);
+        state.controls.focus = Focus::Synopsis;
+        series_key(
+            &mut state.controls,
+            Input::plain(Key::Enter),
+            true,
+            true,
+            &[0, 1, 3],
+            [0; 2],
+            1,
+        );
+        assert!(state.controls.synopsis_open);
+        series_key(
+            &mut state.controls,
+            Input::plain(Key::Space),
+            true,
+            true,
+            &[0, 1, 3],
+            [0; 2],
+            1,
+        );
+        assert!(!state.controls.synopsis_open);
+        series_key(
+            &mut state.controls,
+            Input::plain(Key::Down),
+            true,
+            true,
+            &[0, 1, 3],
+            [0; 2],
+            1,
+        );
+        assert_eq!(state.controls.focus, Focus::Actions);
     }
 }

@@ -7,7 +7,6 @@ use mio_core::resume::{Progress, ResumeState, classify};
 use mio_store::Store;
 
 use crate::fmt;
-use crate::input::Input;
 use crate::nav::ListNav;
 use crate::screen::Action;
 
@@ -21,6 +20,53 @@ pub enum Focus {
     #[default]
     Episodes,
     Synopsis,
+}
+
+#[derive(Debug, Default)]
+pub struct SeriesNav {
+    pub episodes: ListNav,
+    pub other: ListNav,
+    pub focus: Focus,
+    pub action: usize,
+    pub tab: usize,
+    pub synopsis_open: bool,
+}
+
+impl SeriesNav {
+    pub fn range(&self) -> usize {
+        self.episodes.index() / PER_PAGE
+    }
+
+    pub fn pages(&self) -> usize {
+        self.episodes.len().div_ceil(PER_PAGE).max(1)
+    }
+
+    pub fn range_shown(&self) -> bool {
+        self.episodes.len() > PER_PAGE
+    }
+
+    pub fn page(&self) -> (usize, usize) {
+        let start = self.range() * PER_PAGE;
+        (start, (start + PER_PAGE).min(self.episodes.len()))
+    }
+
+    pub fn pick_range(&mut self, page: usize) {
+        self.focus = Focus::Range;
+        self.episodes.select(page.min(self.pages() - 1) * PER_PAGE);
+    }
+
+    pub fn selected(&self) -> usize {
+        if self.tab == 0 {
+            self.episodes.index() % PER_PAGE
+        } else {
+            self.other.index()
+        }
+    }
+
+    pub fn toggle_synopsis(&mut self) {
+        self.synopsis_open = !self.synopsis_open;
+        self.focus = Focus::Synopsis;
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,17 +93,11 @@ pub fn remote_of(season: u32, show: &Show) -> Option<Remote> {
 
 pub struct SeriesState {
     pub index: usize,
-    pub nav: ListNav,
+    pub controls: SeriesNav,
     pub rows: Vec<Row>,
     pub remote: Vec<Remote>,
     pub states: Vec<ResumeState>,
     pub durations: Vec<f64>,
-    pub focus: Focus,
-    pub action: usize,
-    pub range: usize,
-    pub tab: usize,
-    pub other: ListNav,
-    pub synopsis_open: bool,
 }
 
 fn rows_of(series: &Series, remotes: &[Remote]) -> Vec<Row> {
@@ -148,22 +188,18 @@ impl SeriesState {
                 duration: r.duration,
             })));
         }
-        let mut nav = ListNav::new(rows.len());
-        let current = first_to_watch(&states);
-        nav.select(current);
+        let mut episodes = ListNav::new(rows.len());
+        episodes.select(first_to_watch(&states));
         Self {
             index,
-            nav,
+            controls: SeriesNav {
+                episodes,
+                ..SeriesNav::default()
+            },
             rows,
             remote,
             states,
             durations,
-            focus: Focus::default(),
-            action: 0,
-            range: current / PER_PAGE,
-            tab: 0,
-            other: ListNav::new(0),
-            synopsis_open: false,
         }
     }
 
@@ -171,15 +207,14 @@ impl SeriesState {
         if remote == self.remote {
             return;
         }
-        let kept = self.rows.get(self.nav.index()).copied();
-        let mut fresh = Self::open(self.index, series, store, remote.clone());
-        fresh.focus = self.focus;
-        fresh.action = self.action;
-        fresh.tab = self.tab;
-        fresh.synopsis_open = self.synopsis_open;
-        std::mem::swap(&mut fresh.other, &mut self.other);
+        let kept = self.rows.get(self.controls.episodes.index()).copied();
+        let mut fresh = Self::open(self.index, series, store, remote);
+        fresh.controls = SeriesNav {
+            episodes: fresh.controls.episodes,
+            ..std::mem::take(&mut self.controls)
+        };
         if let Some(at) = kept.and_then(|k| fresh.rows.iter().position(|r| *r == k)) {
-            fresh.jump_to(at);
+            fresh.controls.episodes.select(at);
         }
         *self = fresh;
     }
@@ -191,7 +226,7 @@ impl SeriesState {
         watched: impl Fn(i64, u32) -> bool,
         replaces_resume: impl Fn(i64) -> bool,
     ) {
-        let at_current = self.nav.index() == first_to_watch(&self.states);
+        let at_current = self.controls.episodes.index() == first_to_watch(&self.states);
         for (row, state) in self.rows.iter().zip(self.states.iter_mut()) {
             if matches!(state, ResumeState::Watched) {
                 continue;
@@ -220,8 +255,7 @@ impl SeriesState {
         }
         if at_current {
             let current = first_to_watch(&self.states);
-            self.nav.select(current);
-            self.range = current / PER_PAGE;
+            self.controls.episodes.select(current);
         }
     }
 
@@ -236,27 +270,8 @@ impl SeriesState {
         first_to_watch(&self.states)
     }
 
-    pub fn pages(&self) -> usize {
-        self.rows.len().div_ceil(PER_PAGE).max(1)
-    }
-
-    pub fn range_shown(&self) -> bool {
-        self.rows.len() > PER_PAGE
-    }
-
-    pub fn page(&self) -> (usize, usize) {
-        let start = (self.range * PER_PAGE).min(self.rows.len());
-        let end = (start + PER_PAGE).min(self.rows.len());
-        (start, end)
-    }
-
-    pub fn is_current_page(&self, episode: usize) -> bool {
-        let (start, end) = self.page();
-        (start..end).contains(&episode)
-    }
-
     pub fn activate(&self, local: usize, series: &Series) -> Option<Action> {
-        let index = self.range * PER_PAGE + local;
+        let index = self.controls.range() * PER_PAGE + local;
         Some(match self.rows.get(index)? {
             Row::Local(i) => Action::Play {
                 path: series.episodes[*i].file.path.clone(),
@@ -271,35 +286,8 @@ impl SeriesState {
     }
 
     pub fn jump_to_current(&mut self) {
-        let current = self.current();
-        self.jump_to(current);
-        self.focus = Focus::Episodes;
-    }
-
-    pub fn jump_to(&mut self, episode: usize) {
-        self.nav.select(episode);
-        self.range = (self.nav.index() / PER_PAGE).min(self.pages() - 1);
-    }
-
-    pub fn pick_range(&mut self, page: usize) {
-        let pages = self.pages();
-        self.range = page.min(pages - 1);
-        self.focus = Focus::Range;
-        let start = self.range * PER_PAGE;
-        self.nav.select(start);
-    }
-
-    pub fn step(&mut self, input: Input) -> bool {
-        let moved = self.nav.apply(input);
-        if moved {
-            let page = self.nav.index() / PER_PAGE;
-            self.range = page.min(self.pages() - 1);
-        }
-        moved
-    }
-
-    pub fn local(&self) -> usize {
-        self.nav.index().saturating_sub(self.range * PER_PAGE)
+        self.controls.episodes.select(self.current());
+        self.controls.focus = Focus::Episodes;
     }
 
     pub fn left(&self, episode: usize) -> String {
@@ -395,13 +383,17 @@ mod tests {
             .save_watch(&record("D:/anime/[G] Show - 20.mkv", 300.0, 1400.0))
             .unwrap();
         let state = SeriesState::open(0, &show, &store, Vec::new());
-        assert_eq!(state.range, 1);
-        assert_eq!(state.page(), (12, 24));
-        assert!(state.range_shown());
-        assert_eq!(state.pages(), 3);
-        assert_eq!(state.local(), 7);
+        assert_eq!(state.controls.range(), 1);
+        assert_eq!(state.controls.page(), (12, 24));
+        assert!(state.controls.range_shown());
+        assert_eq!(state.controls.pages(), 3);
+        assert_eq!(state.controls.selected(), 7);
         let short = series(12);
-        assert!(!SeriesState::open(0, &short, &MemoryStore::new(), Vec::new()).range_shown());
+        assert!(
+            !SeriesState::open(0, &short, &MemoryStore::new(), Vec::new())
+                .controls
+                .range_shown()
+        );
     }
 
     #[test]
@@ -409,23 +401,23 @@ mod tests {
         let show = series(30);
         let mut state = SeriesState::open(0, &show, &MemoryStore::new(), Vec::new());
         for _ in 0..13 {
-            state.step(Input::plain(crate::input::Key::Down));
+            state.controls.episodes.down();
         }
-        assert_eq!(state.nav.index(), 13);
-        assert_eq!(state.range, 1);
-        assert_eq!(state.local(), 1);
+        assert_eq!(state.controls.episodes.index(), 13);
+        assert_eq!(state.controls.range(), 1);
+        assert_eq!(state.controls.selected(), 1);
     }
 
     #[test]
     fn picking_a_range_jumps_the_list_to_its_first_episode() {
         let show = series(28);
         let mut state = SeriesState::open(0, &show, &MemoryStore::new(), Vec::new());
-        state.pick_range(1);
-        assert_eq!(state.range, 1);
-        assert_eq!(state.nav.index(), 12);
-        assert_eq!(state.focus, Focus::Range);
-        state.pick_range(9);
-        assert_eq!(state.range, 2);
+        state.controls.pick_range(1);
+        assert_eq!(state.controls.range(), 1);
+        assert_eq!(state.controls.episodes.index(), 12);
+        assert_eq!(state.controls.focus, Focus::Range);
+        state.controls.pick_range(9);
+        assert_eq!(state.controls.range(), 2);
     }
 
     #[test]
@@ -436,19 +428,18 @@ mod tests {
             .save_watch(&record("D:/anime/[G] Show - 20.mkv", 300.0, 1400.0))
             .unwrap();
         let mut state = SeriesState::open(0, &show, &store, Vec::new());
-        state.nav.select(0);
-        state.range = 0;
+        state.controls.episodes.select(0);
         state.jump_to_current();
-        assert_eq!(state.nav.index(), 19);
-        assert_eq!(state.range, 1);
-        assert_eq!(state.focus, Focus::Episodes);
+        assert_eq!(state.controls.episodes.index(), 19);
+        assert_eq!(state.controls.range(), 1);
+        assert_eq!(state.controls.focus, Focus::Episodes);
     }
 
     #[test]
     fn activation_plays_the_episode_of_the_page() {
         let show = series(20);
         let mut state = SeriesState::open(0, &show, &MemoryStore::new(), Vec::new());
-        state.pick_range(1);
+        state.controls.pick_range(1);
         assert_eq!(
             state.activate(1, &show),
             Some(Action::Play {
@@ -521,7 +512,7 @@ mod tests {
         let show = series(3);
         let store = MemoryStore::new();
         let mut state = SeriesState::open(0, &show, &store, Vec::new());
-        state.nav.select(2);
+        state.controls.episodes.select(2);
         state.reopen(
             &show,
             &store,
@@ -532,7 +523,7 @@ mod tests {
             }],
         );
         assert_eq!(state.rows.len(), 6);
-        assert_eq!(state.rows[state.nav.index()], Row::Local(2));
+        assert_eq!(state.rows[state.controls.episodes.index()], Row::Local(2));
     }
 
     fn two_seasons() -> Series {

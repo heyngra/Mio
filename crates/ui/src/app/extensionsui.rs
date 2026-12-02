@@ -307,13 +307,8 @@ impl App {
         self.ext.source = None;
         self.screen = Screen::Settings;
         self.settings.in_page = true;
-        if let Some(stop) = index.and_then(|i| {
-            self.settings
-                .items
-                .iter()
-                .position(|item| *item == Item::Extension(i))
-        }) {
-            self.settings.nav.select(stop);
+        if let Some(index) = index {
+            self.settings.focus_item(Item::Extension(index));
         }
         self.show_screen();
     }
@@ -467,11 +462,6 @@ impl App {
             return;
         };
         let page = ext_page::source_page(source);
-        let groups: Vec<_> = page
-            .groups
-            .iter()
-            .map(|g| super::settingsui::to_group(g, &self.meta.data))
-            .collect();
         let g = ui.global::<Settings>();
         g.set_source_name(source.name.as_str().into());
         g.set_source_picture(self.meta.data.image(&source.icon, ArtKind::Icon));
@@ -488,7 +478,9 @@ impl App {
         g.set_source_accuracy_kind(kind.into());
         g.set_source_speed(ext_page::speed(source).into());
         g.set_source_unregulated(source.unregulated);
-        g.set_groups(ModelRc::new(VecModel::from(groups)));
+        super::settingsui::sync_groups(g.get_groups(), &page.groups, &self.meta.data, |groups| {
+            g.set_groups(groups);
+        });
         g.set_key_stop(self.ext.source_nav.index() as i32);
         g.set_nav_focused(false);
     }

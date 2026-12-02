@@ -1,6 +1,4 @@
-use slint::ComponentHandle;
-
-use super::App;
+use super::{App, modal::Layer};
 use crate::OverlayKind;
 use crate::input::{Input, Key, TextField, field_keys};
 use crate::onboarding::{Step, Stop};
@@ -61,50 +59,36 @@ pub(super) fn split_at_caret(text: &str, caret: usize) -> (&str, &str) {
 
 impl App {
     fn focused_field(&self) -> Option<TextField<'_>> {
-        let notes = self
-            .ui()
-            .is_some_and(|ui| ui.global::<crate::Notes>().get_open());
-        if self.overlays.has_modal()
-            || self.modals.picker.is_some()
-            || notes
-            || self.modals.status_facet.is_some()
-            || self.accounts.menu.is_some()
-        {
-            return None;
-        }
-        if self.accounts.edit.is_some() {
-            return self.edit_field();
-        }
-        if self.modals.card_menu.is_some() || self.modals.library_menu.is_some() {
-            return None;
-        }
-        if self.modals.fix.is_some() {
-            return self.fix_field();
-        }
-        match self.sheet() {
-            OverlayKind::None => {}
-            OverlayKind::Repository => return self.sheet_field(),
-            OverlayKind::AddTorrent => return self.add_field(),
-            OverlayKind::NetworkShare => return self.share_field(),
-            OverlayKind::WifiEnterprise => return self.eap_field(),
-            OverlayKind::UnlockDrive => return self.unlock_field(),
-            OverlayKind::BtPasskey => return self.bt_entry_field(),
-            _ => return None,
+        match self.modal_layer() {
+            Some(Layer::Edit) => return self.edit_field(),
+            Some(Layer::Fix) => return self.fix_field(),
+            Some(Layer::Sheet(kind)) => {
+                return match kind {
+                    OverlayKind::Repository => self.sheet_field(),
+                    OverlayKind::AddTorrent => self.add_field(),
+                    OverlayKind::NetworkShare => self.share_field(),
+                    OverlayKind::WifiEnterprise => self.eap_field(),
+                    OverlayKind::UnlockDrive => self.unlock_field(),
+                    OverlayKind::BtPasskey => self.bt_entry_field(),
+                    _ => None,
+                };
+            }
+            Some(_) => return None,
+            None => {}
         }
         let query = &self.search.query;
-        let password = self.net.password_for.is_some();
-        if self.search.typing && (self.screen == Screen::Home || password) {
+        if self.password_card() && self.net.pw_typing {
             return Some(TextField {
-                secret: password,
-                caret: password,
-                ..TextField::plain(query)
+                secret: true,
+                caret: true,
+                ..TextField::plain(&self.net.password)
             });
         }
         if self.onboarding == Some(Step::Layout) && self.screen == Screen::Keyboard {
             return Some(TextField::plain(&self.choices.kb_test));
         }
         match self.screen {
-            Screen::Search if self.search.typing => Some(TextField::plain(query)),
+            Screen::Home | Screen::Search if self.search.typing => Some(TextField::plain(query)),
             Screen::Timezone if self.timezone_searching() => {
                 Some(TextField::plain(&self.choices.tz_search.query))
             }

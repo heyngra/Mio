@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use mio_anilist::ArtKind;
 use mio_system::timezone;
-use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, TimerMode, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, TimerMode, VecModel};
 
 use super::picker::Pick;
 use super::{App, with_app};
@@ -263,13 +263,7 @@ impl App {
                 self.toggle_extension_row(index);
                 None
             }
-            Key::Enter | Key::Space => {
-                let action = self.activate(index);
-                if action.is_some() {
-                    return action;
-                }
-                None
-            }
+            Key::Enter | Key::Space => self.activate(index),
             Key::Left | Key::Right => {
                 let delta = if input.key == Key::Right { 1 } else { -1 };
                 match self.settings.adjust(index, delta, &mut self.prefs) {
@@ -348,7 +342,6 @@ impl App {
         let Some(ui) = self.ui() else { return };
         let layout = self.layout_name();
         let screen_info = self.screen_info();
-        let panel_info = self.panel_info();
         let wifi_note = if let Some(error) = &self.net.list.error {
             error.clone()
         } else if self.net.off
@@ -396,16 +389,13 @@ impl App {
             folders,
             data: self.data,
             brightness: self.brightness_now(),
-            confirm_forget: self.settings.confirm_forget,
             layout: &layout,
             timezone: &timezone::current(),
             screen: &screen_info,
-            panel: &panel_info,
             scale: self.scale.effective(),
             scale_cap: self.scale.cap(),
             networks: &self.net.list.networks,
             link: self.net.link,
-            wifi_note: &wifi_note,
             wired: self.net.wired,
             extensions: &self.ext.sources,
             repositories: &self.ext.repositories,
@@ -455,21 +445,21 @@ impl App {
         );
         sync_pad(&settings, page.pad.as_ref());
         settings.set_cards(page.cards);
-        settings.set_note(page.note.as_str().into());
+        settings.set_note(wifi_note.into());
         let wifi = page
             .groups
             .iter()
             .find_map(|g| g.switch.filter(|_| g.title.is_empty()));
         settings.set_wifi_switch(wifi.map_or(0, |(_, on)| if on { 2 } else { 1 }));
         settings.set_wifi_id(wifi.map_or(-1, |(id, _)| id as i32));
-        let groups: Vec<SettingsGroupData> = page
-            .groups
-            .iter()
-            .map(|g| to_group(g, &self.meta.data))
-            .collect();
-        if !update_groups(&settings.get_groups(), &groups) {
-            settings.set_groups(ModelRc::new(VecModel::from(groups)));
-        }
+        sync_groups(
+            settings.get_groups(),
+            &page.groups,
+            &self.meta.data,
+            |groups| {
+                settings.set_groups(groups);
+            },
+        );
         settings.set_key_stop(key_stop);
         settings.set_nav_focused(!self.settings.in_page);
         settings.set_checking(page.checking);
@@ -516,13 +506,7 @@ impl App {
             Some(NetAction::Enterprise(network)) => self.open_eap_form(network, None),
             Some(NetAction::AskPassword(network)) => {
                 self.screen = Screen::Wifi;
-                self.net.password_for = Some(network);
-                self.net.show_password = false;
-                self.net.list.error = None;
-                self.search.query.clear();
-                self.search.typing = true;
-                self.search.osk = true;
-                self.choices.osk_kept = true;
+                self.ask_wifi_password(network);
                 self.show_screen();
             }
             None => {}
@@ -566,27 +550,39 @@ fn read_system_info(
     }
 }
 
-pub(super) fn to_group(group: &PageGroup, meta: &crate::meta::Meta) -> SettingsGroupData {
-    let rows: Vec<SettingsRowData> = group
-        .rows
+pub(super) fn sync_groups(
+    current: ModelRc<SettingsGroupData>,
+    groups: &[PageGroup],
+    meta: &crate::meta::Meta,
+    set: impl FnOnce(ModelRc<SettingsGroupData>),
+) {
+    let groups = groups
         .iter()
-        .map(|row| SettingsRowData {
-            picture: meta.image(&row.picture, ArtKind::Icon),
-            ..to_row(row)
+        .enumerate()
+        .map(|(i, group)| {
+            let old_rows = current
+                .row_data(i)
+                .filter(|old| old.title.as_str() == group.title)
+                .map_or_else(ModelRc::default, |old| old.rows);
+            let rows = group
+                .rows
+                .iter()
+                .map(|row| SettingsRowData {
+                    picture: meta.image(&row.picture, ArtKind::Icon),
+                    ..to_row(row)
+                })
+                .collect();
+            SettingsGroupData {
+                title: group.title.as_str().into(),
+                big: group.title.chars().any(char::is_lowercase),
+                detail: group.detail.as_str().into(),
+                switch_state: group.switch.map_or(0, |(_, on)| if on { 2 } else { 1 }),
+                switch_id: group.switch.map_or(-1, |(id, _)| id as i32),
+                rows: crate::models::reuse(&old_rows, rows),
+            }
         })
         .collect();
-    SettingsGroupData {
-        title: group.title.as_str().into(),
-        big: group.title.chars().any(char::is_lowercase),
-        detail: group.detail.as_str().into(),
-        switch_state: match group.switch {
-            None => 0,
-            Some((_, false)) => 1,
-            Some((_, true)) => 2,
-        },
-        switch_id: group.switch.map_or(-1, |(id, _)| id as i32),
-        rows: ModelRc::new(VecModel::from(rows)),
-    }
+    crate::models::sync(current, groups, set);
 }
 
 fn sync_pad(settings: &Settings, diagram: Option<&crate::settings::PadDiagram>) {
@@ -675,35 +671,18 @@ pub(super) fn choice(
     SettingsRowData {
         id: index as i32,
         icon: icons::icon(icon),
-        picture: Image::default(),
         accent: chosen,
         title: title.into(),
         sub: sub.into(),
-        tag: SharedString::new(),
-        tag_kind: SharedString::new(),
-        value: SharedString::new(),
         trailing_icon: if lock {
             icons::icon("lock")
         } else {
             Image::default()
         },
-        trailing_icon_spin: false,
-        chevron: false,
         checked: chosen,
-        action_icon: Image::default(),
-        button_text: SharedString::new(),
-        button_icon: Image::default(),
         button_opacity: 1.0,
-        switch_state: 0,
-        slider_on: false,
-        slider: 0.0,
-        swatches: ModelRc::default(),
-        swatch: 0,
-        bar_on: false,
-        bar: 0.0,
         divider: true,
-        danger: false,
-        disabled: false,
+        ..SettingsRowData::default()
     }
 }
 
@@ -718,7 +697,6 @@ pub(super) fn to_row(row: &PageRow) -> SettingsRowData {
     SettingsRowData {
         id: row.id as i32,
         icon: icons::icon(row.icon),
-        picture: Image::default(),
         accent: row.accent,
         title: row.title.as_str().into(),
         sub: row.sub.as_str().into(),
@@ -728,16 +706,17 @@ pub(super) fn to_row(row: &PageRow) -> SettingsRowData {
         trailing_icon: icons::icon(row.trailing_icon),
         trailing_icon_spin: icons::spins(row.trailing_icon),
         chevron: row.chevron,
-        checked: false,
         action_icon: icons::icon(row.action_icon),
         button_text: row.button.into(),
         button_icon: icons::icon(row.button_icon),
         button_opacity: 1.0,
         slider_on: row.slider.is_some(),
         slider: row.slider.unwrap_or(0.0),
-        swatches: ModelRc::new(VecModel::from(
-            row.swatches.iter().map(|c| rgb(*c)).collect::<Vec<_>>(),
-        )),
+        swatches: if row.swatches {
+            SUBTITLE_SWATCHES.with(Clone::clone)
+        } else {
+            ModelRc::default()
+        },
         swatch: row.swatch as i32,
         bar_on: row.bar.is_some(),
         bar: row.bar.unwrap_or(0.0),
@@ -750,7 +729,13 @@ pub(super) fn to_row(row: &PageRow) -> SettingsRowData {
         divider: row.divider,
         danger: row.danger,
         disabled: row.locked && row.switch.is_none(),
+        ..SettingsRowData::default()
     }
+}
+
+thread_local! {
+    static SUBTITLE_SWATCHES: ModelRc<slint::Color> =
+        ModelRc::new(VecModel::from(SUB_COLORS.map(rgb).to_vec()));
 }
 
 fn rgb(c: u32) -> slint::Color {
@@ -768,25 +753,4 @@ fn sub_look(prefs: &crate::settings::Prefs, still: Image) -> crate::SubtitleLook
             .position(|b| *b == prefs.sub_back)
             .unwrap_or(0) as i32,
     }
-}
-
-fn update_groups(old: &ModelRc<SettingsGroupData>, new: &[SettingsGroupData]) -> bool {
-    let same_shape = old.row_count() == new.len()
-        && old.iter().zip(new).all(|(o, n)| {
-            o.title == n.title
-                && o.detail == n.detail
-                && o.switch_state == n.switch_state
-                && o.rows.row_count() == n.rows.row_count()
-        });
-    if !same_shape {
-        return false;
-    }
-    for (o, n) in old.iter().zip(new) {
-        for (i, row) in n.rows.iter().enumerate() {
-            if o.rows.row_data(i).as_ref() != Some(&row) {
-                o.rows.set_row_data(i, row);
-            }
-        }
-    }
-    true
 }

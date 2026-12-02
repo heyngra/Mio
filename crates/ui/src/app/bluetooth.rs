@@ -610,7 +610,6 @@ impl App {
             return;
         };
         self.settings.open_device(None);
-        self.sync_settings();
         let paired = self
             .bt_devices(true)
             .iter()
@@ -622,11 +621,8 @@ impl App {
             .iter()
             .position(|o| address_of_output(&o.id).is_some_and(|a| a == address))
             .map(Item::Output);
-        if let Some(stop) = paired
-            .or(output)
-            .and_then(|item| self.settings.items.iter().position(|i| *i == item))
-        {
-            self.settings.nav.select(stop);
+        if let Some(item) = paired.or(output) {
+            self.settings.focus_item(item);
         }
         self.bt_discovery();
         self.sync_settings();

@@ -5,12 +5,12 @@ use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
 use crate::{Browse, DriveData, FileData, FilesData};
 use mio_core::library::is_torrent_source;
-use mio_player::{MediaInfo, ProbeRequest};
+use mio_player::{MediaInfo, ProbeRequest, Prober};
 use mio_sources::drives::{self, Place};
 use mio_sources::local::{DirEntry, EntryKind};
 use mio_util::fmt::human_size;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, LazyCell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -32,7 +32,7 @@ pub(in crate::app) struct FilesUi {
     pub(in crate::app) searching: bool,
     pub(in crate::app) search_osk: bool,
     pub(in crate::app) plug_timer: slint::Timer,
-    pub(in crate::app) prober: Option<mio_player::Prober>,
+    prober: LazyCell<Option<Prober>>,
 }
 
 const PLACES_STUCK: std::time::Duration = std::time::Duration::from_secs(60);
@@ -60,7 +60,7 @@ impl FilesUi {
         self.places_since = std::time::Instant::now();
     }
 
-    pub(in crate::app) fn new(prober: Option<mio_player::Prober>) -> Self {
+    pub(in crate::app) fn new() -> Self {
         Self {
             info: Default::default(),
             info_order: Default::default(),
@@ -78,7 +78,13 @@ impl FilesUi {
             searching: false,
             search_osk: false,
             plug_timer: slint::Timer::default(),
-            prober,
+            prober: LazyCell::new(|| {
+                Prober::new(|request, info| {
+                    super::super::post(move |app| app.file_details_ready(request, info))
+                })
+                .map_err(|e| eprintln!("mio: no file details: {e:#}"))
+                .ok()
+            }),
         }
     }
 
@@ -100,7 +106,6 @@ impl FilesUi {
         &self,
         entries: impl Iterator<Item = (&'a Path, u64, i64)>,
     ) {
-        let Some(prober) = &self.prober else { return };
         let mut pending = self.pending.borrow_mut();
         let wanted: Vec<_> = entries
             .filter(|(path, size, modified)| self.detail(path, *size, *modified).is_none())
@@ -121,7 +126,9 @@ impl FilesUi {
                 }
             })
             .collect();
-        if wanted != *pending {
+        if wanted != *pending
+            && let Some(prober) = self.prober.as_ref()
+        {
             prober.want(wanted.clone());
             *pending = wanted;
         }

@@ -268,16 +268,13 @@ pub struct SettingsView<'a> {
     pub folders: usize,
     pub data: DataState,
     pub brightness: Option<u8>,
-    pub confirm_forget: bool,
     pub layout: &'a str,
     pub timezone: &'a str,
     pub screen: &'a str,
-    pub panel: &'a str,
     pub scale: f32,
     pub scale_cap: f32,
     pub networks: &'a [Network],
     pub link: mio_system::wifi::Link,
-    pub wifi_note: &'a str,
     pub wired: bool,
     pub extensions: &'a [SourceInfo],
     pub repositories: &'a [RepositoryInfo],
@@ -351,7 +348,7 @@ pub struct PageRow {
     pub chevron: bool,
     pub switch: Option<bool>,
     pub slider: Option<f32>,
-    pub swatches: &'static [u32],
+    pub swatches: bool,
     pub swatch: usize,
     pub bar: Option<f32>,
     pub divider: bool,
@@ -360,6 +357,44 @@ pub struct PageRow {
     pub danger: bool,
     pub button: &'static str,
     pub button_icon: &'static str,
+}
+
+impl PageRow {
+    pub(super) fn label(self, icon: &'static str, title: &str) -> Self {
+        Self {
+            icon,
+            title: title.into(),
+            ..self
+        }
+    }
+
+    pub(super) fn value(self, icon: &'static str, title: &str, value: impl Into<String>) -> Self {
+        Self {
+            value: value.into(),
+            ..self.label(icon, title)
+        }
+    }
+
+    pub(super) fn link(self, icon: &'static str, title: &str, value: impl Into<String>) -> Self {
+        Self {
+            chevron: true,
+            ..self.value(icon, title, value)
+        }
+    }
+
+    pub(super) fn toggle(self, icon: &'static str, title: &str, on: bool) -> Self {
+        Self {
+            switch: Some(on),
+            ..self.label(icon, title)
+        }
+    }
+
+    pub(super) fn slider(self, icon: &'static str, title: &str, slider: f32) -> Self {
+        Self {
+            slider: Some(slider),
+            ..self.label(icon, title)
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -393,7 +428,6 @@ pub struct Page {
     pub device: Option<BtDevice>,
     pub cards: bool,
     pub groups: Vec<PageGroup>,
-    pub note: String,
     pub checking: bool,
     pub update: Option<crate::updates::Header>,
 }

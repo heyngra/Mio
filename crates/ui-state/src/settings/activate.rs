@@ -12,58 +12,66 @@ use crate::screen::Action;
 use crate::updates::UpdateAction;
 use crate::vpn::VpnAction;
 
+fn preference_switch(item: Item, prefs: &mut Prefs) -> Option<&mut bool> {
+    Some(match item {
+        Item::ReduceMotion => &mut prefs.reduce_motion,
+        Item::Clock24h => &mut prefs.clock_24h,
+        Item::DimIdle => &mut prefs.dim_idle,
+        Item::DimFiller => &mut prefs.dim_filler,
+        Item::SkipFiller => &mut prefs.skip_filler,
+        Item::NightLight => &mut prefs.night.on,
+        Item::AudioEvener => &mut prefs.evener,
+        Item::AniSkip => &mut prefs.aniskip,
+        Item::GuessChapters => &mut prefs.guess_chapters,
+        Item::KeepStyling => &mut prefs.sub_keep_styling,
+        Item::LowBatteryThumbs => &mut prefs.thumbs_on_low_battery,
+        Item::AutoSkip => &mut prefs.auto_skip,
+        Item::AutoplayNext => &mut prefs.autoplay_next,
+        Item::UpdateCheck => &mut prefs.update_check,
+        Item::UpdateDownload => &mut prefs.update_download,
+        Item::PrivateMode => &mut prefs.private_mode,
+        Item::ShareCache => &mut prefs.share_cache,
+        Item::MalAdult => &mut prefs.mal_adult,
+        Item::EpisodeAlerts => &mut prefs.episode_alerts,
+        Item::Subtitles => &mut prefs.subtitles,
+        _ => return None,
+    })
+}
+
+fn step_preference(item: Item, delta: i32, prefs: &mut Prefs, scale_cap: f32) -> bool {
+    match item {
+        Item::Theme => prefs.step_theme(delta),
+        Item::Scale => prefs.step_scale(delta, scale_cap),
+        Item::SubColor => prefs.step_sub_color(delta),
+        Item::MarkWatched => prefs.step_mark_watched(delta),
+        Item::TitleLanguage => {
+            let all = &mio_anilist::TitleLanguage::ALL;
+            let at = all
+                .iter()
+                .position(|&title| title == prefs.titles)
+                .unwrap_or(0);
+            prefs.titles = crate::prefs::cycle(all, at, delta);
+        }
+        _ => return false,
+    }
+    true
+}
+
 impl SettingsState {
     pub fn activate(&mut self, index: usize, prefs: &mut Prefs) -> Option<Outcome> {
         let item = *self.items.get(index)?;
         if !matches!(item, Item::Forget | Item::DevForget) {
             self.confirm_forget = false;
         }
+        if let Some(on) = preference_switch(item, prefs) {
+            *on = !*on;
+            return Some(Outcome::PrefsChanged);
+        }
+        if step_preference(item, 1, prefs, self.scale_cap) {
+            return Some(Outcome::PrefsChanged);
+        }
         match item {
-            Item::Theme => {
-                prefs.step_theme(1);
-                Some(Outcome::PrefsChanged)
-            }
-            Item::Scale => {
-                prefs.step_scale(1, self.scale_cap);
-                Some(Outcome::PrefsChanged)
-            }
             Item::Timezone => Some(Outcome::Action(Action::OpenTimezone)),
-            Item::ReduceMotion => {
-                prefs.reduce_motion = !prefs.reduce_motion;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::Clock24h => {
-                prefs.clock_24h = !prefs.clock_24h;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::TitleLanguage => {
-                prefs.titles = crate::prefs::cycle(
-                    &mio_anilist::TitleLanguage::ALL,
-                    mio_anilist::TitleLanguage::ALL
-                        .iter()
-                        .position(|t| *t == prefs.titles)
-                        .unwrap_or(0),
-                    1,
-                );
-                Some(Outcome::PrefsChanged)
-            }
-            Item::DimIdle => {
-                prefs.dim_idle = !prefs.dim_idle;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::DimFiller => {
-                prefs.dim_filler = !prefs.dim_filler;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::SkipFiller => {
-                prefs.skip_filler = !prefs.skip_filler;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::NightLight => {
-                prefs.night.on = !prefs.night.on;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::NightWarmth => None,
             Item::DevButtons => Some(Outcome::Device(DevicePick::Buttons)),
             Item::DevButton(i) => Some(Outcome::Device(DevicePick::Button(i))),
             Item::DevDelay => Some(Outcome::Device(DevicePick::Delay)),
@@ -72,20 +80,6 @@ impl SettingsState {
                 self.confirm_forget = !self.confirm_forget;
                 (!self.confirm_forget).then_some(Outcome::Device(DevicePick::Forget))
             }
-            Item::DevVolume
-            | Item::BtMissing
-            | Item::Version
-            | Item::Screen
-            | Item::Wired
-            | Item::Brightness
-            | Item::Data
-            | Item::Model
-            | Item::Processor
-            | Item::Memory
-            | Item::Graphics
-            | Item::Licence(_)
-            | Item::NoGamepad
-            | Item::StickSpace => None,
             Item::Licences => Some(Outcome::Action(Action::OpenLicences)),
             Item::ClearCache => Some(Outcome::Action(Action::ClearCache)),
             Item::DefaultSpeed
@@ -100,39 +94,6 @@ impl SettingsState {
             | Item::NightSchedule
             | Item::NightFrom
             | Item::NightTo => Some(Outcome::Choose(item)),
-            Item::AudioEvener => {
-                prefs.evener = !prefs.evener;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::SubSize | Item::SubPosition => None,
-            Item::SubColor => {
-                prefs.step_sub_color(1);
-                Some(Outcome::PrefsChanged)
-            }
-            Item::AniSkip => {
-                prefs.aniskip = !prefs.aniskip;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::GuessChapters => {
-                prefs.guess_chapters = !prefs.guess_chapters;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::KeepStyling => {
-                prefs.sub_keep_styling = !prefs.sub_keep_styling;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::LowBatteryThumbs => {
-                prefs.thumbs_on_low_battery = !prefs.thumbs_on_low_battery;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::AutoSkip => {
-                prefs.auto_skip = !prefs.auto_skip;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::AutoplayNext => {
-                prefs.autoplay_next = !prefs.autoplay_next;
-                Some(Outcome::PrefsChanged)
-            }
             Item::CheckUpdates => Some(Outcome::Action(Action::CheckExtensionUpdates)),
             Item::Update(button) => Some(Outcome::Action(Action::Update(UpdateAction::Button(
                 button,
@@ -140,14 +101,6 @@ impl SettingsState {
             Item::UpdateVersion => Some(Outcome::Action(Action::Update(UpdateAction::Check))),
             Item::UpdatePrevious => Some(Outcome::Action(Action::Update(UpdateAction::RollBack))),
             Item::UpdateFeed => Some(Outcome::Action(Action::Update(UpdateAction::Feed))),
-            Item::UpdateCheck => {
-                prefs.update_check = !prefs.update_check;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::UpdateDownload => {
-                prefs.update_download = !prefs.update_download;
-                Some(Outcome::PrefsChanged)
-            }
             Item::AddRepository => Some(Outcome::Action(Action::AddRepository)),
             Item::Extension(i) => Some(Outcome::Action(Action::OpenExtension(i))),
             Item::Repository(i) => Some(Outcome::Action(Action::RemoveRepository(i))),
@@ -181,30 +134,6 @@ impl SettingsState {
             Item::PadReset => Some(Outcome::Pad(PadPick::Reset)),
             Item::Account(i) => Some(Outcome::Action(Action::AccountButton(i))),
             Item::SyncPrimary => Some(Outcome::Action(Action::SwitchPrimary)),
-            Item::MarkWatched => {
-                prefs.step_mark_watched(1);
-                Some(Outcome::PrefsChanged)
-            }
-            Item::PrivateMode => {
-                prefs.private_mode = !prefs.private_mode;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::ShareCache => {
-                prefs.share_cache = !prefs.share_cache;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::MalAdult => {
-                prefs.mal_adult = !prefs.mal_adult;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::EpisodeAlerts => {
-                prefs.episode_alerts = !prefs.episode_alerts;
-                Some(Outcome::PrefsChanged)
-            }
-            Item::Subtitles => {
-                prefs.subtitles = !prefs.subtitles;
-                Some(Outcome::PrefsChanged)
-            }
             Item::Volume => {
                 prefs.muted = !prefs.muted;
                 Some(Outcome::PrefsChanged)
@@ -220,139 +149,42 @@ impl SettingsState {
             Item::HiddenShows => None,
             Item::Eject => Some(Outcome::Action(Action::EjectStick)),
             Item::Forget => {
-                if self.confirm_forget {
-                    self.confirm_forget = false;
-                    Some(Outcome::Action(Action::ForgetDevice))
-                } else {
-                    self.confirm_forget = true;
-                    None
-                }
+                self.confirm_forget = !self.confirm_forget;
+                (!self.confirm_forget).then_some(Outcome::Action(Action::ForgetDevice))
             }
+            _ => None,
         }
     }
 
     pub fn adjust(&mut self, index: usize, delta: i32, prefs: &mut Prefs) -> Adjusted {
-        match self.items.get(index) {
-            Some(Item::Theme) => {
-                prefs.step_theme(delta);
-                Adjusted::Prefs
-            }
-            Some(Item::Scale) => {
-                prefs.step_scale(delta, self.scale_cap);
-                Adjusted::Prefs
-            }
-            Some(Item::ReduceMotion) => {
-                prefs.reduce_motion = delta > 0;
-                Adjusted::Prefs
-            }
-            Some(Item::Clock24h) => {
-                prefs.clock_24h = delta > 0;
-                Adjusted::Prefs
-            }
-            Some(Item::Volume) => {
-                prefs.step_volume(delta * i32::from(prefs.volume_step));
-                Adjusted::Prefs
-            }
-            Some(Item::Subtitles) => {
-                prefs.subtitles = delta > 0;
-                Adjusted::Prefs
-            }
-            Some(Item::Brightness) => Adjusted::Brightness(delta * 10),
-            Some(Item::NightLight) => {
-                prefs.night.on = delta > 0;
-                Adjusted::Prefs
-            }
-            Some(Item::NightWarmth) => {
-                prefs.night.step_warmth(delta * WARMTH_STEP);
-                Adjusted::Prefs
-            }
-            Some(Item::SubSize) => {
-                prefs.step_sub_size(delta);
-                Adjusted::Prefs
-            }
-            Some(Item::SubPosition) => {
-                prefs.step_sub_pos(delta);
-                Adjusted::Prefs
-            }
-            Some(Item::SubColor) => {
-                prefs.step_sub_color(delta);
-                Adjusted::Prefs
-            }
-            Some(Item::MarkWatched) => {
-                prefs.step_mark_watched(delta);
-                Adjusted::Prefs
-            }
-            Some(Item::PrivateMode) => {
-                prefs.private_mode = delta > 0;
-                Adjusted::Prefs
-            }
-            Some(Item::ShareCache) => {
-                prefs.share_cache = delta > 0;
-                Adjusted::Prefs
-            }
-            Some(Item::MalAdult) => {
-                prefs.mal_adult = delta > 0;
-                Adjusted::Prefs
-            }
-            Some(Item::EpisodeAlerts) => {
-                prefs.episode_alerts = delta > 0;
-                Adjusted::Prefs
-            }
-            Some(Item::UpdateCheck) => {
-                prefs.update_check = delta > 0;
-                Adjusted::Prefs
-            }
-            Some(Item::UpdateDownload) => {
-                prefs.update_download = delta > 0;
-                Adjusted::Prefs
-            }
-            Some(Item::TitleLanguage) => {
-                prefs.titles = crate::prefs::cycle(
-                    &mio_anilist::TitleLanguage::ALL,
-                    mio_anilist::TitleLanguage::ALL
-                        .iter()
-                        .position(|t| *t == prefs.titles)
-                        .unwrap_or(0),
-                    delta,
-                );
-                Adjusted::Prefs
-            }
-            Some(
-                item @ (Item::DimIdle
-                | Item::DimFiller
-                | Item::SkipFiller
-                | Item::AudioEvener
-                | Item::AniSkip
-                | Item::GuessChapters
-                | Item::KeepStyling
-                | Item::LowBatteryThumbs
-                | Item::AutoSkip
-                | Item::AutoplayNext),
-            ) => {
-                let on = delta > 0;
-                match item {
-                    Item::DimIdle => prefs.dim_idle = on,
-                    Item::DimFiller => prefs.dim_filler = on,
-                    Item::SkipFiller => prefs.skip_filler = on,
-                    Item::AudioEvener => prefs.evener = on,
-                    Item::AniSkip => prefs.aniskip = on,
-                    Item::GuessChapters => prefs.guess_chapters = on,
-                    Item::KeepStyling => prefs.sub_keep_styling = on,
-                    Item::LowBatteryThumbs => prefs.thumbs_on_low_battery = on,
-                    Item::AutoSkip => prefs.auto_skip = on,
-                    _ => prefs.autoplay_next = on,
-                }
-                Adjusted::Prefs
-            }
-            Some(Item::DevButtons) => Adjusted::Device(DevicePick::Buttons, delta),
-            Some(Item::DevButton(i)) => Adjusted::Device(DevicePick::Button(*i), delta),
-            Some(Item::DevDelay) => Adjusted::Device(DevicePick::Delay, delta),
-            Some(Item::DevVolume) => Adjusted::Device(DevicePick::Volume, delta),
-            _ => match self.switches.iter().find(|(id, _)| *id == index) {
-                Some((_, on)) if *on == (delta > 0) => Adjusted::Kept,
-                Some(_) => Adjusted::Toggle,
-                None => Adjusted::Nothing,
-            },
+        let Some(item) = self.item_at(index) else {
+            return Adjusted::Nothing;
+        };
+        if let Some(on) = preference_switch(item, prefs) {
+            *on = delta > 0;
+            return Adjusted::Prefs;
         }
+        if step_preference(item, delta, prefs, self.scale_cap) {
+            return Adjusted::Prefs;
+        }
+        match item {
+            Item::Volume => prefs.step_volume(delta * i32::from(prefs.volume_step)),
+            Item::NightWarmth => prefs.night.step_warmth(delta * WARMTH_STEP),
+            Item::SubSize => prefs.step_sub_size(delta),
+            Item::SubPosition => prefs.step_sub_pos(delta),
+            Item::Brightness => return Adjusted::Brightness(delta * 10),
+            Item::DevButtons => return Adjusted::Device(DevicePick::Buttons, delta),
+            Item::DevButton(i) => return Adjusted::Device(DevicePick::Button(i), delta),
+            Item::DevDelay => return Adjusted::Device(DevicePick::Delay, delta),
+            Item::DevVolume => return Adjusted::Device(DevicePick::Volume, delta),
+            _ => {
+                return match self.switches.get(index).copied().flatten() {
+                    Some(on) if on == (delta > 0) => Adjusted::Kept,
+                    Some(_) => Adjusted::Toggle,
+                    None => Adjusted::Nothing,
+                };
+            }
+        }
+        Adjusted::Prefs
     }
 }
