@@ -101,7 +101,15 @@ def changed_extra_files(since, everything):
 
 
 DEV_PORT = int(os.environ.get("MIO_DEV_PORT", "17878"))
+DEV_UUID = "55630107-a83b-4036-87cf-8ae854b2c2e0"
 DEV_RUN = """#!/bin/sh
+if ! mountpoint -q /run/mio/stick; then
+    /usr/local/bin/mio-data || exit 1
+fi
+if ! mountpoint -q /run/mio/stick || [ ! -s /run/mio/stick/mio/install-salt ]; then
+    echo "developer VM needs a mounted data partition"
+    exit 1
+fi
 export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin WLR_DRM_NO_ATOMIC=1
 mkdir -p /run/user/0 /run/mio && chmod 700 /run/user/0
 (while :; do if [ -e /root/onboarding ]; then unset MIO_SKIP_ONBOARDING; sed -i -E 's/"onboard(ed|ing_step)":"[^"]*",?//g; s/,}/}/g' /root/d/store.json; else export MIO_SKIP_ONBOARDING=1; fi; /usr/bin/cage -d -s -- /usr/bin/mio --data /root/d >> /run/mio/player.log 2>&1; rc=$?; echo "MIO: PLAYER_EXIT rc=$rc" >> /run/mio/player.log; [ "$rc" = 0 ] && break; sleep 1; done) &
@@ -320,6 +328,8 @@ def main():
     if args.dev:
         args.net = True
         args.forward.append(f"{DEV_PORT}:7878")
+        if args.disk_mib is None:
+            args.disk_mib = max(2048, (os.path.getsize(args.image) >> 20) + 512)
         files.update(dev_files(args.onboarding))
     for spec in args.file:
         local, remote = spec.rsplit(":", 1)
@@ -348,6 +358,7 @@ def main():
         extra_disks += ["-blockdev", f"driver=qcow2,node-name=extra{i},file.driver=file,file.filename={layer}", "-device", f"usb-storage,bus=xhci.0,drive=extra{i},id=extradev{i}"]
     cmd = [
         "qemu-system-x86_64", "-machine", f"q35,accel={accel}", "-cpu", "host" if accel == "kvm" else "max",
+        *(["-uuid", DEV_UUID] if args.dev else []),
         "-smp", str(args.cpus or cpu_budget()), "-m", args.memory,
         "-kernel", kernel, "-initrd", initrd, "-append", cmdline,
         "-device", "qemu-xhci,id=xhci",
@@ -415,8 +426,14 @@ def main():
             time.sleep(1)
 
         if args.dev:
-            code, _ = serial.run("sh /root/run-app.sh; for i in $(seq 120); do [ -S /run/mio/devd.sock ] && break; sleep 0.5; done; [ -S /run/mio/devd.sock ]", args.timeout)
-            print("[vm] the app and devd are up" if code == 0 else "[vm] devd did not start")
+            code, out = serial.run(
+                "sh /root/run-app.sh && { for i in $(seq 120); do [ -S /run/mio/devd.sock ] && break; sleep 0.5; done;"
+                " [ -S /run/mio/devd.sock ]; }", args.timeout)
+            if code != 0:
+                print(out)
+                print(f"[vm] devd did not start; serial log: {serial_log}")
+                return 1
+            print("[vm] the app and devd are up")
             time.sleep(2)
 
         if args.script:
