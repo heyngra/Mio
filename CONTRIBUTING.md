@@ -49,7 +49,7 @@ cargo x dev --host vm push-app          # hot-swap the app; reverts if it doesn'
 
 ```sh
 cargo x test          # Rust tests
-cargo x image         # dist/mio-<version>.img
+cargo x image         # dist/mio-0.0.0.img
 cargo x image-test    # builds a test image and boots it in QEMU: stick pulled, A/B updates, Secure Boot
 cargo x flash         # writes dist/ to a stick, keeping its saved data
 ```

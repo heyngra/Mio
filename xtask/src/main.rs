@@ -11,7 +11,7 @@ mod push;
 mod setup;
 mod slint_fork;
 
-const VERSION: &str = "0.0.0-spike";
+const VERSION: &str = "0.0.0";
 const BUILD_DIR: &str = "/var/tmp/mio-build/out";
 const BBB_MAGNET: &str = "magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337&tr=udp%3A%2F%2Fexplodie.org%3A6969";
 

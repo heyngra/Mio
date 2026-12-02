@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from qemu_common import Qmp, cpu_budget, pick_accel
 
@@ -154,22 +155,28 @@ def run_trial(image, kind, secure, cpus, timeout):
 def run_suite(image):
     me = os.path.abspath(__file__)
     budget = cpu_budget()
-    main_cpus, corrupt_cpus = str(max(2, budget - 2)), "1"
-    print(f"[suite] {budget} CPUs for the VMs: {main_cpus} for the full boot, {corrupt_cpus} for each damaged-image boot")
+    main_cpus, corrupt_cpus = str(budget), "1"
+    print(f"[suite] {budget} CPUs: run the full boot alone, then up to {budget} other VMs at once")
     runs = [("boot, stick pulled", ["--cpus", main_cpus]), ("damaged root image", ["--corrupt", "end", "--cpus", corrupt_cpus]),
             ("damaged root image, no trailer", ["--corrupt", "end-no-trailer", "--cpus", corrupt_cpus]),
             ("trial slot", ["--trial", "good", "--cpus", corrupt_cpus]),
             ("trial slot, secure boot", ["--trial", "good", "--secure-boot", "--cpus", corrupt_cpus]),
             ("trial slot that fails, fallback", ["--trial", "fail", "--cpus", corrupt_cpus]),
             ("boot from an SD card", ["--sd", "--cpus", corrupt_cpus])]
-    procs = [(name, subprocess.Popen([sys.executable, me, image, *extra], stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, text=True)) for name, extra in runs]
+    def run_case(case):
+        name, extra = case
+        result = subprocess.run([sys.executable, me, image, *extra], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True)
+        return name, result
+
+    results = [run_case(runs[0])]
+    with ThreadPoolExecutor(max_workers=budget) as pool:
+        results.extend(pool.map(run_case, runs[1:]))
     failed = []
-    for name, p in procs:
-        out, _ = p.communicate()
+    for name, result in results:
         print(f"[suite] ==== {name}")
-        print(out, end="")
-        if p.returncode != 0:
+        print(result.stdout, end="")
+        if result.returncode != 0:
             failed.append(name)
     print("[suite] RESULT:", "PASS" if not failed else "FAIL (" + ", ".join(failed) + ")")
     return 1 if failed else 0
@@ -189,7 +196,7 @@ def main():
                          "'fail' leaves root-b empty and expects three tries of b, then slot a")
     ap.add_argument("--secure-boot", action="store_true", help="with --trial: Secure Boot firmware with the Microsoft keys")
     ap.add_argument("--sd", action="store_true", help="attach the image as an SD card on an SDHCI controller and boot its kernel directly")
-    ap.add_argument("--suite", action="store_true", help="run the normal boot, both --corrupt checks and both --trial checks in parallel")
+    ap.add_argument("--suite", action="store_true", help="run the boot, corruption, trial and SD-card checks")
     args = ap.parse_args()
     if args.suite:
         return run_suite(args.image)
@@ -265,7 +272,7 @@ def main():
             print(f"[test] no output on serial; screen saved to {shot}")
         if "MIO: TEST_DONE" in text:
             try:
-                qemu.wait(timeout=10)
+                qemu.wait(timeout=60)
             except subprocess.TimeoutExpired:
                 pass
         else:
@@ -273,8 +280,8 @@ def main():
         with open(serial_log, "r", errors="replace") as f:
             text = f.read()
     finally:
-        powered_off = qemu.poll() is not None
-        if not powered_off:
+        powered_off = qemu.poll() == 0
+        if qemu.returncode is None:
             qemu.kill()
         qemu.wait()
 
@@ -304,7 +311,8 @@ def main():
     if args.sd:
         check("root found on the SD card (mmcblk0p2)", re.search(r"mmcblk0: p1 p2", text) is not None)
     check("root image copied to RAM", results.get("BOOT_MODE") == "ram", results.get("BOOT_MODE", ""))
-    check("console login closed (login binary, PAM, root locked, session user)", results.get("LOGIN", "") == "bin=ok pam=ok root=L session=mio", results.get("LOGIN", ""))
+    login = re.split(r"\s*\[\s*\d+\.\d+\]", results.get("LOGIN", ""), maxsplit=1)[0].strip()
+    check("console login closed (login binary, PAM, root locked, session user)", login == "bin=ok pam=ok root=L session=mio", login)
     check("device firmware installed (iwlwifi, i915)", "iwlwifi=ok i915=ok" in results.get("FIRMWARE", ""), results.get("FIRMWARE", ""))
     check("Bluetooth gamepads: HID modules, BlueZ input plugin and config", results.get("BTPAD") == "ok", results.get("BTPAD", ""))
     check("BitLocker: cryptsetup, dislocker-fuse and FUSE present", results.get("BITLOCKER") == "cryptsetup=ok dislocker=ok fuse=ok", results.get("BITLOCKER", ""))

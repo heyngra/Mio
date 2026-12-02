@@ -552,6 +552,8 @@ impl Card {
 
 #[cfg(test)]
 mod tests {
+    use mio_update::feed::DEV_VERSION;
+
     use super::*;
 
     fn release() -> Release {
@@ -673,7 +675,7 @@ mod tests {
 
     #[test]
     fn a_stage_left_for_the_version_now_running_is_dropped() {
-        let mut up = Updater::restore("0.0.0-spike".into(), Some(stage_of("0.0.3", true)));
+        let mut up = Updater::restore(DEV_VERSION.into(), Some(stage_of("0.0.3", true)));
         assert_eq!(up.phase, Phase::Ready);
         up.set_running(Some("0.0.3".into()));
         assert_eq!(up.stage, None);
@@ -689,7 +691,7 @@ mod tests {
 
     #[test]
     fn nothing_downloads_before_the_boot_is_known_or_while_on_trial() {
-        let mut up = Updater::restore("0.0.0-spike".into(), None);
+        let mut up = Updater::restore(DEV_VERSION.into(), None);
         assert!(
             !up.checked(Ok(release_of("0.0.3")), true),
             "boot not known yet"
@@ -724,7 +726,7 @@ mod tests {
         assert_eq!(up.phase, Phase::UpToDate);
         assert!(!up.may_download());
 
-        let mut up = Updater::restore("0.0.0-spike".into(), None);
+        let mut up = Updater::restore(DEV_VERSION.into(), None);
         up.set_boot(Boot::Settled, false);
         up.checked(Ok(release_of("0.0.3")), false);
         up.phase = Phase::Failed("This update is still on trial; try again in a minute".into());
@@ -734,7 +736,7 @@ mod tests {
 
     #[test]
     fn the_previous_system_hides_only_while_a_newer_download_writes_over_it() {
-        let mut up = Updater::restore("0.0.0-spike".into(), Some(stage_of("0.0.3", false)));
+        let mut up = Updater::restore(DEV_VERSION.into(), Some(stage_of("0.0.3", false)));
         assert!(up.writing_over_previous());
         up.phase = Phase::Failed("This update is still on trial; try again in a minute".into());
         up.set_running(Some("0.0.3".into()));

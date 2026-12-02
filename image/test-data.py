@@ -8,9 +8,10 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_IMAGE = os.environ.get("MIO_TEST_IMAGE", "/var/tmp/mio-build/out/mio-0.0.0-spike-test.img")
-BOOT = ["--entry", "console", "--append", "mio.mode=player mio.player=prod", "--wait-for", "PLAYER_START prod"]
+DEFAULT_IMAGE = os.environ.get("MIO_TEST_IMAGE", "/var/tmp/mio-build/out/mio-0.0.0-test.img")
+BOOT = ["--entry", "console", "--append", "mio.mode=player mio.player=prod mio.log_ui", "--wait-for", "PLAYER_START prod"]
 MACHINES = "/run/mio/stick/mio/machines"
+STORE_EXISTS = f"find {MACHINES} -name store.bin -type f -size +0c -print -quit 2>/dev/null | grep -q ."
 
 
 def vm(image, extra, commands, script=None):
@@ -37,14 +38,16 @@ def main():
         [
             "timeout 45 sh -c 'until findmnt -rn -o OPTIONS /run/mio/stick | grep -qw rw; do sleep 0.25; done' "
             "&& ! lsblk -rn -o PARTLABEL,MOUNTPOINTS | grep -Eq '^data +/run/mio/mnt/' && echo DATA_RETURNED",
-            "grep -c /run/mio/stick /proc/mounts", f"ls {MACHINES}/*/store.bin",
+            "grep -c /run/mio/stick /proc/mounts",
             "blockdev --getsize64 /dev/disk/by-partlabel/data",
             "lsblk -no PARTLABEL \"/dev/$(lsblk -no pkname /dev/disk/by-partlabel/data | head -n1)\"",
             "blockdev --getsize64 /dev/disk/by-partlabel/root-a", "blockdev --getsize64 /dev/disk/by-partlabel/root-b",
             "echo ROOTB_MOUNTS=$(grep -c root-b /proc/mounts)",
         ],
         script=(
-            "sleep 9; keys esc; sleep 1.5; keys esc; sleep 3; unplug; "
+            "sh timeout 45 sh -c 'until grep -q \"ui: screen=Onboarding \" /run/mio/player.log 2>/dev/null\n"
+            "do sleep 0.25\ndone'; keys ret; "
+            f"sh timeout 45 sh -c 'until {STORE_EXISTS}\ndo sleep 0.25\ndone' && sync && echo STORE_SAVED; unplug; "
             "sh timeout 30 sh -c 'while mountpoint -q /run/mio/stick\ndo sleep 0.25\ndone' && echo DATA_UNMOUNTED; plug"
         ),
     )
@@ -59,14 +62,14 @@ def main():
     check("root-b is as big as root-a", len(sizes) >= 3 and sizes[-1] == sizes[-2], str(sizes))
     check("root-b is reserved, not mounted", "\nROOTB_MOUNTS=0" in first)
     check("first boot mounts it", "DATA mounted" in first)
-    check("the app saved its store on the stick", re.search(r"machines/\S+/store\.bin", first) is not None)
+    check("the app saved its store on the stick", re.search(r"^STORE_SAVED$", first, re.M) is not None)
 
     fill = "dd if=/dev/urandom of=/run/mio/stick/fill bs=1M count=44 status=none; sync; echo FILL=$(sha256sum /run/mio/stick/fill | cut -c1-64)"
-    second = vm(image, ["--keep", stick], [f"ls -la {MACHINES}/*/store.bin", "lsblk -no PARTLABEL /dev/sda", fill])
+    second = vm(image, ["--keep", stick], [f"{STORE_EXISTS} && echo STORE_PERSISTED", "lsblk -no PARTLABEL /dev/sda", fill])
     check("second boot mounts the same partition", "DATA mounted" in second)
     check("second boot does not create another", "DATA creating" not in second)
     check("the second slot is still there", "root-b" in second)
-    check("the store survived the reboot", re.search(r"-rw[-r]+ .*/store\.bin", second) is not None)
+    check("the store survived the reboot", re.search(r"^STORE_PERSISTED$", second, re.M) is not None)
     filled = re.search(r"\nFILL=([0-9a-f]{64})", second)
 
     third = vm(

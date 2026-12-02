@@ -26,7 +26,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTRA = os.path.join(REPO, "image", "mkosi.extra")
 DEV_OVERLAY = os.path.join(REPO, "image", "dev-overlay")
 WORK = os.environ.get("WORK", "/var/tmp/mio-build")
-DEFAULT_IMAGE = f"{WORK}/out/mio-{os.environ.get('VERSION', '0.0.0-spike')}-test.img"
+DEFAULT_IMAGE = f"{WORK}/out/mio-{os.environ.get('VERSION', '0.0.0')}-test.img"
 ENTRIES = {"console": "console only", "player": "player test", "prod": "Mio"}
 ANSI = re.compile(rb"\x1b\[[0-9;?]*[a-zA-Z]|\x1b[()][0-9A-Za-z]|\r")
 

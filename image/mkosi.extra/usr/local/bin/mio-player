@@ -145,20 +145,24 @@ developer_mode() {
 developer_mode
 message sound
 as_user /usr/bin/pipewire >"$RUN/pipewire.log" 2>&1 &
-as_user /usr/bin/wireplumber >"$RUN/wireplumber.log" 2>&1 &
-sinks() { pw-dump 2>/dev/null | grep -c '"media.class": "Audio/Sink"'; }
+sinks() { as_user pw-dump 2>/dev/null | grep -c '"media.class": "Audio/Sink"'; }
 i=0
 while [ ! -S "$RUNTIME/pipewire-0" ] && [ "$i" -lt 75 ]; do
 	sleep 0.2
 	i=$((i + 1))
 done
+as_user /usr/bin/wireplumber >"$RUN/wireplumber.log" 2>&1 &
 i=0
 while [ -S "$RUNTIME/pipewire-0" ] && [ "$(sinks)" = 0 ] && [ "$i" -lt 50 ]; do
 	sleep 0.2
 	i=$((i + 1))
 done
 say "AUDIO_SOCKET $([ -S "$RUNTIME/pipewire-0" ] && echo ok || echo missing)"
-say "AUDIO_SINKS $(sinks)"
+sink_count=$(sinks)
+say "AUDIO_SINKS $sink_count"
+if [ "$sink_count" = 0 ] && grep -qw mio.player=test /proc/cmdline; then
+	tail -n 15 "$RUN/pipewire.log" "$RUN/wireplumber.log" 2>/dev/null | sed 's/^/MIO: AUDIO_LOG /'
+fi
 message app
 
 if grep -q 'mio.player=prod' /proc/cmdline; then

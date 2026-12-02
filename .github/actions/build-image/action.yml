@@ -129,11 +129,9 @@ runs:
         trap 'rm -f -- "$IMG"; df -h "$WORK" /tmp' EXIT
         export MIO_APP_BIN="$MIO_TARGET_DIR/release/mio"
         test -x "$MIO_APP_BIN"
-        python3 image/test-data.py "$IMG" > /tmp/mio-test-data.log 2>&1 &
-        data_pid=$!
         rc=0
         python3 image/test-boot.py "$IMG" --suite || rc=$?
-        wait "$data_pid" || rc=$?
+        python3 image/test-data.py "$IMG" > /tmp/mio-test-data.log 2>&1 || rc=$?
         cat /tmp/mio-test-data.log
         python3 image/test-update.py "$IMG" --jobs 2 || rc=$?
         python3 image/test-dev.py "$IMG" || rc=$?

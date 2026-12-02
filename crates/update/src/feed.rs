@@ -154,7 +154,7 @@ pub fn reason(error: &anyhow::Error) -> String {
     })
 }
 
-pub const DEV_VERSION: &str = "0.0.0-spike";
+pub const DEV_VERSION: &str = "0.0.0";
 
 pub fn version_in(os_release: &str) -> Option<String> {
     os_release.lines().find_map(|line| {
@@ -186,8 +186,9 @@ mod tests {
 
     #[test]
     fn a_dev_build_is_older_than_every_release() {
-        assert!(is_newer("0.0.1", "0.0.0-spike"));
-        assert!(is_newer("v0.5.0", "0.0.0-spike"));
+        assert!(is_newer(DEV_VERSION, "0.0.0-spike"));
+        assert!(is_newer("0.0.1", DEV_VERSION));
+        assert!(is_newer("v0.1.0-rc.1", DEV_VERSION));
         assert!(is_newer("0.5.0", ""));
         assert!(is_newer("0.5.0", "dev"));
     }
@@ -209,9 +210,9 @@ mod tests {
 
     #[test]
     fn a_tag_that_is_not_a_version_is_never_offered() {
-        assert!(!is_newer("nightly", "0.0.0-spike"));
-        assert!(!is_newer("1.2", "0.0.0-spike"));
-        assert!(!is_newer("1.2.3.4", "0.0.0-spike"));
+        assert!(!is_newer("nightly", DEV_VERSION));
+        assert!(!is_newer("1.2", DEV_VERSION));
+        assert!(!is_newer("1.2.3.4", DEV_VERSION));
     }
 
     #[test]
