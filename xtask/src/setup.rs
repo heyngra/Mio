@@ -134,10 +134,29 @@ fn is_root() -> bool {
 }
 
 fn distro_exists(name: &str) -> bool {
-    Command::new("wsl")
-        .args(["-d", name, "--exec", "true"])
+    let Ok(out) = Command::new("wsl")
+        .args(["--list", "--all", "--quiet"])
         .output()
-        .is_ok_and(|out| out.status.success())
+    else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    // wsl.exe outputs UTF-16LE on Windows; decode UTF-16LE when NUL bytes are present.
+    let text = if out.stdout.contains(&0) {
+        let units: Vec<u16> = out
+            .stdout
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    text.lines()
+        .map(|l| l.trim().trim_start_matches('\u{feff}'))
+        .any(|l| l.eq_ignore_ascii_case(name))
 }
 
 fn install_distro(name: &str) -> Result<(), String> {
