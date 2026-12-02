@@ -29,8 +29,8 @@ allow = [
 ]
 
 [bans]
-multiple-versions = "allow"
-wildcards = "allow"
+multiple-versions = "warn"
+wildcards = "deny"
 
 [sources]
 unknown-registry = "deny"
