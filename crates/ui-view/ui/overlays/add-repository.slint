@@ -1,37 +1,27 @@
+import { Overlay } from "state.slint";
 import { Theme } from "../theme.slint";
-import { DialogCard } from "../components/dialog.slint";
+import { DialogCard, Scrim } from "../components/dialog.slint";
 import { Button } from "../components/button.slint";
 import { Icons } from "../icons.slint";
 import { FocusRing } from "../components/focus-ring.slint";
 
 export component AddRepositoryModal inherits Rectangle {
-    in property <string> title;
-    in property <string> sub;
-    in property <string> text;
-    in property <string> action: "Add";
-    in property <bool> osk;
-    in property <bool> error;
-    in property <bool> ready;
-    in property <bool> busy;
-    in property <int> focused: -1;
-    callback field-tapped();
-    callback cancel();
-    callback primary();
+    in property <string> title: Overlay.repo-title;
+    in property <string> sub: Overlay.repo-sub;
+    in property <string> text: Overlay.repo-text;
+    in property <string> action: Overlay.repo-action;
+    in property <bool> osk: Overlay.repo-osk;
+    in property <bool> error: Overlay.repo-error;
+    in property <bool> ready: Overlay.repo-ready;
+    in property <int> focused: Overlay.focused;
 
     private property <length> field-y: root.sub != "" ? 114.8px : 87.2px;
     private property <length> buttons-y: root.field-y + 83.2px;
     private property <image> no-icon;
 
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        background: Theme.scrim;
-        TouchArea {
-            clicked => {
-                root.cancel();
-            }
+    Scrim {
+        dismiss => {
+            Overlay.repo-cancel();
         }
     }
     DialogCard {
@@ -39,7 +29,6 @@ export component AddRepositoryModal inherits Rectangle {
         y: root.osk ? Theme.above-osk(parent.height, self.height, self.height) : (parent.height - self.height) / 2;
         width: 720px;
         height: root.sub != "" ? 283.6px : 256px;
-        TouchArea { }
         Text {
             x: 32.8px;
             y: 32.8px;
@@ -92,7 +81,7 @@ export component AddRepositoryModal inherits Rectangle {
             }
             TouchArea {
                 clicked => {
-                    root.field-tapped();
+                    Overlay.repo-tapped();
                 }
             }
             FocusRing {
@@ -112,18 +101,18 @@ export component AddRepositoryModal inherits Rectangle {
                 kind: "ghost";
                 focused: root.focused == 2;
                 clicked => {
-                    root.cancel();
+                    Overlay.repo-cancel();
                 }
             }
             Button {
                 text: root.action;
-                icon: root.busy ? Icons.loader : root.no-icon;
-                icon-spin: root.busy;
+                icon: Overlay.repo-busy ? Icons.loader : root.no-icon;
+                icon-spin: Overlay.repo-busy;
                 kind: "primary";
                 enabled: root.ready;
                 focused: root.focused == 3;
                 clicked => {
-                    root.primary();
+                    Overlay.repo-primary();
                 }
             }
         }

@@ -1,46 +1,29 @@
+import { Overlay } from "state.slint";
 import { Theme } from "../theme.slint";
-import { DialogCard } from "../components/dialog.slint";
+import { DialogCard, Scrim } from "../components/dialog.slint";
 import { Button } from "../components/button.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 
 export component BtPasskeyModal inherits Rectangle {
-    in property <string> title;
-    in property <string> detail;
-    in property <string> digits;
-    in property <bool> ready;
-    in property <bool> osk;
-    in property <int> focused: -1;
-    callback field-tapped();
-    callback cancel();
-    callback submit();
-
     private property <length> pad: 32px;
     private property <length> field-y: 128px;
     private property <length> buttons-y: root.field-y + 56px + 28px;
     private property <length> card-h: root.buttons-y + 52px + root.pad;
     private property <length> centered: (root.height - root.card-h) / 2;
 
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        background: Theme.scrim;
-        TouchArea { }
-    }
+    Scrim { }
     DialogCard {
         x: (parent.width - self.width) / 2;
-        y: root.osk ? Theme.above-osk(root.height, root.card-h, root.card-h) : root.centered;
+        y: Overlay.btkey-osk ? Theme.above-osk(root.height, root.card-h, root.card-h) : root.centered;
         width: 560px;
         height: root.card-h;
-        TouchArea { }
         Text {
             x: root.pad;
             y: root.pad;
             width: parent.width - 2 * root.pad;
             height: 32.4px;
-            text: root.title;
+            text: Overlay.btkey-title;
             color: Theme.text;
             font-size: 24px;
             font-weight: 700;
@@ -52,7 +35,7 @@ export component BtPasskeyModal inherits Rectangle {
             y: root.pad + 40px;
             width: parent.width - 2 * root.pad;
             height: 24px;
-            text: root.detail;
+            text: Overlay.btkey-detail;
             color: Theme.dim;
             font-size: Theme.font;
             overflow: elide;
@@ -64,9 +47,9 @@ export component BtPasskeyModal inherits Rectangle {
             width: parent.width - 2 * root.pad;
             height: 56px;
             border-radius: 12px;
-            background: root.focused == 0 ? Theme.surface : Theme.surface-2;
-            border-width: root.focused == 0 ? 2px : 1px;
-            border-color: root.focused == 0 ? Theme.accent : Theme.line;
+            background: Overlay.focused == 0 ? Theme.surface : Theme.surface-2;
+            border-width: Overlay.focused == 0 ? 2px : 1px;
+            border-color: Overlay.focused == 0 ? Theme.accent : Theme.line;
             private property <length> lead: 18px + 20px + 12px;
             Icon {
                 x: 18px;
@@ -79,7 +62,7 @@ export component BtPasskeyModal inherits Rectangle {
                 x: parent.width - self.width - 18px;
                 width: self.preferred-width;
                 height: parent.height;
-                text: root.digits.character-count + " / 6";
+                text: Overlay.btkey-digits.character-count + " / 6";
                 color: Theme.dim;
                 font-size: Theme.font-small;
                 font-weight: 600;
@@ -89,15 +72,15 @@ export component BtPasskeyModal inherits Rectangle {
                 x: box.lead;
                 width: count.x - box.lead - 12px;
                 height: parent.height;
-                text: root.digits != "" ? root.digits : @tr("Passkey");
-                color: root.digits != "" ? Theme.text : Theme.faint;
+                text: Overlay.btkey-digits != "" ? Overlay.btkey-digits : @tr("Passkey");
+                color: Overlay.btkey-digits != "" ? Theme.text : Theme.faint;
                 font-size: 22px;
                 font-weight: 600;
-                letter-spacing: root.digits != "" ? 6px : 0px;
+                letter-spacing: Overlay.btkey-digits != "" ? 6px : 0px;
                 vertical-alignment: center;
             }
-            if root.focused == 0: Rectangle {
-                x: box.lead + (root.digits != "" ? min(value.preferred-width, value.width) : 0px);
+            if Overlay.focused == 0: Rectangle {
+                x: box.lead + (Overlay.btkey-digits != "" ? min(value.preferred-width, value.width) : 0px);
                 y: (parent.height - self.height) / 2;
                 width: 2px;
                 height: 24px;
@@ -105,7 +88,7 @@ export component BtPasskeyModal inherits Rectangle {
             }
             TouchArea {
                 clicked => {
-                    root.field-tapped();
+                    Overlay.btkey-tapped();
                 }
             }
         }
@@ -119,18 +102,18 @@ export component BtPasskeyModal inherits Rectangle {
             Button {
                 text: @tr("Cancel");
                 kind: "ghost";
-                focused: root.focused == 1;
+                focused: Overlay.focused == 1;
                 clicked => {
-                    root.cancel();
+                    Overlay.btkey-cancel();
                 }
             }
             Button {
                 text: @tr("Pair");
                 kind: "primary";
-                enabled: root.ready;
-                focused: root.focused == 2;
+                enabled: Overlay.btkey-ready;
+                focused: Overlay.focused == 2;
                 clicked => {
-                    root.submit();
+                    Overlay.btkey-submit();
                 }
             }
         }

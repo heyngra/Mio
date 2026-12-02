@@ -6,9 +6,16 @@ export component DialogCard inherits Rectangle {
     drop-shadow-color: Theme.shadow;
     drop-shadow-blur: 80px;
     drop-shadow-offset-y: 30px;
+    TouchArea { }
+    @children
 }
 
 export component Scrim inherits Rectangle {
+    callback dismiss();
     background: Theme.scrim;
-    TouchArea { }
+    TouchArea {
+        clicked => {
+            root.dismiss();
+        }
+    }
 }

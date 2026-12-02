@@ -1,23 +1,10 @@
+import { Browse } from "state.slint";
 import { Theme } from "../theme.slint";
-import { CardData } from "../types.slint";
 import { Button } from "../components/button.slint";
 import { Icons } from "../icons.slint";
 import { Poster } from "card.slint";
 
 export component ShowsScreen inherits Rectangle {
-    in property <string> title;
-    in property <string> subtitle;
-    in property <[CardData]> cards;
-    in property <int> selected: -1;
-    in property <bool> back-focused;
-    in property <bool> next-focused;
-    in property <string> next-label;
-    in property <string> note;
-    callback back();
-    callback next();
-    callback picked(int);
-    callback seen(int);
-
     private property <length> side: 40px;
     private property <length> top: 150px;
     private property <length> poster-w: 178px;
@@ -35,17 +22,17 @@ export component ShowsScreen inherits Rectangle {
             text: @tr("Back");
             icon: Icons.chevron-left;
             small: true;
-            focused: root.back-focused;
+            focused: Browse.shows-back-focused;
             clicked => {
-                root.back();
+                Browse.shows-back();
             }
         }
-        if root.next-label != "": Button {
-            text: root.next-label;
+        if Browse.shows-next-label != "": Button {
+            text: Browse.shows-next-label;
             small: true;
-            focused: root.next-focused;
+            focused: Browse.shows-next-focused;
             clicked => {
-                root.next();
+                Browse.shows-next();
             }
         }
     }
@@ -54,7 +41,7 @@ export component ShowsScreen inherits Rectangle {
         y: 84px;
         width: parent.width - 2 * root.side;
         height: 38px;
-        text: root.title;
+        text: Browse.shows-title;
         color: Theme.text;
         font-size: Theme.font-title;
         font-weight: 700;
@@ -66,7 +53,7 @@ export component ShowsScreen inherits Rectangle {
         y: 120px;
         width: parent.width - 2 * root.side;
         height: 22px;
-        text: root.subtitle;
+        text: Browse.shows-subtitle;
         color: Theme.dim;
         font-size: Theme.font-small;
         font-weight: 600;
@@ -77,40 +64,40 @@ export component ShowsScreen inherits Rectangle {
         y: root.top;
         width: parent.width;
         height: parent.height - root.top;
-        content-height: ceil(root.cards.length / root.cols) * (root.poster-h + root.gap) + 24px + (root.note != "" ? 48px : 0px);
-        for card[i] in root.cards: Poster {
+        content-height: ceil(Browse.shows-cards.length / root.cols) * (root.poster-h + root.gap) + 24px + (Browse.shows-note != "" ? 48px : 0px);
+        for card[i] in Browse.shows-cards: Poster {
             x: root.side + mod(i, root.cols) * (root.poster-w + root.gap);
             y: 12px + floor(i / root.cols) * (root.poster-h + root.gap);
             card-width: root.poster-w;
             data: card;
-            focused: i == root.selected;
+            focused: i == Browse.shows-selected;
             clicked => {
-                root.picked(i);
+                Browse.shows-picked(i);
             }
         }
-        if root.note != "": Text {
+        if Browse.shows-note != "": Text {
             x: root.side;
-            y: 12px + ceil(root.cards.length / root.cols) * (root.poster-h + root.gap);
+            y: 12px + ceil(Browse.shows-cards.length / root.cols) * (root.poster-h + root.gap);
             width: parent.width - 2 * root.side;
             height: 24px;
-            text: root.note;
+            text: Browse.shows-note;
             color: Theme.dim;
             font-size: Theme.font;
         }
     }
     private property <int> rows-seen: floor((-page.content-y + page.height) / (root.poster-h + root.gap)) + 1;
-    private property <int> seen-count: min(root.cards.length, root.rows-seen * root.cols);
+    private property <int> seen-count: min(Browse.shows-cards.length, root.rows-seen * root.cols);
     changed seen-count => {
-        root.seen(root.seen-count);
+        Browse.shows-seen(root.seen-count);
     }
     init => {
-        if root.selected >= 0 && root.sel-top + root.poster-h > page.height {
+        if Browse.shows-selected >= 0 && root.sel-top + root.poster-h > page.height {
             page.content-y = -(root.sel-top + root.poster-h - page.height + 12px);
         }
     }
-    private property <length> sel-top: 12px + floor(max(0, root.selected) / root.cols) * (root.poster-h + root.gap);
+    private property <length> sel-top: 12px + floor(max(0, Browse.shows-selected) / root.cols) * (root.poster-h + root.gap);
     changed sel-top => {
-        if root.selected >= 0 {
+        if Browse.shows-selected >= 0 {
             if root.sel-top < -page.content-y {
                 page.content-y = -root.sel-top + 12px;
             } else if root.sel-top + root.poster-h > -page.content-y + page.height {

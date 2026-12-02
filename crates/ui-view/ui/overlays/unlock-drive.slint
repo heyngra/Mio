@@ -1,5 +1,6 @@
+import { Overlay } from "state.slint";
 import { Theme } from "../theme.slint";
-import { DialogCard } from "../components/dialog.slint";
+import { DialogCard, Scrim } from "../components/dialog.slint";
 import { Button } from "../components/button.slint";
 import { Chip } from "../components/chip.slint";
 import { Icon } from "../components/icon.slint";
@@ -9,22 +10,17 @@ import { FilterItem } from "../types.slint";
 import { Icons } from "../icons.slint";
 
 export component UnlockDriveModal inherits Rectangle {
-    in property <string> title;
-    in property <string> detail;
-    in property <bool> recovery;
-    in property <string> text;
-    in property <string> counter;
-    in property <bool> remember;
-    in property <string> error;
-    in property <bool> busy;
-    in property <bool> ready;
-    in property <bool> osk;
-    in property <int> focused: -1;
-    callback mode-picked(int);
-    callback field-tapped();
-    callback remember-chip();
-    callback cancel();
-    callback unlock();
+    in property <string> title: Overlay.unlock-title;
+    in property <string> detail: Overlay.unlock-detail;
+    in property <bool> recovery: Overlay.unlock-recovery;
+    in property <string> text: Overlay.unlock-text;
+    in property <string> counter: Overlay.unlock-counter;
+    in property <bool> remember: Overlay.unlock-remember;
+    in property <string> error: Overlay.unlock-error;
+    in property <bool> busy: Overlay.unlock-busy;
+    in property <bool> ready: Overlay.unlock-ready;
+    in property <bool> osk: Overlay.unlock-osk;
+    in property <int> focused: Overlay.focused;
 
     private property <length> pad: 32px;
     private property <length> lift: root.osk ? 64px : 0px;
@@ -36,16 +32,9 @@ export component UnlockDriveModal inherits Rectangle {
     private property <length> centered: (root.height - root.card-h) / 2;
     private property <image> no-icon;
 
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        background: Theme.scrim;
-        TouchArea {
-            clicked => {
-                root.cancel();
-            }
+    Scrim {
+        dismiss => {
+            Overlay.unlock-cancel();
         }
     }
     DialogCard {
@@ -53,7 +42,6 @@ export component UnlockDriveModal inherits Rectangle {
         y: root.osk ? Theme.above-osk(root.height, root.card-h, root.card-h) : root.centered;
         width: 640px;
         height: root.card-h;
-        TouchArea { }
         if !root.osk: Icon {
             x: root.pad;
             y: root.pad;
@@ -80,7 +68,7 @@ export component UnlockDriveModal inherits Rectangle {
             current: root.recovery ? 1 : 0;
             focused: root.focused == 0 ? (root.recovery ? 1 : 0) : -1;
             picked(i) => {
-                root.mode-picked(i);
+                Overlay.unlock-mode(i);
             }
         }
         box := Rectangle {
@@ -130,7 +118,7 @@ export component UnlockDriveModal inherits Rectangle {
             }
             TouchArea {
                 clicked => {
-                    root.field-tapped();
+                    Overlay.unlock-tapped();
                 }
             }
         }
@@ -150,7 +138,7 @@ export component UnlockDriveModal inherits Rectangle {
                     radius: 10px;
                 }
                 clicked => {
-                    root.remember-chip();
+                    Overlay.unlock-remember-chip();
                 }
             }
         }
@@ -190,7 +178,7 @@ export component UnlockDriveModal inherits Rectangle {
                 kind: "ghost";
                 focused: root.focused == 3;
                 clicked => {
-                    root.cancel();
+                    Overlay.unlock-cancel();
                 }
             }
             Button {
@@ -201,7 +189,7 @@ export component UnlockDriveModal inherits Rectangle {
                 enabled: root.ready || root.busy;
                 focused: root.focused == 4;
                 clicked => {
-                    root.unlock();
+                    Overlay.unlock-submit();
                 }
             }
         }

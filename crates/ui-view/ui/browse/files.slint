@@ -1,3 +1,5 @@
+import { ListView } from "std-widgets.slint";
+import { Browse } from "state.slint";
 import { Theme, Focus } from "../theme.slint";
 import { DriveData, FileData } from "../types.slint";
 import { Button } from "../components/button.slint";
@@ -9,33 +11,13 @@ import { FocusRing } from "../components/focus-ring.slint";
 import { LibraryMenu } from "../overlays/library-menu.slint";
 
 export component FilesScreen inherits Rectangle {
-    in property <[DriveData]> drives;
-    in property <[string]> crumbs;
-    in property <[FileData]> rows;
-    in property <int> selected: -1;
-    in property <bool> places: true;
-    in property <bool> picking;
-    in property <bool> tool;
-    in property <int> tool-at;
-    in property <bool> loading;
-    in property <string> query;
-    in property <bool> searching;
-    in property <string> sort;
-    in property <bool> hidden;
-    in property <string> view-key;
-    changed view-key => {
-        list.content-y = 0px;
-    }
-    callback search();
-    callback sort-tapped();
-    callback hidden-tapped();
-    callback drive(int);
-    callback drive-held(int);
-    callback row-clicked(int);
-    callback crumb(int);
-    callback add-folder();
-    callback refresh();
-    callback detail-started(int);
+    in property <[DriveData]> drives: Browse.files.drives;
+    in property <[string]> crumbs: Browse.files.crumbs;
+    in property <[FileData]> rows: Browse.files.rows;
+    in property <int> selected: Browse.files.selected;
+    in property <bool> places: Browse.files.places;
+    in property <bool> tool: Browse.files.tool;
+    in property <bool> loading: Browse.files.loading;
 
     private property <length> side: 40px;
     private property <length> card-gap: 16px;
@@ -143,13 +125,13 @@ export component FilesScreen inherits Rectangle {
         HoldArea {
             label: drive.name;
             clicked => {
-                root.drive(d);
+                Browse.files-drive(d);
             }
             held => {
                 LibraryMenu.card-x = root.absolute-position.x + parent.x;
                 LibraryMenu.card-y = root.absolute-position.y + parent.y;
                 LibraryMenu.card-w = parent.width;
-                root.drive-held(d);
+                Browse.files-drive-held(d);
             }
         }
     }
@@ -186,54 +168,54 @@ export component FilesScreen inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 clicked => {
-                    root.crumb(i);
+                    Browse.files-crumb(i);
                 }
             }
         }
         Rectangle {
             horizontal-stretch: 1;
         }
-        if !root.picking && !root.places: Button {
+        if !Browse.files.picking && !root.places: Button {
             y: 0px;
-            text: root.query != "" ? root.query + (root.searching ? "|" : "") : root.searching ? "|" : "";
+            text: Browse.files.query != "" ? Browse.files.query + (Browse.files.searching ? "|" : "") : Browse.files.searching ? "|" : "";
             label: @tr("Search");
             icon: Icons.search;
             small: true;
-            kind: root.searching ? "primary" : "normal";
-            focused: root.tool && root.tool-at == 0;
+            kind: Browse.files.searching ? "primary" : "normal";
+            focused: root.tool && Browse.files.tool-at == 0;
             clicked => {
-                root.search();
+                Browse.files-search();
             }
         }
-        if !root.picking && !root.places: Button {
+        if !Browse.files.picking && !root.places: Button {
             y: 0px;
-            text: root.sort;
+            text: Browse.files.sort;
             label: @tr("Sort");
             icon: Icons.arrow-up-down;
             small: true;
-            focused: root.tool && root.tool-at == 1;
+            focused: root.tool && Browse.files.tool-at == 1;
             clicked => {
-                root.sort-tapped();
+                Browse.files-sort();
             }
         }
-        if !root.picking && !root.places: Button {
+        if !Browse.files.picking && !root.places: Button {
             y: 0px;
-            label: root.hidden ? @tr("Hidden files shown") : @tr("Hidden files hidden");
-            icon: root.hidden ? Icons.eye : Icons.eye-off;
+            label: Browse.files.hidden ? @tr("Hidden files shown") : @tr("Hidden files hidden");
+            icon: Browse.files.hidden ? Icons.eye : Icons.eye-off;
             small: true;
-            focused: root.tool && root.tool-at == 2;
+            focused: root.tool && Browse.files.tool-at == 2;
             clicked => {
-                root.hidden-tapped();
+                Browse.files-hidden();
             }
         }
-        if !root.picking && !root.places: Button {
+        if !Browse.files.picking && !root.places: Button {
             y: 0px;
             text: @tr("Add folder to library");
             icon: Icons.library-big;
             small: true;
-            focused: root.tool && root.tool-at == 3;
+            focused: root.tool && Browse.files.tool-at == 3;
             clicked => {
-                root.add-folder();
+                Browse.files-add-folder();
             }
         }
         if root.places: Button {
@@ -243,27 +225,14 @@ export component FilesScreen inherits Rectangle {
             small: true;
             focused: root.tool;
             clicked => {
-                root.refresh();
+                Browse.files-refresh();
             }
         }
     }
     private property <length> panel-y: root.crumb-y + 44px + 14px;
-    private property <bool> no-match: !root.places && !root.loading && root.query != "" && root.rows.length == 0;
+    private property <bool> no-match: !root.places && !root.loading && Browse.files.query != "" && root.rows.length == 0;
     private property <int> shown-rows: (root.loading || root.no-match) && root.rows.length == 0 ? 1 : root.rows.length;
     private property <length> panel-h: min(root.shown-rows * 64px, max(3 * 64px, root.height - root.panel-y - 24px - 1.6px));
-    function reveal() {
-        if (root.selected < 0) {
-            return;
-        }
-        if (root.selected * 64px < -list.content-y) {
-            list.content-y = -root.selected * 64px;
-        } else if ((root.selected + 1) * 64px > -list.content-y + list.height) {
-            list.content-y = -((root.selected + 1) * 64px - list.height);
-        }
-    }
-    changed selected => {
-        root.reveal();
-    }
     if !root.places: Rectangle {
         x: root.side;
         y: root.panel-y;
@@ -275,17 +244,51 @@ export component FilesScreen inherits Rectangle {
         border-color: Theme.line;
         clip: true;
     }
-    list := Flickable {
+    if !root.places: ListView {
+        property <int> selected-row: root.selected;
+        property <string> view-key: Browse.files.view-key;
+        property <int> detail-start: max(0, floor(-self.content-y / 64px));
+
         x: root.side + 0.8px;
         y: root.panel-y + 0.8px;
         width: parent.width - 2 * root.side - 1.6px;
-        height: root.places ? 0px : root.panel-h;
-        visible: !root.places;
-        content-height: root.rows.length * 64px;
+        height: root.panel-h;
+        min-height: 0px;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        mouse-drag-pan-enabled: true;
+
+        function reveal() {
+            if (self.selected-row < 0) {
+                return;
+            }
+            let top = self.selected-row * 64px;
+            if (top < -self.content-y) {
+                self.content-y = -top;
+            } else if (top + 64px > -self.content-y + self.visible-height) {
+                // ListView rounds long seeks down to a row boundary.
+                self.content-y = -ceil((top + 64px - self.visible-height) / 64px) * 64px;
+            }
+        }
+        init => {
+            self.reveal();
+            Browse.files-detail-started(self.detail-start);
+        }
+        changed selected-row => {
+            self.reveal();
+        }
+        changed visible-height => {
+            self.reveal();
+        }
+        changed view-key => {
+            self.content-y = 0px;
+            self.reveal();
+        }
+        changed detail-start => {
+            Browse.files-detail-started(self.detail-start);
+        }
+
         for row[i] in root.rows: Rectangle {
-            x: 0px;
-            y: i * 64px;
-            width: parent.width;
             height: 64px;
             background: i == root.selected && Focus.visible ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : transparent;
             HorizontalLayout {
@@ -363,14 +366,10 @@ export component FilesScreen inherits Rectangle {
                 accessible-label: row.title;
                 accessible-description: row.meta;
                 clicked => {
-                    root.row-clicked(i);
+                    Browse.files-row(i);
                 }
             }
         }
-    }
-    private property <int> detail-start: max(0, floor(-list.content-y / 64px));
-    changed detail-start => {
-        root.detail-started(root.detail-start);
     }
     if !root.places && root.loading && root.rows.length == 0: HorizontalLayout {
         x: root.side + 0.8px;

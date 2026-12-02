@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { DialogCard } from "../components/dialog.slint";
+import { DialogCard, Scrim } from "../components/dialog.slint";
 import { ModalData } from "../types.slint";
 import { SpinIcon } from "../components/icon.slint";
 import { Button } from "../components/button.slint";
@@ -12,8 +12,7 @@ export component Modal inherits Rectangle {
     in-out property <length> body-room;
     callback choose(int);
     private property <color> tone: data.kind == "warn" ? Theme.warn : data.kind == "ok" ? Theme.ok : data.kind == "danger" ? Theme.danger : Theme.accent;
-    background: root.scrim;
-    TouchArea { }
+    Scrim { background: root.scrim; }
     private property <length> max-card: root.height - 2 * Theme.pad;
     private property <length> body-fits: root.max-card - 64px - 36px - 14px - title.preferred-height - 10px - 28px - 52px;
     DialogCard {

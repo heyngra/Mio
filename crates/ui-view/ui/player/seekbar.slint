@@ -55,6 +55,8 @@ export component SeekBar inherits Rectangle {
         drop-shadow-offset-y: 1px;
     }
     touch := TouchArea {
+        y: (parent.height - max(parent.height, Theme.touch)) / 2;
+        height: max(parent.height, Theme.touch);
         accessible-role: slider;
         accessible-label: @tr("Seek");
         pointer-event(e) => {

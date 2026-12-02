@@ -193,68 +193,10 @@ export component AppWindow inherits Window {
                 if root.view == ScreenView.library: LibraryScreen {
                     width: parent.width;
                     height: parent.height;
-                    chips: Browse.lib-chips;
-                    chips2: Browse.lib-chips2;
-                    sort: Browse.lib-sort;
-                    grid: Browse.grid;
-                    focus-row: Browse.lib-focus;
-                    focus-index: Browse.lib-focus-index;
-                    selected: Browse.grid-selected;
-                    view: Browse.lib-view;
-                    view-picked(i) => {
-                        Browse.lib-view = i;
-                    }
-                    card-held(i) => {
-                        Browse.lib-held(i);
-                    }
-                    chip-picked(i) => {
-                        Browse.lib-chip-picked(i);
-                    }
-                    card-clicked(i) => {
-                        Browse.grid-clicked(i);
-                    }
-                    cols-changed(n) => {
-                        Browse.grid-cols-changed(n);
-                    }
                 }
                 if root.view == ScreenView.series: SeriesScreen {
                     width: parent.width;
                     height: parent.height;
-                    data: Browse.series;
-                    focus-part: Browse.series-focus;
-                    action: Browse.series-action;
-                    episode: Browse.series-episode;
-                    synopsis-open: Browse.series-synopsis-open;
-                    synopsis-picked => {
-                        Browse.series-synopsis-picked();
-                    }
-                    skip-filler => {
-                        Browse.series-skip-filler();
-                    }
-                    synopsis-long-changed(long) => {
-                        Browse.series-synopsis-long = long;
-                    }
-                    back => {
-                        Browse.series-back();
-                    }
-                    action-picked(i) => {
-                        Browse.series-action-picked(i);
-                    }
-                    source-picked(i) => {
-                        Browse.series-source-picked(i);
-                    }
-                    range-picked(i) => {
-                        Browse.series-range-picked(i);
-                    }
-                    episode-picked(i) => {
-                        Browse.series-episode-picked(i);
-                    }
-                    tab-picked(i) => {
-                        Browse.series-tab-picked(i);
-                    }
-                    related-picked(i) => {
-                        Browse.series-related-picked(i);
-                    }
                 }
                 if root.view == ScreenView.search: SearchScreen {
                     width: parent.width;
@@ -296,50 +238,6 @@ export component AppWindow inherits Window {
                 if root.view == ScreenView.files: FilesScreen {
                     width: parent.width;
                     height: parent.height;
-                    drives: Browse.files.drives;
-                    crumbs: Browse.files.crumbs;
-                    rows: Browse.files.rows;
-                    selected: Browse.files.selected;
-                    places: Browse.files.places;
-                    picking: Browse.files.picking;
-                    tool: Browse.files.tool;
-                    tool-at: Browse.files.tool-at;
-                    loading: Browse.files.loading;
-                    query: Browse.files.query;
-                    searching: Browse.files.searching;
-                    sort: Browse.files.sort;
-                    hidden: Browse.files.hidden;
-                    view-key: Browse.files.view-key;
-                    search => {
-                        Browse.files-search();
-                    }
-                    sort-tapped => {
-                        Browse.files-sort();
-                    }
-                    hidden-tapped => {
-                        Browse.files-hidden();
-                    }
-                    drive(i) => {
-                        Browse.files-drive(i);
-                    }
-                    drive-held(i) => {
-                        Browse.files-drive-held(i);
-                    }
-                    row-clicked(i) => {
-                        Browse.files-row(i);
-                    }
-                    crumb(i) => {
-                        Browse.files-crumb(i);
-                    }
-                    add-folder => {
-                        Browse.files-add-folder();
-                    }
-                    refresh => {
-                        Browse.files-refresh();
-                    }
-                    detail-started(i) => {
-                        Browse.files-detail-started(i);
-                    }
                 }
                 if root.view == ScreenView.settings: SettingsScreen {
                     width: parent.width;
@@ -378,69 +276,10 @@ export component AppWindow inherits Window {
                 if root.view == ScreenView.schedule: ScheduleScreen {
                     width: parent.width;
                     height: parent.height;
-                    days: Browse.schedule-days;
-                    week: Browse.schedule-week;
-                    mode: Browse.schedule-mode;
-                    my-list: Browse.schedule-my-list;
-                    listed: Browse.schedule-listed;
-                    hide-aired: Browse.schedule-hide-aired;
-                    sel-day: Browse.schedule-sel-day;
-                    sel-show: Browse.schedule-sel-show;
-                    season: Browse.schedule-season;
-                    note: Browse.schedule-note;
-                    bar-focus: Browse.schedule-bar;
-                    sort: Browse.schedule-sort;
-                    sort-clicked => {
-                        Browse.schedule-sort-clicked();
-                    }
-                    season-picked(i) => {
-                        Browse.schedule-season-picked(i);
-                    }
-                    season-seen(n) => {
-                        Browse.schedule-season-seen(n);
-                    }
-                    week-picked(i) => {
-                        Browse.schedule-week-picked(i);
-                    }
-                    my-list-toggled => {
-                        Browse.schedule-my-list-toggled();
-                    }
-                    hide-aired-toggled => {
-                        Browse.schedule-hide-aired-toggled();
-                    }
-                    today => {
-                        Browse.schedule-today();
-                    }
-                    shift(d) => {
-                        Browse.schedule-shift(d);
-                    }
-                    show-clicked(d, i) => {
-                        Browse.schedule-show(d, i);
-                    }
                 }
                 if root.view == ScreenView.shows: ShowsScreen {
                     width: parent.width;
                     height: parent.height;
-                    title: Browse.shows-title;
-                    subtitle: Browse.shows-subtitle;
-                    cards: Browse.shows-cards;
-                    selected: Browse.shows-selected;
-                    back-focused: Browse.shows-back-focused;
-                    next-focused: Browse.shows-next-focused;
-                    next-label: Browse.shows-next-label;
-                    note: Browse.shows-note;
-                    back => {
-                        Browse.shows-back();
-                    }
-                    next => {
-                        Browse.shows-next();
-                    }
-                    picked(i) => {
-                        Browse.shows-picked(i);
-                    }
-                    seen(n) => {
-                        Browse.shows-seen(n);
-                    }
                 }
                 if root.view == ScreenView.torrents: TorrentsScreen {
                     width: parent.width;
@@ -752,168 +591,22 @@ export component AppWindow inherits Window {
             if Overlay.open == OverlayKind.repository: AddRepositoryModal {
                 width: parent.width;
                 height: parent.height;
-                title: Overlay.repo-title;
-                sub: Overlay.repo-sub;
-                text: Overlay.repo-text;
-                action: Overlay.repo-action;
-                osk: Overlay.repo-osk;
-                error: Overlay.repo-error;
-                ready: Overlay.repo-ready;
-                busy: Overlay.repo-busy;
-                focused: Overlay.focused;
-                field-tapped => {
-                    Overlay.repo-tapped();
-                }
-                cancel => {
-                    Overlay.repo-cancel();
-                }
-                primary => {
-                    Overlay.repo-primary();
-                }
             }
             if Overlay.open == OverlayKind.wifi-enterprise: WifiEnterpriseModal {
                 width: parent.width;
                 height: parent.height;
-                title: Overlay.eap-title;
-                method: Overlay.eap-method;
-                inner: Overlay.eap-inner;
-                identity: Overlay.eap-identity;
-                password: Overlay.eap-password;
-                password-label: Overlay.eap-password-label;
-                anonymous: Overlay.eap-anonymous;
-                domain: Overlay.eap-domain;
-                ca-name: Overlay.eap-ca;
-                cert-name: Overlay.eap-cert;
-                key-name: Overlay.eap-key;
-                remember: Overlay.eap-remember;
-                skip-check: Overlay.eap-skip-check;
-                error: Overlay.eap-error;
-                busy: Overlay.eap-busy;
-                ready: Overlay.eap-ready;
-                osk: Overlay.eap-osk;
-                focused: Overlay.focused;
-                field-tapped(i) => {
-                    Overlay.eap-tapped(i);
-                }
-                method-picked(i) => {
-                    Overlay.eap-method-picked(i);
-                }
-                inner-picked(i) => {
-                    Overlay.eap-inner-picked(i);
-                }
-                ca-chip => {
-                    Overlay.eap-ca-chip();
-                }
-                cert-chip => {
-                    Overlay.eap-cert-chip();
-                }
-                key-chip => {
-                    Overlay.eap-key-chip();
-                }
-                remember-chip => {
-                    Overlay.eap-remember-chip();
-                }
-                skip-chip => {
-                    Overlay.eap-skip-chip();
-                }
-                cancel => {
-                    Overlay.eap-cancel();
-                }
-                connect => {
-                    Overlay.eap-connect();
-                }
             }
             if Overlay.open == OverlayKind.network-share: NetworkShareModal {
                 width: parent.width;
                 height: parent.height;
-                title: Overlay.share-title;
-                protocol: Overlay.share-protocol;
-                address: Overlay.share-address;
-                port: Overlay.share-port;
-                user: Overlay.share-user;
-                password: Overlay.share-password;
-                folder: Overlay.share-folder;
-                key-name: Overlay.share-key;
-                remember: Overlay.share-remember;
-                error: Overlay.share-error;
-                busy: Overlay.share-busy;
-                ready: Overlay.share-ready;
-                osk: Overlay.share-osk;
-                trust: Overlay.share-trust;
-                changed: Overlay.share-changed;
-                host: Overlay.share-host;
-                fingerprint: Overlay.share-fingerprint;
-                focused: Overlay.focused;
-                field-tapped(i) => {
-                    Overlay.share-tapped(i);
-                }
-                protocol-picked(i) => {
-                    Overlay.share-protocol-picked(i);
-                }
-                key-chip => {
-                    Overlay.share-key-chip();
-                }
-                remember-chip => {
-                    Overlay.share-remember-chip();
-                }
-                cancel => {
-                    Overlay.share-cancel();
-                }
-                connect => {
-                    Overlay.share-connect();
-                }
-                trusted => {
-                    Overlay.share-trusted();
-                }
             }
             if Overlay.open == OverlayKind.unlock-drive: UnlockDriveModal {
                 width: parent.width;
                 height: parent.height;
-                title: Overlay.unlock-title;
-                detail: Overlay.unlock-detail;
-                recovery: Overlay.unlock-recovery;
-                text: Overlay.unlock-text;
-                counter: Overlay.unlock-counter;
-                remember: Overlay.unlock-remember;
-                error: Overlay.unlock-error;
-                busy: Overlay.unlock-busy;
-                ready: Overlay.unlock-ready;
-                osk: Overlay.unlock-osk;
-                focused: Overlay.focused;
-                mode-picked(i) => {
-                    Overlay.unlock-mode(i);
-                }
-                field-tapped => {
-                    Overlay.unlock-tapped();
-                }
-                remember-chip => {
-                    Overlay.unlock-remember-chip();
-                }
-                cancel => {
-                    Overlay.unlock-cancel();
-                }
-                unlock => {
-                    Overlay.unlock-submit();
-                }
             }
             if Overlay.open == OverlayKind.bt-passkey: BtPasskeyModal {
                 width: parent.width;
                 height: parent.height;
-                title: Overlay.btkey-title;
-                detail: Overlay.btkey-detail;
-                digits: Overlay.btkey-digits;
-                ready: Overlay.btkey-ready;
-                osk: Overlay.btkey-osk;
-                focused: Overlay.focused;
-                field-tapped => {
-                    Overlay.btkey-tapped();
-                }
-                cancel => {
-                    Overlay.btkey-cancel();
-                }
-                submit => {
-                    Overlay.btkey-submit();
-                }
             }
             if Overlay.open == OverlayKind.allow-hosts: AllowHostsModal {
                 width: parent.width;
@@ -936,21 +629,6 @@ export component AppWindow inherits Window {
             if Overlay.open == OverlayKind.torrent-files: TorrentFilesModal {
                 width: parent.width;
                 height: parent.height;
-                name: Overlay.files-name;
-                summary: Overlay.files-summary;
-                files: Overlay.files;
-                selected: Overlay.files-selected;
-                free: Overlay.files-free;
-                play-label: Overlay.files-play;
-                close => {
-                    Overlay.close();
-                }
-                picked(i) => {
-                    Overlay.file-picked(i);
-                }
-                play => {
-                    Overlay.play-file();
-                }
             }
             if Overlay.open == OverlayKind.find: TorrentPicker {
                 width: parent.width;
