@@ -32,13 +32,15 @@ runs:
         VERSION: ${{ inputs.version }}
       run: |
         echo "MIO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
-        inputs=$(bash image/build.sh --inputs-hash)
+        ffmpeg=$(WORK="$WORK/ffmpeg-build" bash image/ffmpeg/build.sh "$WORK/ffmpeg-debs" --key)
+        inputs=$(MIO_FFMPEG_KEY="$ffmpeg" bash image/build.sh --inputs-hash)
         echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
+        echo "ffmpeg=$ffmpeg" >> "$GITHUB_OUTPUT"
         echo "clips=$(sha256sum image/make-test-clips.sh | cut -c1-16)" >> "$GITHUB_OUTPUT"
         echo "image=$WORK/out/mio-$VERSION.img" >> "$GITHUB_OUTPUT"
         echo "test-image=$WORK/out/mio-$VERSION-test.img" >> "$GITHUB_OUTPUT"
         mkdir -p "$WORK" /var/tmp/mio-cache
-        df -h "$WORK" | tail -n 1
+        df -h "$WORK" "$GITHUB_WORKSPACE" /tmp
         ls -l /dev/kvm || true
 
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -50,13 +52,20 @@ runs:
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: /var/tmp/mio-cache/root.tar.zst
-        key: mio-root-v2-${{ steps.paths.outputs.inputs }}
+        key: mio-root-v3-${{ steps.paths.outputs.inputs }}
 
     - if: steps.root-cache.outputs.cache-hit == 'true'
       shell: bash
       run: |
         zstd -T0 -dc /var/tmp/mio-cache/root.tar.zst | tar --xattrs --xattrs-include='*' --numeric-owner -xpf - -C "$WORK"
         rm /var/tmp/mio-cache/root.tar.zst
+
+    - id: ffmpeg-cache
+      if: ${{ !contains(inputs.build-args, '--full') }}
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: /var/tmp/mio-build/ffmpeg-debs
+        key: mio-ffmpeg-v1-${{ env.MIO_BUILDER_IMAGE }}-${{ steps.paths.outputs.ffmpeg }}
 
     - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
@@ -67,22 +76,49 @@ runs:
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
-      run: bash image/build.sh --with-test-image ${{ inputs.build-args }}
+      run: bash image/build.sh ${{ inputs.boot-test == 'true' && '--with-test-image' || '' }} ${{ inputs.build-args }}
+
+    - name: Verify the build inputs
+      shell: bash
+      env:
+        INPUTS_HASH: ${{ steps.paths.outputs.inputs }}
+        FFMPEG_KEY: ${{ steps.paths.outputs.ffmpeg }}
+      run: |
+        [ "$(cat "$WORK/inputs.sha")" = "$INPUTS_HASH" ]
+        [ "$(cat "$WORK/ffmpeg-debs/.key")" = "$FFMPEG_KEY" ]
+
+    - if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: /var/tmp/mio-build/ffmpeg-debs
+        key: mio-ffmpeg-v1-${{ env.MIO_BUILDER_IMAGE }}-${{ steps.paths.outputs.ffmpeg }}
 
     - id: pack
       if: steps.root-cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        [ "$(cat "$WORK/inputs.sha")" = "${{ steps.paths.outputs.inputs }}" ]
-        tar --xattrs --xattrs-include='*' --numeric-owner -cpf - -C "$WORK" cage-root dislocker-root mkosi.output inputs.sha \
-          | zstd -T0 -3 -q -o /var/tmp/mio-cache/root.tar.zst
+        tar --xattrs --xattrs-include='*' --numeric-owner \
+          --exclude='mkosi.output/mio*/usr/bin/mio' \
+          --exclude='mkosi.output/mio*/usr/bin/mio-devd' \
+          --exclude='mkosi.output/mio*/usr/bin/mio-chunks' \
+          -cpf - -C "$WORK" cage-root dislocker-root mkosi.output inputs.sha \
+          | zstd -T2 -3 -q -o /var/tmp/mio-cache/root.tar.zst
         ls -lh /var/tmp/mio-cache/root.tar.zst
 
     - if: steps.pack.outcome == 'success'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: /var/tmp/mio-cache/root.tar.zst
-        key: mio-root-v2-${{ steps.paths.outputs.inputs }}
+        key: mio-root-v3-${{ steps.paths.outputs.inputs }}
+
+    - name: Clear image build scratch
+      shell: bash
+      run: |
+        : "${WORK:?}"
+        rm -f -- /var/tmp/mio-cache/root.tar.zst "$WORK/esp.img" "$WORK/root.sfs" "$WORK/initrd-test.img"
+        rm -rf -- "$WORK/mkosi.output" "$WORK/app-root" "$WORK/cage-root" "$WORK/dislocker-root" \
+          "$WORK/ffmpeg-debs" "$WORK/esp-tree" "$WORK/test-overlay"
+        df -h "$WORK" "$GITHUB_WORKSPACE" /tmp
 
     - name: Boot test (QEMU)
       if: inputs.boot-test == 'true'
@@ -90,6 +126,7 @@ runs:
       env:
         IMG: ${{ steps.paths.outputs.test-image }}
       run: |
+        trap 'rm -f -- "$IMG"; df -h "$WORK" /tmp' EXIT
         export MIO_APP_BIN="$MIO_TARGET_DIR/release/mio"
         test -x "$MIO_APP_BIN"
         python3 image/test-data.py "$IMG" > /tmp/mio-test-data.log 2>&1 &
@@ -98,7 +135,7 @@ runs:
         python3 image/test-boot.py "$IMG" --suite || rc=$?
         wait "$data_pid" || rc=$?
         cat /tmp/mio-test-data.log
-        python3 image/test-update.py "$IMG" || rc=$?
+        python3 image/test-update.py "$IMG" --jobs 2 || rc=$?
         python3 image/test-dev.py "$IMG" || rc=$?
         exit "$rc"
 

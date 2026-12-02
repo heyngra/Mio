@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from qemu_common import pick_accel
 
@@ -433,22 +434,28 @@ def run(kind, image, bundle, cpus):
 
 
 def main():
+    kinds = ["good", "fallback", "broken", "delta", "single"]
     ap = argparse.ArgumentParser(description="Update a test stick in the VM from a local server, then boot it")
     ap.add_argument("image")
     ap.add_argument("--bundle", default=f"{WORK}/out/update")
-    ap.add_argument("--only", choices=["good", "fallback", "broken", "delta", "single"])
+    ap.add_argument("--only", choices=kinds)
     ap.add_argument("--cpus", type=int, default=2)
+    ap.add_argument("--jobs", type=int, default=len(kinds), choices=range(1, len(kinds) + 1),
+                    help="maximum number of update cases to run at once")
     args = ap.parse_args()
-    kinds = [args.only] if args.only else ["good", "fallback", "broken", "delta", "single"]
-    if len(kinds) == 1:
-        return run(kinds[0], args.image, args.bundle, args.cpus)
-    procs = [subprocess.Popen([sys.executable, os.path.abspath(__file__), args.image, "--bundle", args.bundle,
-                               "--only", k, "--cpus", str(args.cpus)], stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True) for k in kinds]
+    if args.only:
+        return run(args.only, args.image, args.bundle, args.cpus)
+
+    def run_case(kind):
+        return subprocess.run([sys.executable, os.path.abspath(__file__), args.image, "--bundle", args.bundle,
+                               "--only", kind, "--cpus", str(args.cpus)], stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True)
+
     rc = 0
-    for p in procs:
-        print(p.communicate()[0], end="")
-        rc = rc or p.returncode
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        for result in pool.map(run_case, kinds):
+            print(result.stdout, end="", flush=True)
+            rc = rc or result.returncode
     return rc
 
 

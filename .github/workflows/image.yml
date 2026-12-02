@@ -8,7 +8,7 @@ on:
         type: boolean
         default: true
       full:
-        description: Rebuild cage and the Debian root tree instead of reusing them
+        description: Rebuild FFmpeg, cage, dislocker and the Debian root tree
         type: boolean
         default: false
 
@@ -52,6 +52,8 @@ jobs:
 
       - id: build
         uses: ./.github/actions/build-image
+        env:
+          MIO_BUILDER_IMAGE: ${{ needs.builder.outputs.image }}
         with:
           version: ${{ steps.version.outputs.version }}
           build-args: --fast ${{ inputs.full && '--full' || '' }}

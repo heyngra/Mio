@@ -23,7 +23,9 @@ for arg in "$@"; do
 done
 
 ffmpeg_key() {
-    if [ -f "$WORK/ffmpeg-debs/.key" ]; then
+    if [ -n "${MIO_FFMPEG_KEY:-}" ]; then
+        printf '%s\n' "$MIO_FFMPEG_KEY"
+    elif [ -f "$WORK/ffmpeg-debs/.key" ]; then
         cat "$WORK/ffmpeg-debs/.key"
     else
         WORK="$WORK/ffmpeg-build" bash "$HERE/ffmpeg/build.sh" "$WORK/ffmpeg-debs" --key
@@ -31,8 +33,14 @@ ffmpeg_key() {
 }
 
 inputs_hash() {
-    (cd "$REPO" && ffmpeg_key && cat image/mkosi.conf image/mkosi.postinst.chroot cage-fork/build.sh cage-fork/patches/*.patch dislocker/build.sh dislocker/patches/*.patch \
-        $(find image/mkosi.extra/etc/initramfs-tools image/mkosi.extra/etc/plymouth image/mkosi.extra/usr/share/plymouth -type f | sort)) | sha256sum | cut -d' ' -f1
+    (
+        cd "$REPO"
+        printf '%s\n' "${MIO_BUILDER_IMAGE:-}"
+        ffmpeg_key
+        sha256sum image/build.sh image/mkosi.conf image/mkosi.postinst.chroot cage-fork/build.sh cage-fork/patches/*.patch dislocker/build.sh dislocker/patches/*.patch
+        find image/mkosi.extra -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+        find image/mkosi.extra -type l -printf '%p -> %l\0' | LC_ALL=C sort -z
+    ) | sha256sum | cut -d' ' -f1
 }
 
 if [ "$PRINT_HASH" = 1 ]; then
@@ -85,6 +93,11 @@ build_app() {
 echo "== 0/6 ffmpeg (Debian source, fewer external libraries)"
 WORK="$WORK/ffmpeg-build" bash "$HERE/ffmpeg/build.sh" "$WORK/ffmpeg-debs" "$([ "$FULL" = 1 ] && echo --force || true)"
 cp "$WORK/ffmpeg-debs/components.txt" "$HERE/ffmpeg/components.txt"
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    rm -rf -- "${WORK:?}/ffmpeg-build/src" "$WORK/ffmpeg-build/dl"
+    rm -f -- "$WORK/ffmpeg-build/"*.deb "$WORK/ffmpeg-build/"*.buildinfo "$WORK/ffmpeg-build/"*.changes
+    apt-get clean
+fi
 
 QUICK=0
 if [ "$FULL" != 1 ] && [ "$(cat "$WORK/inputs.sha" 2>/dev/null)" = "$(inputs_hash)" ] \
@@ -115,6 +128,9 @@ else
     rm -rf "$WORK/cage-root" "$WORK/dislocker-root"
     WORK="$WORK/cage-build" sh "$REPO/cage-fork/build.sh" "$WORK/cage-root"
     WORK="$WORK/dislocker-build" sh "$REPO/dislocker/build.sh" "$WORK/dislocker-root"
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        rm -rf -- "$WORK/cage-build" "$WORK/dislocker-build"
+    fi
 
     echo "== 3/6 root tree (mkosi)"
     rm -rf "$WORK/mkosi.output" "$WORK/inputs.sha"
@@ -126,6 +142,9 @@ else
         --extra-tree "$WORK/dislocker-root:/" \
         --package-directory "$WORK/ffmpeg-debs" \
         build
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        rm -rf -- "$WORK/mkosi.cache"
+    fi
     inputs_hash >"$WORK/inputs.sha"
 
     echo "== 1/6 app: waiting for the background build"

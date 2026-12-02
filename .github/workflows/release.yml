@@ -27,6 +27,10 @@ jobs:
     needs: builder
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_PROFILE_RELEASE_PACKAGE_MIO_UI_VIEW_OPT_LEVEL: s
+      CARGO_PROFILE_RELEASE_PACKAGE_MIO_UI_VIEW_CODEGEN_UNITS: "1"
     permissions:
       contents: write
       packages: read
@@ -55,9 +59,10 @@ jobs:
 
       - id: build
         uses: ./.github/actions/build-image
+        env:
+          MIO_BUILDER_IMAGE: ${{ needs.builder.outputs.image }}
         with:
           version: ${{ steps.version.outputs.version }}
-          build-args: --full
 
       - name: Rust tests
         run: cargo test --workspace --exclude mio-preview --lib --bins --tests --release --locked
@@ -69,8 +74,9 @@ jobs:
         run: |
           mkdir -p release
           xz -T0 -6 -c "$IMG" > "release/$(basename "$IMG").xz"
+          rm -f -- "$IMG"
           for f in manifest.json vmlinuz initrd.img root.img root.chunks; do
-            cp "$WORK/out/update/$f" release/
+            mv "$WORK/out/update/$f" release/
           done
           rm -f release/manifest.sig
           cd release
