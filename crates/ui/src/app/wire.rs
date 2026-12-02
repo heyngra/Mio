@@ -21,22 +21,10 @@ use super::torrents;
 use super::with_app;
 use super::with_app_now;
 use crate::rows::{Marker, Row};
-use crate::screen::{Action, Screen};
+use crate::screen::Action;
 use crate::tracks::Menu;
 use crate::{AppWindow, OverlayKind, RowData};
 use slint::{ComponentHandle, ModelRc, VecModel};
-
-fn by_screen(preview: fn(&mut App, usize), series: fn(&mut App, usize)) -> impl Fn(i32) + 'static {
-    move |i| {
-        with_app(move |a| {
-            if a.screen == Screen::Preview {
-                preview(a, i as usize);
-            } else {
-                series(a, i as usize);
-            }
-        });
-    }
-}
 
 pub(super) fn wire_callbacks(ui: &AppWindow) {
     onboardingui::wire(ui);
@@ -187,35 +175,29 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     b.on_series_back(|| {
         with_app(App::series_back);
     });
-    b.on_series_source_picked(by_screen(
-        App::preview_source_picked,
-        App::series_source_picked,
-    ));
-    b.on_series_action_picked(by_screen(App::preview_action, App::series_action));
-    b.on_series_range_picked(by_screen(
-        App::preview_range_picked,
-        App::series_range_picked,
-    ));
-    b.on_series_episode_picked(by_screen(
-        App::preview_item_picked,
-        App::series_episode_picked,
-    ));
-    b.on_series_tab_picked(by_screen(App::preview_tab_picked, App::series_tab_picked));
-    b.on_series_related_picked(by_screen(
-        App::preview_item_picked,
-        App::series_related_picked,
-    ));
+    b.on_series_source_picked(|i| {
+        with_app(move |a| a.series_source_picked(i as usize));
+    });
+    b.on_series_action_picked(|i| {
+        with_app(move |a| a.series_action(i as usize));
+    });
+    b.on_series_range_picked(|i| {
+        with_app(move |a| a.series_range_picked(i as usize));
+    });
+    b.on_series_episode_picked(|i| {
+        with_app(move |a| a.series_item_picked(i as usize));
+    });
+    b.on_series_tab_picked(|i| {
+        with_app(move |a| a.series_tab_picked(i as usize));
+    });
+    b.on_series_related_picked(|i| {
+        with_app(move |a| a.series_item_picked(i as usize));
+    });
     b.on_series_skip_filler(|| {
         with_app(App::series_skip_filler);
     });
     b.on_series_synopsis_picked(|| {
-        with_app(|a| {
-            if a.screen == Screen::Preview {
-                a.preview_synopsis_picked();
-            } else {
-                a.series_synopsis_picked();
-            }
-        });
+        with_app(App::series_synopsis_picked);
     });
     b.on_schedule_week_picked(|i| {
         with_app(move |a| a.schedule_mode_picked(i as usize));

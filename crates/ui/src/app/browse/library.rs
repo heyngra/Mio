@@ -14,7 +14,7 @@ impl App {
         let b = ui.global::<Browse>();
         let view = &self.library_view;
         let cells = view.cells();
-        let grid = slint::Model::iter(&self.cards_model(&view.cards, &cells, false)).collect();
+        let grid = self.cards_data(&view.cards, &cells, false);
         crate::models::sync(b.get_grid(), grid, |m| b.set_grid(m));
         b.set_grid_selected(view.selected() as i32);
         let tally = view.tally();

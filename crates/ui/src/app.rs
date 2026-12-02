@@ -376,7 +376,7 @@ struct PlayerLive {
     display_hz: Arc<AtomicU64>,
     tune: crate::tune::Tune,
     playing: Option<Playing>,
-    thumbs: Option<mio_player::Thumbnailer>,
+    thumbs: std::cell::OnceCell<Option<mio_player::Thumbnailer>>,
     thumb_cache: crate::thumbs::NearCache<slint::Image>,
     tick_timer: Timer,
     overlay_timer: Timer,
@@ -387,17 +387,13 @@ struct PlayerLive {
 }
 
 impl PlayerLive {
-    fn new(
-        display_hz: Arc<AtomicU64>,
-        tune: crate::tune::Tune,
-        thumbs: Option<mio_player::Thumbnailer>,
-    ) -> Self {
+    fn new(display_hz: Arc<AtomicU64>, tune: crate::tune::Tune) -> Self {
         Self {
             state: Arc::default(),
             display_hz,
             tune,
             playing: None,
-            thumbs,
+            thumbs: Default::default(),
             thumb_cache: crate::thumbs::NearCache::new(THUMBS_KEPT),
             tick_timer: Timer::default(),
             overlay_timer: Timer::default(),
@@ -1154,19 +1150,21 @@ impl App {
         ui.set_search_visible(password);
         if let (true, Some(network)) = (password, &self.net.password_for) {
             ui.set_input_hint(format!("Password for {}", network.ssid).into());
-            ui.set_search_text("\u{2022}".repeat(self.search.query.chars().count()).into());
+            ui.set_search_text("\u{2022}".repeat(self.net.password.chars().count()).into());
         } else {
             ui.set_input_hint("Search anime".into());
             ui.set_search_text(self.search.query.clone().into());
         }
-        let typing_screen =
-            password || self.screen == Screen::Search || self.screen == Screen::Timezone;
+        let typing_osk = if password {
+            self.net.pw_typing && self.net.pw_osk
+        } else {
+            matches!(self.screen, Screen::Search | Screen::Timezone)
+                && self.search.typing
+                && self.search.osk
+        };
 
         ui.set_osk_visible(
-            typing_screen && self.search.typing && self.search.osk
-                || self.layout_osk()
-                || self.sources_osk()
-                || self.files_osk(),
+            typing_osk || self.layout_osk() || self.sources_osk() || self.files_osk(),
         );
         ui.set_osk_layout(self.current_layout_code().into());
         self.retime_torrents();
@@ -1181,7 +1179,7 @@ impl App {
                 self.rows.len(),
                 selected,
                 password,
-                typing_screen && self.search.typing && self.search.osk,
+                typing_osk,
                 banner,
                 self.notice
             );
@@ -1193,8 +1191,7 @@ impl App {
             Screen::Home => self.sync_home(),
             Screen::Search => self.sync_search(),
             Screen::Library => self.sync_library(),
-            Screen::Series => self.sync_series(),
-            Screen::Preview => self.sync_preview(),
+            Screen::Series | Screen::Preview => self.sync_series(),
             Screen::Shows => self.sync_shows(),
             Screen::Torrents => self.sync_torrents(),
             Screen::Schedule => self.sync_schedule(),
@@ -1326,16 +1323,7 @@ impl App {
                     NetAction::Connect(network) => self.connect_network(network, None),
                     NetAction::Disconnect => self.disconnect_network(),
                     NetAction::Enterprise(network) => self.open_eap_form(network, None),
-                    NetAction::AskPassword(network) => {
-                        self.net.password_for = Some(network);
-                        self.net.pw_caret = 0;
-                        self.net.show_password = false;
-                        self.net.list.error = None;
-                        self.search.query.clear();
-                        self.search.typing = true;
-                        self.search.osk = true;
-                        self.choices.osk_kept = true;
-                    }
+                    NetAction::AskPassword(network) => self.ask_wifi_password(network),
                 }
                 None
             }
@@ -1369,7 +1357,7 @@ impl App {
             | Screen::Torrents
             | Screen::Preview
             | Screen::Shows => None,
-            Screen::Series => self.series.as_mut().map(|s| &mut s.nav),
+            Screen::Series => self.series.as_mut().map(|s| &mut s.controls.episodes),
             Screen::Browser => self.browser.as_mut().map(|b| &mut b.nav),
             Screen::Settings => Some(&mut self.settings.nav),
             Screen::ExtensionSource => Some(&mut self.ext.source_nav),
@@ -1415,21 +1403,34 @@ impl App {
             }
             return;
         }
-        let action = self.input_list(input);
-        self.after_action(action);
+        if self.password_card() {
+            if self.net.pw_typing {
+                self.input_password(input);
+            } else if self.net.hidden.is_some() {
+                self.input_hidden_security(input);
+            }
+            return;
+        }
+        let action = match self.screen {
+            Screen::Home if !self.search.typing => self.input_home(input),
+            Screen::Series | Screen::Preview => self.input_series(input),
+            _ => {
+                let action = self.input_list(input);
+                self.after_action(action);
+                return;
+            }
+        };
+        if let Some(action) = action {
+            self.handle(action);
+        }
     }
 
     fn input_list(&mut self, input: Input) -> Option<Action> {
-        if self.search.typing && (self.screen == Screen::Home || self.net.password_for.is_some()) {
-            return self.input_search(input);
-        }
-        if self.input_layout_test(input) {
+        if self.screen == Screen::Home && self.search.typing {
+            self.input_home_search(input);
             return None;
         }
-        if self.password_card() && !self.search.typing {
-            if self.net.hidden.is_some() {
-                self.input_hidden_security(input);
-            }
+        if self.input_layout_test(input) {
             return None;
         }
         match self.screen {
@@ -1437,13 +1438,10 @@ impl App {
             Screen::Theme => return self.input_theme(input),
             Screen::SignInStep => return self.input_sign_in_step(input),
             Screen::Onboarding => return self.input_onboarding(input),
-            Screen::Home => return self.input_home(input),
             Screen::Search => return self.input_search_screen(input),
             Screen::Library => return self.input_library(input),
             Screen::Schedule => return self.input_schedule(input),
             Screen::Torrents => return self.input_torrents(input),
-            Screen::Series => return self.input_series(input),
-            Screen::Preview => return self.input_preview(input),
             Screen::Shows => return self.input_shows(input),
             Screen::Browser => return self.input_files(input),
             Screen::Timezone => return self.input_timezone(input),
@@ -1462,7 +1460,7 @@ impl App {
         }
         let index = self.nav_mut().map_or(0, |n| n.index());
         match (self.screen, input.key) {
-            (Screen::Series, Key::Enter) | (Screen::Folders, Key::Enter) => self.activate(index),
+            (Screen::Folders, Key::Enter) => self.activate(index),
             (Screen::ExtensionSource | Screen::ExtensionChoice, Key::Enter | Key::Space) => {
                 self.activate(index)
             }
@@ -1470,7 +1468,7 @@ impl App {
                 Screen::ExtensionSource | Screen::ExtensionChoice,
                 Key::Escape | Key::Backspace | Key::Left,
             ) => Some(Action::Back),
-            (Screen::Series | Screen::Folders, Key::Escape | Key::Backspace) => Some(Action::Back),
+            (Screen::Folders, Key::Escape | Key::Backspace) => Some(Action::Back),
             (Screen::Wifi | Screen::Keyboard, Key::Enter) => self.activate(index),
             (Screen::Wifi, Key::Char(c)) if c.eq_ignore_ascii_case(&'r') => {
                 Some(Action::RescanWifi)
@@ -1482,97 +1480,47 @@ impl App {
                     Some(Action::Back)
                 }
             }
-            (Screen::Browser, Key::Enter) => self.activate(index),
-            (Screen::Browser, Key::Escape | Key::Backspace) => {
-                let went_up = self.browser.as_mut().is_some_and(|b| b.go_up());
-                if went_up { None } else { Some(Action::Back) }
-            }
-            (Screen::Browser, Key::Char(c))
-                if c.eq_ignore_ascii_case(&'a')
-                    && self.browser.as_ref().is_some_and(|b| !b.picking()) =>
-            {
-                self.browser
-                    .as_ref()
-                    .and_then(|b| b.current_dir())
-                    .map(|d| Action::AddFolder(d.to_path_buf()))
-            }
             _ => None,
         }
     }
 
-    fn input_search(&mut self, input: Input) -> Option<Action> {
-        let password = self.net.password_for.is_some();
-        if password && self.input_password(input) {
-            return None;
-        }
-        let mut query = self.search.query.clone();
+    fn input_home_search(&mut self, input: Input) {
         match input.key {
-            Key::Char(c) => query.push(c),
-            Key::Space => query.push(' '),
-            Key::Backspace => {
-                query.pop();
-            }
             Key::Enter => {
-                if password {
-                    self.submit_password();
-                } else {
-                    self.search.typing = false;
-                    self.search.osk = false;
-                }
-                return None;
+                self.search.typing = false;
+                self.search.osk = false;
             }
             Key::Escape => {
-                if password {
-                    self.cancel_password();
-                } else {
-                    self.search = Search::default();
-                    self.rebuild_home();
-                }
-                return None;
+                self.search = Search::default();
+                self.rebuild_home();
             }
-            _ => {
-                if !password {
+            key => {
+                let mut query = self.search.query.clone();
+                if field::typed(&mut query, key) {
+                    self.apply_query(query);
+                } else {
                     self.home.nav.apply(input);
                 }
-                return None;
             }
         }
-        if password {
-            self.search.query = query;
-            self.net.list.error = None;
-        } else {
-            self.set_query(query);
-        }
-        None
     }
 
-    fn input_password(&mut self, input: Input) -> bool {
-        let len = self.search.query.chars().count();
-        let caret = self.net.pw_caret.min(len);
-        let at = |q: &str, c: usize| q.char_indices().nth(c).map_or(q.len(), |(i, _)| i);
-        match input.key {
-            Key::Left => self.net.pw_caret = caret.saturating_sub(1),
-            Key::Right => self.net.pw_caret = (caret + 1).min(len),
-            Key::Home | Key::Up => self.net.pw_caret = 0,
-            Key::End | Key::Down => self.net.pw_caret = len,
-            Key::Char(_) | Key::Space => {
-                let c = if let Key::Char(c) = input.key { c } else { ' ' };
-                let i = at(&self.search.query, caret);
-                self.search.query.insert(i, c);
-                self.net.pw_caret = caret + 1;
-                self.net.list.error = None;
-            }
-            Key::Backspace if caret > 0 => {
-                let i = at(&self.search.query, caret - 1);
-                self.search.query.remove(i);
-                self.net.pw_caret = caret - 1;
-                self.net.list.error = None;
-            }
-            Key::Backspace => {}
-            _ => return false,
+    fn input_password(&mut self, input: Input) {
+        let key = match input.key {
+            Key::Enter => return self.submit_password(),
+            Key::Escape => return self.cancel_password(),
+            Key::Up => Key::Home,
+            Key::Down => Key::End,
+            key => key,
+        };
+        let caret = self.net.pw_caret;
+        let edited = field::typed_at(&mut self.net.password, &mut self.net.pw_caret, key);
+        if edited {
+            self.net.list.error = None;
         }
-        self.show_screen();
-        true
+        if edited || caret != self.net.pw_caret {
+            self.show_screen();
+        }
     }
 
     pub(crate) fn apply_query(&mut self, query: String) {
@@ -1609,8 +1557,11 @@ impl App {
             }
             let action = if self.screen == Screen::Timezone {
                 self.input_timezone(input)
-            } else if self.net.password_for.is_some() {
-                self.input_search(input)
+            } else if self.password_card() {
+                if self.net.pw_typing {
+                    self.input_password(input);
+                }
+                return;
             } else {
                 self.input_search_screen(input)
             };
@@ -1648,8 +1599,8 @@ impl App {
             self.show_screen();
             return;
         }
-        if self.net.password_for.is_some() {
-            self.search.osk = false;
+        if self.password_card() {
+            self.net.pw_osk = false;
             self.show_screen();
             return;
         }
@@ -1774,20 +1725,16 @@ impl App {
                     let title = match power {
                         mio_system::Power::Off => "Cannot turn off",
                         mio_system::Power::Reboot => "Cannot restart",
-                        mio_system::Power::Suspend => "",
+                        mio_system::Power::Suspend => "Cannot suspend",
                     };
-                    if title.is_empty() {
-                        self.notice = format!("{e:#}");
-                    } else {
-                        self.push_toast(
-                            crate::overlays::Toast::new(
-                                crate::overlays::Kind::Danger,
-                                "triangle-alert",
-                                title,
-                            )
-                            .body(format!("{e:#}")),
-                        );
-                    }
+                    self.push_toast(
+                        crate::overlays::Toast::new(
+                            crate::overlays::Kind::Danger,
+                            "triangle-alert",
+                            title,
+                        )
+                        .body(format!("{e:#}")),
+                    );
                 }
                 self.show_screen();
             }

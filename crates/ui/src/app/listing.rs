@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use mio_sources::local::{self, DirEntry};
@@ -10,7 +9,6 @@ use crate::browser::BrowserState;
 
 const QUICK: Duration = Duration::from_millis(60);
 const SLOW: Duration = Duration::from_secs(4);
-const UNREADABLE: &str = "cannot read folder";
 const MAX_LISTINGS: usize = 6;
 static ACTIVE_LISTINGS: AtomicUsize = AtomicUsize::new(0);
 
@@ -76,21 +74,22 @@ impl App {
             });
             return;
         };
-        let (tx, rx) = mpsc::channel();
         let path = dir.clone();
         std::thread::spawn(move || {
-            let _slot = slot;
-            let _ = tx.send(local::list_dir_cached(&path).map_err(|e| e.to_string()));
+            let result = local::list_dir_cached(&path).map_err(|e| e.to_string());
+            drop(slot);
+            post(move |app| app.listing_done(lister, request, path, result, true));
         });
-        std::thread::spawn(move || {
-            let result = match rx.recv_timeout(SLOW) {
-                Ok(result) => result,
-                Err(RecvTimeoutError::Disconnected) => Err(UNREADABLE.into()),
-                Err(RecvTimeoutError::Timeout) => {
-                    Err("The folder did not respond. Try again.".into())
-                }
-            };
-            post(move |app| app.listing_done(lister, request, dir, result, true));
+        slint::Timer::single_shot(SLOW, move || {
+            with_app(move |app| {
+                app.listing_done(
+                    lister,
+                    request,
+                    dir,
+                    Err("The folder did not respond. Try again.".into()),
+                    true,
+                );
+            });
         });
         self.files
             .slow_timer

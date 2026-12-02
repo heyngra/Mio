@@ -8,7 +8,7 @@ use crate::fmt;
 use crate::icons::icon;
 use crate::status::volume_icon;
 use crate::{Player, Seg};
-use mio_core::chapters::{auto_skip_target, opening, skip};
+use mio_core::chapters::{auto_skip_target, skip};
 use mio_core::chapters::{chapter_at, segments};
 use mio_core::upnext::{card_at, card_change};
 use slint::{ComponentHandle, ModelRc, TimerMode, VecModel};
@@ -232,10 +232,7 @@ impl App {
         let card = self.next_card().is_some();
         let needed = self.screen == crate::screen::Screen::Player
             && playing
-            && (card
-                || self.overlay_visible()
-                || self.show_stats
-                || opening(&self.view.skips).is_some());
+            && (card || self.overlay_visible() || self.show_stats);
         if needed && !self.live.tick_timer.running() {
             self.live.tick_timer.start(TimerMode::Repeated, TICK, || {
                 with_app(App::tick);
@@ -265,6 +262,31 @@ impl App {
     }
 
     pub(super) fn check_video(&mut self) {
+        let playing = self.live.state.loaded && !self.live.state.paused && !self.live.state.ended;
+        if let Some(p) = &self.live.playing
+            && playing
+            && p.last_save.elapsed() >= fmt::SAVE_EVERY
+        {
+            self.save_progress(false);
+        }
+        if playing && !self.view.skips.is_empty() {
+            self.auto_skip_now();
+            if let Some(ui) = self.ui() {
+                let p = ui.global::<Player>();
+                let position = self.player.position().unwrap_or(0.0);
+                let want_visible =
+                    skip(&self.view.skips, position).is_some() && !self.prefs.auto_skip;
+                if p.get_skip_visible() != want_visible {
+                    p.set_skip_visible(want_visible);
+                }
+                if want_visible {
+                    let label = skip_label(&self.view.skips, position);
+                    if p.get_skip_label().as_str() != label {
+                        p.set_skip_label(label.into());
+                    }
+                }
+            }
+        }
         let draws = self.counters.video_draws.load(Ordering::Relaxed);
         let position = self.player.position().unwrap_or(0.0);
         let moving = self.live.state.loaded

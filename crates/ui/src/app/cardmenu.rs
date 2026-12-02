@@ -64,7 +64,9 @@ impl App {
         if record.is_some() {
             items.push(Item::Remove);
         }
-        if let Some(thumbs) = &self.live.thumbs {
+        let previews_paused = self.previews_paused();
+        if let Some(thumbs) = self.live.start_thumbnails() {
+            thumbs.set_paused(previews_paused);
             thumbs.open(Some(&path));
             thumbs.request(record.as_ref().map_or(0.0, |r| r.position.max(1.0)));
         }
@@ -161,7 +163,7 @@ impl App {
             return;
         }
         if self.screen != Screen::Player
-            && let Some(thumbs) = &self.live.thumbs
+            && let Some(thumbs) = self.live.thumbnails()
         {
             thumbs.open(None);
         }

@@ -12,7 +12,6 @@ use super::extensionsui;
 use super::findui;
 use super::metaui;
 use super::onboardingui;
-use super::post;
 use super::scan;
 use super::schedule;
 use super::shell;
@@ -162,16 +161,6 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     let meta = crate::meta::Meta::new(metaui::MetaUi::start_service(deps.store.clone(), 0));
     let ext = extensionsui::ExtState::start(deps.store.clone());
     let aliases = Arc::new(mio_store::AliasStore::new(deps.store));
-    let thumbs = mio_player::Thumbnailer::new(|frame| {
-        post(move |a| a.thumb_ready(frame));
-    })
-    .map_err(|e| eprintln!("mio: no seek previews: {e:#}"))
-    .ok();
-    let prober = mio_player::Prober::new(|request, info| {
-        post(move |a| a.file_details_ready(request, info));
-    })
-    .map_err(|e| eprintln!("mio: no file details: {e:#}"))
-    .ok();
     let tune = crate::tune::Tune {
         boost,
         evener,
@@ -181,11 +170,11 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         ui: ui.as_weak(),
         view: PlayerView::new(),
         modals: Default::default(),
-        live: PlayerLive::new(display_hz.clone(), tune, thumbs),
+        live: PlayerLive::new(display_hz.clone(), tune),
         net: system::NetUi::new(),
         meta: metaui::MetaUi::new(meta),
         find: findui::FindUi::new(decoded),
-        files: browse::files::FilesUi::new(prober),
+        files: browse::files::FilesUi::new(),
         choices: choiceui::Choices::new(),
         store: aliases.clone(),
         aliases,

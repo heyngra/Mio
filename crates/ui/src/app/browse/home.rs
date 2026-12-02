@@ -66,23 +66,23 @@ impl App {
             None => b.set_has_hero(false),
         }
         self.arm_hero_timer(false);
-        let shelves: Vec<ShelfData> = self
-            .home
-            .shelves
-            .iter()
-            .map(|s| ShelfData {
-                title: s.title.clone().into(),
-                tag: s.tag.into(),
-                tag_icon: icon(s.tag_icon),
-                tag_accent: s.tag_accent,
-                more: s.more.label().into(),
-                wide: s.wide,
-                cards: self.cards_model(&s.cards, &s.cells, s.wide),
-            })
-            .collect();
+        let shelves = self.home.shelves.iter().map(|shelf| {
+            let cards = self.cards_data(&shelf.cards, &shelf.cells, shelf.wide);
+            (
+                ShelfData {
+                    title: shelf.title.as_str().into(),
+                    tag: shelf.tag.into(),
+                    tag_icon: icon(shelf.tag_icon),
+                    tag_accent: shelf.tag_accent,
+                    more: shelf.more.label().into(),
+                    wide: shelf.wide,
+                    ..ShelfData::default()
+                },
+                cards,
+            )
+        });
         crate::models::sync_shelves(b.get_shelves(), shelves, |m| b.set_shelves(m));
-        b.set_row(self.home.nav.row() as i32);
-        b.set_col(self.home.nav.col() as i32);
+        self.sync_home_focus(&b);
         let note = if self.library.series.is_empty() && self.home.is_empty() {
             if self.scanning {
                 "Scanning your folders..."
@@ -99,13 +99,20 @@ impl App {
         b.set_note(note.into());
     }
 
+    fn sync_home_focus(&self, browse: &Browse) {
+        browse.set_row(self.home.nav.row() as i32);
+        browse.set_col(self.home.nav.col() as i32);
+    }
+
     pub(crate) fn input_home(&mut self, input: Input) -> Option<Action> {
         if let Some(step) = self.home.slide_dir(input.key) {
             self.request_turn(step);
             return None;
         }
         if self.home.nav.apply(input) {
-            self.sync_home();
+            if let Some(ui) = self.ui() {
+                self.sync_home_focus(&ui.global::<Browse>());
+            }
             return None;
         }
         match input.key {
@@ -190,8 +197,12 @@ impl App {
             return;
         }
         self.home.nav.select(row, col);
-        let action = self.home.activate(row, col);
-        self.after_action(action);
+        if let Some(ui) = self.ui() {
+            self.sync_home_focus(&ui.global::<Browse>());
+        }
+        if let Some(action) = self.home.activate(row, col) {
+            self.handle(action);
+        }
     }
 
     pub(crate) fn arm_hero_timer(&self, restart: bool) {
@@ -209,7 +220,11 @@ impl App {
     }
 
     pub(super) fn turn_hero(&mut self) {
-        if self.screen != Screen::Home || self.ignore_input || self.modals.card_menu.is_some() {
+        if self.screen != Screen::Home {
+            self.hero_timer.stop();
+            return;
+        }
+        if self.ignore_input || self.modals.card_menu.is_some() {
             return;
         }
         self.hero_turns.turned();
@@ -228,7 +243,13 @@ impl App {
             return;
         }
         self.home.goto_slide(i);
-        self.sync_home();
+        if let Some(ui) = self.ui()
+            && let Some(hero) = &self.home.hero
+        {
+            let browse = ui.global::<Browse>();
+            browse.set_hero(self.hero_data(hero));
+            self.sync_home_focus(&browse);
+        }
         self.arm_hero_timer(true);
     }
 

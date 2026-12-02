@@ -417,13 +417,6 @@ pub struct UpdatesView {
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Shape {
-    pub buttons: Vec<Button>,
-    pub updatable: bool,
-    pub previous: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Header {
     pub card: Card,
     pub main: Option<usize>,

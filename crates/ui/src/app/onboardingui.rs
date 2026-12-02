@@ -68,17 +68,9 @@ impl App {
                     "\u{2022}".repeat(part.chars().count())
                 }
             };
-            let caret = self.net.pw_caret.min(self.search.query.chars().count());
-            let split = self
-                .search
-                .query
-                .char_indices()
-                .nth(caret)
-                .map_or(self.search.query.len(), |(i, _)| i);
-            let (value, after) = (
-                shown(&self.search.query[..split]),
-                shown(&self.search.query[split..]),
-            );
+            let (before, after) =
+                super::field::split_at_caret(&self.net.password, self.net.pw_caret);
+            let (value, after) = (shown(before), shown(after));
             let error = self.net.list.error.as_deref().map_or(String::new(), |e| {
                 e.strip_prefix(&format!("{}: ", network.ssid))
                     .unwrap_or(e)
@@ -788,8 +780,8 @@ pub(super) fn wire(ui: &crate::AppWindow) {
                 a.choices.osk_kept = true;
                 a.show_screen();
             } else if a.password_card() && a.net.list.busy.is_none() {
-                a.search.typing = true;
-                a.search.osk = true;
+                a.net.pw_typing = true;
+                a.net.pw_osk = true;
                 a.choices.osk_kept = true;
                 a.show_screen();
             }

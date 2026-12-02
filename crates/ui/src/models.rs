@@ -1,6 +1,6 @@
 use slint::{Model, ModelRc, VecModel};
 
-use crate::{SeriesData, ShelfData};
+use crate::{CardData, ShelfData};
 
 fn update<T: Clone + PartialEq + 'static>(model: &ModelRc<T>, items: &[T]) -> Option<()> {
     let vec = model.as_any().downcast_ref::<VecModel<T>>()?;
@@ -20,6 +20,14 @@ fn update<T: Clone + PartialEq + 'static>(model: &ModelRc<T>, items: &[T]) -> Op
     Some(())
 }
 
+pub fn reuse<T: Clone + PartialEq + 'static>(current: &ModelRc<T>, items: Vec<T>) -> ModelRc<T> {
+    if update(current, &items).is_some() {
+        current.clone()
+    } else {
+        ModelRc::new(VecModel::from(items))
+    }
+}
+
 pub fn sync<T: Clone + PartialEq + 'static>(
     current: ModelRc<T>,
     items: Vec<T>,
@@ -30,42 +38,22 @@ pub fn sync<T: Clone + PartialEq + 'static>(
     }
 }
 
-fn reuse<T: Clone + PartialEq + 'static>(old: &ModelRc<T>, new: &mut ModelRc<T>) {
-    let items: Vec<T> = new.iter().collect();
-    if update(old, &items).is_some() {
-        *new = old.clone();
-    }
-}
-
-pub fn series(old: &SeriesData, mut new: SeriesData) -> SeriesData {
-    reuse(&old.facts, &mut new.facts);
-    reuse(&old.genres, &mut new.genres);
-    reuse(&old.sources, &mut new.sources);
-    reuse(&old.tabs, &mut new.tabs);
-    reuse(&old.ranges, &mut new.ranges);
-    reuse(&old.episodes, &mut new.episodes);
-    reuse(&old.related, &mut new.related);
-    reuse(&old.recommended, &mut new.recommended);
-    reuse(&old.characters, &mut new.characters);
-    new
-}
-
 pub fn sync_shelves(
     current: ModelRc<ShelfData>,
-    mut shelves: Vec<ShelfData>,
+    shelves: impl IntoIterator<Item = (ShelfData, Vec<CardData>)>,
     set: impl FnOnce(ModelRc<ShelfData>),
 ) {
-    for (i, shelf) in shelves.iter_mut().enumerate() {
-        let Some(old) = current.row_data(i) else {
-            break;
-        };
-        if old.title != shelf.title || old.wide != shelf.wide {
-            continue;
-        }
-        let cards: Vec<_> = shelf.cards.iter().collect();
-        if update(&old.cards, &cards).is_some() {
-            shelf.cards = old.cards.clone();
-        }
-    }
+    let shelves = shelves
+        .into_iter()
+        .enumerate()
+        .map(|(i, (mut shelf, cards))| {
+            let old = current
+                .row_data(i)
+                .filter(|old| old.title == shelf.title && old.wide == shelf.wide)
+                .map_or_else(ModelRc::default, |old| old.cards);
+            shelf.cards = reuse(&old, cards);
+            shelf
+        })
+        .collect();
     sync(current, shelves, set);
 }

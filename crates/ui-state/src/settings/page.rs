@@ -15,46 +15,34 @@ use crate::nav::ListNav;
 use crate::nightlight::{Schedule, hours_text};
 use crate::prefs::{countdown_text, scale_text};
 use crate::tracks::language_name;
-use crate::tune::SUB_COLORS;
-use crate::updates::{Button as UpdateButton, Header, Shape};
+use crate::updates::{Button as UpdateButton, Header};
 
-type Devices = (
-    usize,
-    Option<(usize, usize)>,
-    bool,
-    Option<usize>,
-    usize,
-    (usize, usize),
-);
-
-pub(super) fn groups_of(
-    category: Category,
-    (has_backlight, night_hours): (bool, bool),
-    stick_attached: bool,
-    (networks, wifi, vpn): (usize, Option<bool>, usize),
-    has_ethernet: bool,
-    extensions: (usize, usize),
-    (outputs, bt, bt_missing, dev, gamepads, pads): Devices,
-) -> Vec<(&'static str, Vec<Item>)> {
-    let bt_header = match (bt, bt_missing) {
-        (Some(_), _) => vec![Item::BtRadio],
-        (None, true) => vec![Item::BtMissing],
-        (None, false) => Vec::new(),
+fn groups_of(state: &SettingsState, view: &SettingsView) -> Vec<(&'static str, Vec<Item>)> {
+    let bluetooth = &view.bluetooth;
+    let bt_missing = !bluetooth.firmware_missing.is_empty();
+    let bt_header = if bluetooth.present {
+        vec![Item::BtRadio]
+    } else if bt_missing {
+        vec![Item::BtMissing]
+    } else {
+        Vec::new()
     };
-    match category {
+    let wifi = view.wifi_radio;
+    let vpn = view.vpn.names.len();
+    match state.category() {
         Category::Appearance => {
             let mut display = vec![Item::Scale];
-            if has_backlight {
+            if state.has_backlight {
                 display.push(Item::Brightness);
             }
             display.push(Item::ReduceMotion);
             display.push(Item::TitleLanguage);
             display.push(Item::DimFiller);
-            if has_backlight {
+            if state.has_backlight {
                 display.push(Item::DimIdle);
             }
             let mut night = vec![Item::NightLight, Item::NightWarmth, Item::NightSchedule];
-            if night_hours {
+            if view.prefs.night.schedule == Schedule::Hours {
                 night.extend([Item::NightFrom, Item::NightTo]);
             }
             vec![
@@ -77,15 +65,24 @@ pub(super) fn groups_of(
         )],
         Category::Sound => vec![
             ("", vec![Item::Volume]),
-            ("Output", (0..outputs).map(Item::Output).collect()),
+            (
+                "Output",
+                (0..view.outputs.len()).map(Item::Output).collect(),
+            ),
             ("Bluetooth", bt_header),
             (
                 "Paired",
-                bt.map_or_else(Vec::new, |(p, _)| (0..p).map(Item::BtPaired).collect()),
+                (0..bluetooth.paired.len())
+                    .filter(|_| bluetooth.present)
+                    .map(Item::BtPaired)
+                    .collect(),
             ),
             (
                 "Available",
-                bt.map_or_else(Vec::new, |(_, f)| (0..f).map(Item::BtFound).collect()),
+                (0..bluetooth.found.len())
+                    .filter(|_| bluetooth.present)
+                    .map(Item::BtFound)
+                    .collect(),
             ),
             (
                 "Playback",
@@ -102,7 +99,7 @@ pub(super) fn groups_of(
                 "",
                 wifi.map(|_| Item::WifiRadio)
                     .into_iter()
-                    .chain((0..networks).map(Item::Network))
+                    .chain((0..view.networks.len()).map(Item::Network))
                     .chain((wifi == Some(true)).then_some(Item::JoinHidden))
                     .collect(),
             ),
@@ -120,7 +117,7 @@ pub(super) fn groups_of(
             ),
             (
                 "Ethernet",
-                if has_ethernet {
+                if state.has_ethernet {
                     vec![Item::Wired]
                 } else {
                     Vec::new()
@@ -129,7 +126,7 @@ pub(super) fn groups_of(
         ],
         Category::Storage => {
             let mut rows = Vec::new();
-            if stick_attached {
+            if state.stick_attached {
                 rows.push(Item::StickSpace);
             }
             rows.extend([
@@ -139,31 +136,41 @@ pub(super) fn groups_of(
                 Item::ClearCache,
                 Item::ShareCache,
             ]);
-            if stick_attached {
+            if state.stick_attached {
                 rows.push(Item::Eject);
             }
-            rows.push(Item::Forget);
+            if matches!(
+                view.data,
+                crate::data_state::DataState::Desktop
+                    | crate::data_state::DataState::Stick
+                    | crate::data_state::DataState::Full
+            ) {
+                rows.push(Item::Forget);
+            }
             vec![("", rows)]
         }
         Category::Input => vec![
             ("", vec![Item::Keyboard, Item::TouchGestures]),
             (
                 "Gamepads",
-                if gamepads == 0 {
+                if view.gamepads.is_empty() {
                     vec![Item::NoGamepad]
                 } else {
-                    (0..gamepads).map(Item::Gamepad).collect()
+                    (0..view.gamepads.len()).map(Item::Gamepad).collect()
                 },
             ),
             (
                 "Bluetooth input",
                 bt_header
                     .into_iter()
-                    .chain((0..pads.0).map(Item::PadPaired))
-                    .chain((bt.is_some() || !bt_missing).then_some(Item::PadScan))
+                    .chain((0..view.pads.paired.len()).map(Item::PadPaired))
+                    .chain((bluetooth.present || !bt_missing).then_some(Item::PadScan))
                     .collect(),
             ),
-            ("Available", (0..pads.1).map(Item::PadFound).collect()),
+            (
+                "Available",
+                (0..view.pads.found.len()).map(Item::PadFound).collect(),
+            ),
         ],
         Category::About => vec![
             (
@@ -180,7 +187,7 @@ pub(super) fn groups_of(
             ("", vec![Item::Licences]),
             (
                 "",
-                if dev.is_some() {
+                if view.developer {
                     vec![Item::Developer, Item::DevControl]
                 } else {
                     vec![Item::Developer]
@@ -188,18 +195,21 @@ pub(super) fn groups_of(
             ),
             (
                 "Paired",
-                (0..dev.unwrap_or(0)).map(Item::DevPaired).collect(),
+                (0..view.dev_paired.len())
+                    .filter(|_| view.developer)
+                    .map(Item::DevPaired)
+                    .collect(),
             ),
         ],
         Category::Extensions => vec![
             ("", vec![Item::CheckUpdates, Item::AddRepository]),
             (
                 "Torrent sources",
-                (0..extensions.0).map(Item::Extension).collect(),
+                (0..view.extensions.len()).map(Item::Extension).collect(),
             ),
             (
                 "Repositories",
-                (0..extensions.1).map(Item::Repository).collect(),
+                (0..view.repositories.len()).map(Item::Repository).collect(),
             ),
         ],
         Category::Torrents => vec![
@@ -211,13 +221,11 @@ pub(super) fn groups_of(
             ("", vec![Item::Account(0), Item::Account(1)]),
             (
                 "Sync",
-                vec![
-                    Item::SyncPrimary,
-                    Item::MarkWatched,
-                    Item::PrivateMode,
-                    Item::MalAdult,
-                    Item::EpisodeAlerts,
-                ],
+                vec![Item::SyncPrimary, Item::MarkWatched, Item::PrivateMode]
+                    .into_iter()
+                    .chain(view.mal.then_some(Item::MalAdult))
+                    .chain([Item::EpisodeAlerts])
+                    .collect(),
             ),
         ],
         Category::Player => vec![
@@ -235,7 +243,7 @@ pub(super) fn groups_of(
             ("", vec![Item::AutoSkip, Item::AniSkip, Item::GuessChapters]),
             ("", vec![Item::FrameSync, Item::LowBatteryThumbs]),
         ],
-        Category::Updates => Vec::new(),
+        Category::Updates => update_groups(view),
     }
 }
 
@@ -316,6 +324,31 @@ fn pad_callout(id: usize, index: usize, page: &PadPage) -> PadCallout {
     }
 }
 
+fn update_groups(view: &SettingsView) -> Vec<(&'static str, Vec<Item>)> {
+    let mut stick = vec![Item::UpdateVersion];
+    if view.updates.updatable {
+        stick.extend([Item::UpdateCheck, Item::UpdateDownload]);
+    }
+    if view.updates.previous.is_some() {
+        stick.push(Item::UpdatePrevious);
+    }
+    if view.developer {
+        stick.push(Item::UpdateFeed);
+    }
+    let buttons: Vec<Item> = view
+        .updates
+        .card
+        .buttons()
+        .into_iter()
+        .map(Item::Update)
+        .collect();
+    if buttons.is_empty() {
+        vec![("This stick", stick)]
+    } else {
+        vec![("", buttons), ("This stick", stick)]
+    }
+}
+
 impl SettingsState {
     pub fn pad_step(&mut self, key: crate::input::Key) -> bool {
         use crate::input::Key;
@@ -358,7 +391,7 @@ impl SettingsState {
     }
 
     pub fn new(has_backlight: bool, stick_attached: bool) -> Self {
-        let mut state = Self {
+        Self {
             nav: ListNav::default(),
             cat: ListNav::new(Category::ALL.len()),
             in_page: false,
@@ -368,32 +401,31 @@ impl SettingsState {
             pad: None,
             pad_right: false,
             has_backlight,
-            night_hours: false,
             stick_attached,
-            forget_available: true,
-            networks: 0,
-            wifi_radio: None,
-            vpn: 0,
             has_ethernet: mio_system::wired_present(),
-            extensions: 0,
-            repositories: 0,
-            outputs: 0,
-            bt: None,
-            bt_missing: false,
-            dev: None,
-            gamepads: 0,
-            pads: (0, 0),
             pads_scan: PadScan::NoAdapter,
-            updates: Shape::default(),
             licences: false,
             want: None,
             switches: Vec::new(),
             scale_cap: 0.0,
-            mal: false,
-        };
-        state.lay_out();
-        state.nav = ListNav::new(state.items.len());
-        state
+        }
+    }
+
+    pub fn reset_hardware(&mut self, has_backlight: bool, stick_attached: bool) {
+        let nav = std::mem::take(&mut self.nav);
+        *self = Self::new(has_backlight, stick_attached);
+        self.nav = nav;
+    }
+
+    pub fn focus_item(&mut self, item: Item) {
+        self.want = Some(item);
+    }
+
+    fn reset_rows(&mut self) {
+        self.items.clear();
+        self.switches.clear();
+        self.nav = ListNav::default();
+        self.want = None;
     }
 
     pub fn category(&self) -> Category {
@@ -406,8 +438,7 @@ impl SettingsState {
         self.licences = false;
         self.device = None;
         self.pad = None;
-        self.lay_out();
-        self.nav = ListNav::new(self.items.len());
+        self.reset_rows();
     }
 
     pub fn open_at(&mut self, category: Category, item: Option<Item>) {
@@ -421,24 +452,19 @@ impl SettingsState {
     pub fn open_device(&mut self, address: Option<String>) {
         self.device = address;
         self.confirm_forget = false;
-        self.lay_out();
-        self.nav = ListNav::new(self.items.len());
+        self.reset_rows();
     }
 
     pub fn open_pad(&mut self, pad: Option<usize>) {
         let back = self.pad.map(Item::Gamepad);
         self.pad = pad;
-        self.lay_out();
-        self.nav = ListNav::new(self.items.len());
-        if let Some(at) = back.and_then(|b| self.items.iter().position(|i| *i == b)) {
-            self.nav.select(at);
-        }
+        self.reset_rows();
+        self.want = back;
     }
 
     pub fn open_licences(&mut self) {
         self.licences = true;
-        self.lay_out();
-        self.nav = ListNav::new(self.items.len());
+        self.reset_rows();
     }
 
     pub fn close_licences(&mut self) -> bool {
@@ -446,20 +472,14 @@ impl SettingsState {
             return false;
         }
         self.licences = false;
-        self.lay_out();
-        self.nav = ListNav::new(self.items.len());
-        if let Some(at) = self.items.iter().position(|i| *i == Item::Licences) {
-            self.nav.select(at);
-        }
+        self.reset_rows();
+        self.focus_item(Item::Licences);
         true
     }
 
-    pub(super) fn groups(&self) -> Vec<(&'static str, Vec<Item>)> {
+    fn groups(&self, view: &SettingsView) -> Vec<(&'static str, Vec<Item>)> {
         if self.licences && self.category() == Category::About {
             return vec![("Licences", (0..LICENCES.len()).map(Item::Licence).collect())];
-        }
-        if self.category() == Category::Updates {
-            return self.update_groups();
         }
         if self.pad.is_some() && self.category() == Category::Input {
             return vec![
@@ -485,107 +505,14 @@ impl SettingsState {
                 ("Device", vec![Item::DevConnect, Item::DevForget]),
             ];
         }
-        groups_of(
-            self.category(),
-            (self.has_backlight, self.night_hours),
-            self.stick_attached,
-            (self.networks, self.wifi_radio, self.vpn),
-            self.has_ethernet,
-            (self.extensions, self.repositories),
-            (
-                self.outputs,
-                self.bt,
-                self.bt_missing,
-                self.dev,
-                self.gamepads,
-                self.pads,
-            ),
-        )
-        .into_iter()
-        .map(|(title, mut items)| {
-            if !self.forget_available {
-                items.retain(|item| *item != Item::Forget);
-            }
-            if !self.mal {
-                items.retain(|item| *item != Item::MalAdult);
-            }
-            (title, items)
-        })
-        .filter(|(_, items)| !items.is_empty())
-        .collect()
-    }
-
-    fn update_groups(&self) -> Vec<(&'static str, Vec<Item>)> {
-        let mut stick = vec![Item::UpdateVersion];
-        if self.updates.updatable {
-            stick.extend([Item::UpdateCheck, Item::UpdateDownload]);
-        }
-        if self.updates.previous {
-            stick.push(Item::UpdatePrevious);
-        }
-        if self.dev.is_some() {
-            stick.push(Item::UpdateFeed);
-        }
-        let buttons: Vec<Item> = self
-            .updates
-            .buttons
-            .iter()
-            .copied()
-            .map(Item::Update)
-            .collect();
-        if buttons.is_empty() {
-            vec![("This stick", stick)]
-        } else {
-            vec![("", buttons), ("This stick", stick)]
-        }
-    }
-
-    pub(super) fn lay_out(&mut self) {
-        self.items = self
-            .groups()
-            .into_iter()
-            .flat_map(|(_, items)| items)
-            .collect();
+        groups_of(self, view)
     }
 
     pub fn page(&mut self, view: &SettingsView) -> Page {
-        self.forget_available = matches!(
-            view.data,
-            crate::data_state::DataState::Desktop
-                | crate::data_state::DataState::Stick
-                | crate::data_state::DataState::Full
-        );
-        self.night_hours = view.prefs.night.schedule == Schedule::Hours;
-        self.networks = view.networks.len();
-        self.wifi_radio = view.wifi_radio;
-        self.vpn = view.vpn.names.len();
-        self.extensions = view.extensions.len();
-        self.repositories = view.repositories.len();
-        self.outputs = view.outputs.len();
-        self.bt = view
-            .bluetooth
-            .present
-            .then_some((view.bluetooth.paired.len(), view.bluetooth.found.len()));
-        self.bt_missing = !view.bluetooth.firmware_missing.is_empty();
-        self.dev = view.developer.then_some(view.dev_paired.len());
-        self.mal = view.mal;
-        self.gamepads = view.gamepads.len();
-        self.pads = (view.pads.paired.len(), view.pads.found.len());
+        let focused = self.want.take().or_else(|| self.item_at(self.nav.index()));
+        self.items.clear();
+        self.switches.clear();
         self.pads_scan = view.pads.scan;
-        self.updates = Shape {
-            buttons: view.updates.card.buttons(),
-            updatable: view.updates.updatable,
-            previous: view.updates.previous.is_some(),
-        };
-        let focused = self
-            .want
-            .take()
-            .or_else(|| self.items.get(self.nav.index()).copied());
-        self.lay_out();
-        self.nav.resize(self.items.len());
-        if let Some(at) = focused.and_then(|f| self.items.iter().position(|i| *i == f)) {
-            self.nav.select(at);
-        }
         let mut page = Page {
             device: view
                 .bluetooth
@@ -601,7 +528,6 @@ impl SettingsState {
                             ..BtDevice::default()
                         })
                 }),
-            note: view.wifi_note.to_owned(),
             checking: view.checking,
             update: (self.category() == Category::Updates).then(|| Header {
                 card: view.updates.card.clone(),
@@ -609,11 +535,13 @@ impl SettingsState {
             }),
             ..Page::default()
         };
-        let mut id = 0;
-        for (title, items) in self.groups() {
+        for (title, items) in self.groups(view) {
             let mut rows = Vec::new();
             let mut header = None;
             for item in items {
+                let id = self.items.len();
+                self.items.push(item);
+                self.switches.push(None);
                 match item {
                     Item::Theme => page.cards = true,
                     Item::CheckUpdates | Item::AddRepository | Item::Account(_) => {}
@@ -637,10 +565,18 @@ impl SettingsState {
                                 .push(pad_callout(id, i, p));
                         }
                     }
-                    Item::BtRadio | Item::WifiRadio => header = Some(self.row(id, item, view)),
-                    _ => rows.push(self.row(id, item, view)),
+                    _ => {
+                        let row = self.row(id, item, view);
+                        if !row.locked {
+                            self.switches[id] = row.switch;
+                        }
+                        if matches!(item, Item::BtRadio | Item::WifiRadio) {
+                            header = Some(row);
+                        } else {
+                            rows.push(row);
+                        }
+                    }
                 }
-                id += 1;
             }
             let last = rows.len().saturating_sub(1);
             for (i, row) in rows.iter_mut().enumerate() {
@@ -655,19 +591,11 @@ impl SettingsState {
                 });
             }
         }
+        self.nav.resize(self.items.len());
+        if let Some(at) = focused.and_then(|f| self.items.iter().position(|i| *i == f)) {
+            self.nav.select(at);
+        }
         self.scale_cap = view.scale_cap;
-        self.switches = page
-            .groups
-            .iter()
-            .flat_map(|g| {
-                g.switch.into_iter().chain(
-                    g.rows
-                        .iter()
-                        .filter(|r| !r.locked)
-                        .filter_map(|r| Some((r.id, r.switch?))),
-                )
-            })
-            .collect();
         page
     }
 
@@ -682,13 +610,11 @@ impl SettingsState {
         };
         match item {
             Item::Theme | Item::Account(_) | Item::PadButton(_) => row,
-            Item::Scale => PageRow {
-                icon: "scaling",
-                title: "Interface size".into(),
-                value: scale_text(view.prefs.scale, view.scale),
-                chevron: true,
-                ..row
-            },
+            Item::Scale => row.link(
+                "scaling",
+                "Interface size",
+                scale_text(view.prefs.scale, view.scale),
+            ),
             Item::Brightness => PageRow {
                 icon: "sun",
                 title: "Screen brightness".into(),
@@ -696,12 +622,7 @@ impl SettingsState {
                 slider: view.brightness.map(|b| f32::from(b) / 100.0),
                 ..row
             },
-            Item::NightLight => PageRow {
-                icon: "sun-moon",
-                title: "Night light".into(),
-                switch: Some(view.prefs.night.on),
-                ..row
-            },
+            Item::NightLight => row.toggle("sun-moon", "Night light", view.prefs.night.on),
             Item::NightWarmth => PageRow {
                 icon: "thermometer",
                 title: "Warmth".into(),
@@ -709,121 +630,50 @@ impl SettingsState {
                 slider: Some(view.prefs.night.warmth_fraction()),
                 ..row
             },
-            Item::NightSchedule => PageRow {
-                icon: "clock",
-                title: "Schedule".into(),
-                value: view.prefs.night.schedule.label().into(),
-                chevron: true,
-                ..row
-            },
-            Item::NightFrom => PageRow {
-                icon: "moon",
-                title: "From".into(),
-                value: hours_text(view.prefs.night.start),
-                chevron: true,
-                ..row
-            },
-            Item::NightTo => PageRow {
-                icon: "sun",
-                title: "To".into(),
-                value: hours_text(view.prefs.night.end),
-                chevron: true,
-                ..row
-            },
-            Item::Timezone => PageRow {
-                icon: "globe",
-                title: "Time zone".into(),
-                value: view.timezone.into(),
-                chevron: true,
-                ..row
-            },
-            Item::TitleLanguage => PageRow {
-                icon: "languages",
-                title: "Show titles in".into(),
-                value: view.prefs.titles.name().into(),
-                chevron: true,
-                ..row
-            },
-            Item::DimFiller => PageRow {
-                icon: "eye-off",
-                title: "Dim filler episodes".into(),
-                switch: Some(view.prefs.dim_filler),
-                ..row
-            },
-            Item::SkipFiller => PageRow {
-                icon: "skip-forward",
-                title: "Skip filler episodes".into(),
-                switch: Some(view.prefs.skip_filler),
-                ..row
-            },
-            Item::DimIdle => PageRow {
-                icon: "moon",
-                title: "Dim when idle".into(),
-                switch: Some(view.prefs.dim_idle),
-                ..row
-            },
-            Item::Clock24h => PageRow {
-                icon: "clock",
-                title: "24-hour clock".into(),
-                switch: Some(view.prefs.clock_24h),
-                ..row
-            },
-            Item::ReduceMotion => PageRow {
-                icon: "sparkles",
-                title: "Reduce motion".into(),
-                switch: Some(view.prefs.reduce_motion),
-                ..row
-            },
-            Item::Subtitles => PageRow {
-                icon: "captions",
-                title: "Show subtitles by default".into(),
-                switch: Some(view.prefs.subtitles),
-                ..row
-            },
-            Item::SubSize => PageRow {
-                icon: "scaling",
-                title: "Size".into(),
-                slider: Some(view.prefs.sub_size_fraction()),
-                ..row
-            },
-            Item::SubPosition => PageRow {
-                icon: "move-vertical",
-                title: "Position".into(),
-                slider: Some(view.prefs.sub_pos_fraction()),
-                ..row
-            },
+            Item::NightSchedule => row.link("clock", "Schedule", view.prefs.night.schedule.label()),
+            Item::NightFrom => row.link("moon", "From", hours_text(view.prefs.night.start)),
+            Item::NightTo => row.link("sun", "To", hours_text(view.prefs.night.end)),
+            Item::Timezone => row.link("globe", "Time zone", view.timezone),
+            Item::TitleLanguage => {
+                row.link("languages", "Show titles in", view.prefs.titles.name())
+            }
+            Item::DimFiller => row.toggle("eye-off", "Dim filler episodes", view.prefs.dim_filler),
+            Item::SkipFiller => row.toggle(
+                "skip-forward",
+                "Skip filler episodes",
+                view.prefs.skip_filler,
+            ),
+            Item::DimIdle => row.toggle("moon", "Dim when idle", view.prefs.dim_idle),
+            Item::Clock24h => row.toggle("clock", "24-hour clock", view.prefs.clock_24h),
+            Item::ReduceMotion => row.toggle("sparkles", "Reduce motion", view.prefs.reduce_motion),
+            Item::Subtitles => row.toggle(
+                "captions",
+                "Show subtitles by default",
+                view.prefs.subtitles,
+            ),
+            Item::SubSize => row.slider("scaling", "Size", view.prefs.sub_size_fraction()),
+            Item::SubPosition => {
+                row.slider("move-vertical", "Position", view.prefs.sub_pos_fraction())
+            }
             Item::SubColor => PageRow {
                 icon: "palette",
                 title: "Colour".into(),
-                swatches: &SUB_COLORS,
+                swatches: true,
                 swatch: view.prefs.sub_color,
                 ..row
             },
-            Item::SubBackground => PageRow {
-                icon: "layers",
-                title: "Background".into(),
-                value: view.prefs.sub_back.label().into(),
-                chevron: true,
-                ..row
-            },
-            Item::AniSkip => PageRow {
-                icon: "download",
-                title: "Skip times from AniSkip".into(),
-                switch: Some(view.prefs.aniskip),
-                ..row
-            },
-            Item::GuessChapters => PageRow {
-                icon: "sparkles",
-                title: "Guess from unnamed chapters".into(),
-                switch: Some(view.prefs.guess_chapters),
-                ..row
-            },
-            Item::KeepStyling => PageRow {
-                icon: "sparkles",
-                title: "Keep the release's own styling".into(),
-                switch: Some(view.prefs.sub_keep_styling),
-                ..row
-            },
+            Item::SubBackground => row.link("layers", "Background", view.prefs.sub_back.label()),
+            Item::AniSkip => row.toggle("download", "Skip times from AniSkip", view.prefs.aniskip),
+            Item::GuessChapters => row.toggle(
+                "sparkles",
+                "Guess from unnamed chapters",
+                view.prefs.guess_chapters,
+            ),
+            Item::KeepStyling => row.toggle(
+                "sparkles",
+                "Keep the release's own styling",
+                view.prefs.sub_keep_styling,
+            ),
             Item::Volume => {
                 let value = if view.prefs.muted {
                     "Muted".to_string()
@@ -864,24 +714,18 @@ impl SettingsState {
                     ..row
                 }
             }
-            Item::BtRadio => PageRow {
-                icon: "bluetooth",
-                title: "Bluetooth".into(),
-                switch: Some(view.bluetooth.powered),
-                ..row
-            },
-            Item::BtMissing => PageRow {
-                icon: "bluetooth-off",
-                title: "Bluetooth firmware missing for this adapter".into(),
-                ..row
-            },
+            Item::BtRadio => row.toggle("bluetooth", "Bluetooth", view.bluetooth.powered),
+            Item::BtMissing => row.label(
+                "bluetooth-off",
+                "Bluetooth firmware missing for this adapter",
+            ),
             Item::DevButtons
             | Item::DevButton(_)
             | Item::DevDelay
             | Item::DevVolume
             | Item::DevConnect
             | Item::DevForget => match &view.bluetooth.device {
-                Some(device) => device_row(row, item, device, view.confirm_forget),
+                Some(device) => device_row(row, item, device, self.confirm_forget),
                 None => row,
             },
             Item::WifiRadio => PageRow {
@@ -917,64 +761,35 @@ impl SettingsState {
                     ..row
                 }
             }
-            Item::SyncPrimary => PageRow {
-                icon: "list",
-                title: "Lists and scores from".into(),
-                value: view.primary.to_owned(),
-                chevron: true,
-                ..row
-            },
-            Item::MarkWatched => PageRow {
-                icon: "list-checks",
-                title: "Mark watched at".into(),
-                value: format!("{}%", view.prefs.mark_watched),
-                chevron: true,
-                ..row
-            },
-            Item::PrivateMode => PageRow {
-                icon: "eye-off",
-                title: "Private mode".into(),
-                switch: Some(view.prefs.private_mode),
-                ..row
-            },
-            Item::MalAdult => PageRow {
-                icon: "eye",
-                title: "MyAnimeList adult entries".into(),
-                switch: Some(view.prefs.mal_adult),
-                ..row
-            },
-            Item::EpisodeAlerts => PageRow {
-                icon: "bell",
-                title: "New episode notifications".into(),
-                switch: Some(view.prefs.episode_alerts),
-                ..row
-            },
-            Item::PauseOnDisconnect => PageRow {
-                icon: "circle-pause",
-                title: "Pause when output disconnects".into(),
-                switch: Some(view.pause_on_disconnect),
-                ..row
-            },
-            Item::VolumeStep => PageRow {
-                icon: "volume-1",
-                title: "Volume step".into(),
-                value: format!("{}%", view.prefs.volume_step),
-                chevron: true,
-                ..row
-            },
-            Item::VolumeBoost => PageRow {
-                icon: "volume-x",
-                title: "Volume boost".into(),
-                value: crate::tune::boost_text(view.prefs.boost),
-                chevron: true,
-                ..row
-            },
-            Item::AudioEvener => PageRow {
-                icon: "audio-waveform",
-                title: "Audio evener".into(),
-                switch: Some(view.prefs.evener),
-                ..row
-            },
+            Item::SyncPrimary => row.link("list", "Lists and scores from", view.primary.to_owned()),
+            Item::MarkWatched => row.link(
+                "list-checks",
+                "Mark watched at",
+                format!("{}%", view.prefs.mark_watched),
+            ),
+            Item::PrivateMode => row.toggle("eye-off", "Private mode", view.prefs.private_mode),
+            Item::MalAdult => row.toggle("eye", "MyAnimeList adult entries", view.prefs.mal_adult),
+            Item::EpisodeAlerts => row.toggle(
+                "bell",
+                "New episode notifications",
+                view.prefs.episode_alerts,
+            ),
+            Item::PauseOnDisconnect => row.toggle(
+                "circle-pause",
+                "Pause when output disconnects",
+                view.pause_on_disconnect,
+            ),
+            Item::VolumeStep => row.link(
+                "volume-1",
+                "Volume step",
+                format!("{}%", view.prefs.volume_step),
+            ),
+            Item::VolumeBoost => row.link(
+                "volume-x",
+                "Volume boost",
+                crate::tune::boost_text(view.prefs.boost),
+            ),
+            Item::AudioEvener => row.toggle("audio-waveform", "Audio evener", view.prefs.evener),
             Item::Developer => PageRow {
                 icon: "code",
                 title: "Developer mode".into(),
@@ -988,12 +803,7 @@ impl SettingsState {
                 switch: Some(view.developer || view.developer_pending),
                 ..row
             },
-            Item::DevControl => PageRow {
-                icon: "code",
-                title: "Remote control".into(),
-                switch: Some(view.remote_control),
-                ..row
-            },
+            Item::DevControl => row.toggle("code", "Remote control", view.remote_control),
             Item::DevPaired(i) => PageRow {
                 icon: "link",
                 title: view.dev_paired.get(i).cloned().unwrap_or_default(),
@@ -1026,12 +836,7 @@ impl SettingsState {
                     ..row
                 }
             }
-            Item::JoinHidden => PageRow {
-                icon: "plus",
-                title: "Join hidden network".into(),
-                chevron: true,
-                ..row
-            },
+            Item::JoinHidden => row.link("plus", "Join hidden network", ""),
             Item::VpnProfile(i) => {
                 let active = i == view.vpn.active;
                 PageRow {
@@ -1050,25 +855,9 @@ impl SettingsState {
                     ..row
                 }
             }
-            Item::VpnScope => PageRow {
-                icon: "route",
-                title: "Use VPN for".into(),
-                value: view.vpn.scope.into(),
-                chevron: true,
-                ..row
-            },
-            Item::VpnKillSwitch => PageRow {
-                icon: "octagon-pause",
-                title: "Kill switch".into(),
-                switch: Some(view.vpn.kill_switch),
-                ..row
-            },
-            Item::VpnImport => PageRow {
-                icon: "file-plus",
-                title: "Import configuration".into(),
-                chevron: true,
-                ..row
-            },
+            Item::VpnScope => row.link("route", "Use VPN for", view.vpn.scope),
+            Item::VpnKillSwitch => row.toggle("octagon-pause", "Kill switch", view.vpn.kill_switch),
+            Item::VpnImport => row.link("file-plus", "Import configuration", ""),
             Item::Wired => PageRow {
                 icon: "cable",
                 title: "Wired".into(),
@@ -1080,13 +869,7 @@ impl SettingsState {
                 .into(),
                 ..row
             },
-            Item::Keyboard => PageRow {
-                icon: "keyboard",
-                title: "Keyboard layout".into(),
-                value: view.layout.into(),
-                chevron: true,
-                ..row
-            },
+            Item::Keyboard => row.link("keyboard", "Keyboard layout", view.layout),
             Item::Gamepad(i) => PageRow {
                 icon: "gamepad-2",
                 title: view.gamepads[i].name.clone(),
@@ -1166,18 +949,8 @@ impl SettingsState {
                     ..row
                 },
             },
-            Item::NoGamepad => PageRow {
-                icon: "gamepad-2",
-                title: "No gamepad connected".into(),
-                ..row
-            },
-            Item::Folders => PageRow {
-                icon: "folder",
-                title: "Library folders".into(),
-                value: view.folders.to_string(),
-                chevron: true,
-                ..row
-            },
+            Item::NoGamepad => row.label("gamepad-2", "No gamepad connected"),
+            Item::Folders => row.link("folder", "Library folders", view.folders.to_string()),
             Item::Data => PageRow {
                 icon: "hard-drive",
                 title: "Saved data".into(),
@@ -1204,62 +977,26 @@ impl SettingsState {
                 chevron: !view.prefs.hidden.is_empty(),
                 ..row
             },
-            Item::ClearCache => PageRow {
-                icon: "trash-2",
-                title: "Clear cache".into(),
-                value: view.system.cache.clone(),
-                ..row
-            },
-            Item::ShareCache => PageRow {
-                icon: "monitor",
-                title: "Share show info with other PCs".into(),
-                switch: Some(view.prefs.share_cache),
-                ..row
-            },
-            Item::Model => PageRow {
-                icon: "laptop",
-                title: "Model".into(),
-                value: view.system.model.clone(),
-                ..row
-            },
-            Item::Processor => PageRow {
-                icon: "cpu",
-                title: "Processor".into(),
-                value: view.system.processor.clone(),
-                ..row
-            },
-            Item::Memory => PageRow {
-                icon: "memory-stick",
-                title: "Memory".into(),
-                value: view.system.memory.clone(),
-                ..row
-            },
-            Item::Graphics => PageRow {
-                icon: "monitor",
-                title: "Graphics".into(),
-                value: view.system.graphics.clone(),
-                ..row
-            },
-            Item::Licences => PageRow {
-                icon: "scroll",
-                title: "Licences".into(),
-                chevron: true,
-                ..row
-            },
+            Item::ClearCache => row.value("trash-2", "Clear cache", view.system.cache.clone()),
+            Item::ShareCache => row.toggle(
+                "monitor",
+                "Share show info with other PCs",
+                view.prefs.share_cache,
+            ),
+            Item::Model => row.value("laptop", "Model", view.system.model.clone()),
+            Item::Processor => row.value("cpu", "Processor", view.system.processor.clone()),
+            Item::Memory => row.value("memory-stick", "Memory", view.system.memory.clone()),
+            Item::Graphics => row.value("monitor", "Graphics", view.system.graphics.clone()),
+            Item::Licences => row.link("scroll", "Licences", ""),
             Item::Licence(i) => PageRow {
                 icon: "scroll",
                 title: LICENCES[i].0.into(),
                 value: LICENCES[i].1.into(),
                 ..row
             },
-            Item::Eject => PageRow {
-                icon: "usb",
-                title: "Eject the stick".into(),
-                chevron: true,
-                ..row
-            },
+            Item::Eject => row.link("usb", "Eject the stick", ""),
             Item::Forget => {
-                if view.confirm_forget {
+                if self.confirm_forget {
                     PageRow {
                         icon: "trash-2",
                         accent: true,
@@ -1275,12 +1012,7 @@ impl SettingsState {
                     }
                 }
             }
-            Item::Version => PageRow {
-                icon: "info",
-                title: "Mio".into(),
-                value: view.updates.running.clone(),
-                ..row
-            },
+            Item::Version => row.value("info", "Mio", view.updates.running.clone()),
             Item::UpdateVersion => PageRow {
                 icon: "info",
                 title: "Mio version".into(),
@@ -1298,18 +1030,14 @@ impl SettingsState {
                 },
                 ..row
             },
-            Item::UpdateCheck => PageRow {
-                icon: "refresh-cw",
-                title: "Check automatically".into(),
-                switch: Some(view.prefs.update_check),
-                ..row
-            },
-            Item::UpdateDownload => PageRow {
-                icon: "download",
-                title: "Download automatically".into(),
-                switch: Some(view.prefs.update_download),
-                ..row
-            },
+            Item::UpdateCheck => {
+                row.toggle("refresh-cw", "Check automatically", view.prefs.update_check)
+            }
+            Item::UpdateDownload => row.toggle(
+                "download",
+                "Download automatically",
+                view.prefs.update_download,
+            ),
             Item::UpdatePrevious => PageRow {
                 icon: "history",
                 title: "Previous version".into(),
@@ -1317,80 +1045,50 @@ impl SettingsState {
                 button: "Roll back",
                 ..row
             },
-            Item::UpdateFeed => PageRow {
-                icon: "server",
-                title: "Update feed".into(),
-                value: view.updates.feed.clone(),
-                chevron: true,
-                ..row
-            },
+            Item::UpdateFeed => row.link("server", "Update feed", view.updates.feed.clone()),
             Item::Update(_) => row,
-            Item::DefaultSpeed => PageRow {
-                icon: "gauge",
-                title: "Default speed".into(),
-                value: crate::tune::speed_text(crate::tune::SPEEDS[view.prefs.default_speed]),
-                chevron: true,
-                ..row
-            },
-            Item::OpenEpisode => PageRow {
-                icon: "history",
-                title: "When opening an episode".into(),
-                value: view.prefs.open_episode.label().into(),
-                chevron: true,
-                ..row
-            },
-            Item::FrameSync => PageRow {
-                icon: "film",
-                title: "Frame sync".into(),
-                value: view.prefs.smoothing.label().into(),
-                chevron: true,
-                ..row
-            },
-            Item::Countdown => PageRow {
-                icon: "timer",
-                title: "Up next countdown".into(),
-                value: countdown_text(view.prefs.countdown),
-                chevron: true,
-                ..row
-            },
-            Item::AudioLanguage => PageRow {
-                icon: "audio-lines",
-                title: "Audio language".into(),
-                value: language_name(view.prefs.audio_language.as_deref()).into(),
-                chevron: true,
-                ..row
-            },
-            Item::SubtitleLanguage => PageRow {
-                icon: "captions",
-                title: "Subtitle language".into(),
-                value: language_name(view.prefs.subtitle_language.as_deref()).into(),
-                chevron: true,
-                ..row
-            },
-            Item::LowBatteryThumbs => PageRow {
-                icon: "battery-low",
-                title: "Seek previews on low battery".into(),
-                switch: Some(view.prefs.thumbs_on_low_battery),
-                ..row
-            },
-            Item::AutoSkip => PageRow {
-                icon: "chevrons-right",
-                title: "Skip openings and endings".into(),
-                switch: Some(view.prefs.auto_skip),
-                ..row
-            },
-            Item::AutoplayNext => PageRow {
-                icon: "skip-forward",
-                title: "Play next episode automatically".into(),
-                switch: Some(view.prefs.autoplay_next),
-                ..row
-            },
-            Item::Screen => PageRow {
-                icon: "tv",
-                title: "Screen".into(),
-                value: view.screen.into(),
-                ..row
-            },
+            Item::DefaultSpeed => row.link(
+                "gauge",
+                "Default speed",
+                crate::tune::speed_text(crate::tune::SPEEDS[view.prefs.default_speed]),
+            ),
+            Item::OpenEpisode => row.link(
+                "history",
+                "When opening an episode",
+                view.prefs.open_episode.label(),
+            ),
+            Item::FrameSync => row.link("film", "Frame sync", view.prefs.smoothing.label()),
+            Item::Countdown => row.link(
+                "timer",
+                "Up next countdown",
+                countdown_text(view.prefs.countdown),
+            ),
+            Item::AudioLanguage => row.link(
+                "audio-lines",
+                "Audio language",
+                language_name(view.prefs.audio_language.as_deref()),
+            ),
+            Item::SubtitleLanguage => row.link(
+                "captions",
+                "Subtitle language",
+                language_name(view.prefs.subtitle_language.as_deref()),
+            ),
+            Item::LowBatteryThumbs => row.toggle(
+                "battery-low",
+                "Seek previews on low battery",
+                view.prefs.thumbs_on_low_battery,
+            ),
+            Item::AutoSkip => row.toggle(
+                "chevrons-right",
+                "Skip openings and endings",
+                view.prefs.auto_skip,
+            ),
+            Item::AutoplayNext => row.toggle(
+                "skip-forward",
+                "Play next episode automatically",
+                view.prefs.autoplay_next,
+            ),
+            Item::Screen => row.value("tv", "Screen", view.screen),
             Item::CheckUpdates | Item::AddRepository => row,
             Item::Extension(i) => match view.extensions.get(i) {
                 Some(source) => ext_page::source_row(id, source),
@@ -1400,40 +1098,27 @@ impl SettingsState {
                 Some(repo) => ext_page::repository_row(id, repo),
                 None => row,
             },
-            Item::TorrentMemory => PageRow {
-                icon: "memory-stick",
-                title: "Memory for torrents".into(),
-                value: view.torrents.memory.clone(),
-                chevron: true,
-                ..row
-            },
-            Item::TorrentKeepBack => PageRow {
-                icon: "rewind",
-                title: "Keep for seeking back".into(),
-                value: view.torrents.keep_back.clone(),
-                chevron: true,
-                ..row
-            },
-            Item::TorrentUpload => PageRow {
-                icon: "upload",
-                title: "Upload while watching".into(),
-                switch: Some(view.torrents.upload),
-                ..row
-            },
-            Item::TorrentUploadLimit => PageRow {
-                icon: "gauge",
-                title: "Upload limit".into(),
-                value: view.torrents.upload_limit.clone(),
-                chevron: true,
-                ..row
-            },
-            Item::TorrentHistory => PageRow {
-                icon: "history",
-                title: "Torrent history".into(),
-                value: format!("Last {} shows", mio_store::torrent_history::MAX_SHOWS),
-                chevron: true,
-                ..row
-            },
+            Item::TorrentMemory => row.link(
+                "memory-stick",
+                "Memory for torrents",
+                view.torrents.memory.clone(),
+            ),
+            Item::TorrentKeepBack => row.link(
+                "rewind",
+                "Keep for seeking back",
+                view.torrents.keep_back.clone(),
+            ),
+            Item::TorrentUpload => {
+                row.toggle("upload", "Upload while watching", view.torrents.upload)
+            }
+            Item::TorrentUploadLimit => {
+                row.link("gauge", "Upload limit", view.torrents.upload_limit.clone())
+            }
+            Item::TorrentHistory => row.link(
+                "history",
+                "Torrent history",
+                format!("Last {} shows", mio_store::torrent_history::MAX_SHOWS),
+            ),
             Item::TorrentClear => PageRow {
                 icon: "trash-2",
                 title: "Clear torrent history".into(),
