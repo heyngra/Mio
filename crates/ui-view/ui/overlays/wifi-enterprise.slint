@@ -1,5 +1,6 @@
+import { Overlay } from "state.slint";
 import { Theme } from "../theme.slint";
-import { DialogCard } from "../components/dialog.slint";
+import { DialogCard, Scrim } from "../components/dialog.slint";
 import { Button } from "../components/button.slint";
 import { Chip } from "../components/chip.slint";
 import { Icon } from "../components/icon.slint";
@@ -74,53 +75,25 @@ component EapField inherits Rectangle {
 }
 
 export component WifiEnterpriseModal inherits Rectangle {
-    in property <string> title;
-    in property <int> method;
-    in property <int> inner;
-    in property <string> identity;
-    in property <string> password;
-    in property <string> password-label;
-    in property <string> anonymous;
-    in property <string> domain;
-    in property <string> ca-name;
-    in property <string> cert-name;
-    in property <string> key-name;
-    in property <bool> remember: true;
-    in property <bool> skip-check;
-    in property <string> error;
-    in property <bool> busy;
-    in property <bool> ready;
-    in property <bool> osk;
-    in property <int> focused: -1;
-    callback field-tapped(int);
-    callback method-picked(int);
-    callback inner-picked(int);
-    callback ca-chip();
-    callback cert-chip();
-    callback key-chip();
-    callback remember-chip();
-    callback skip-chip();
-    callback cancel();
-    callback connect();
-
+    private property <int> focused: Overlay.focused;
     private property <bool> compact: root.height < 580px;
     private property <length> pad: root.compact ? 16px : 32.8px;
     private property <length> row-step: 97.6px;
     private property <length> rows-y: root.compact ? 60px : 87.2px;
     private property <length> chip-step: 64px;
-    private property <bool> ttls: root.method == 1;
-    private property <bool> tls: root.method == 2;
+    private property <bool> ttls: Overlay.eap-method == 1;
+    private property <bool> tls: Overlay.eap-method == 2;
     private property <length> login-y: root.ttls ? 2 * root.chip-step : root.chip-step;
     private property <length> extra-y: root.login-y + root.row-step;
     private property <length> files-y: root.extra-y + root.row-step;
-    private property <bool> skip-row: !root.tls && root.ca-name == "";
+    private property <bool> skip-row: !root.tls && Overlay.eap-ca == "";
     private property <length> keep-y: root.tls || root.skip-row ? root.files-y + root.chip-step : root.files-y;
     private property <length> error-y: root.keep-y + 40px + 16px;
-    private property <length> body-end: root.error != "" ? root.error-y + 44px : root.keep-y + 40px;
+    private property <length> body-end: Overlay.eap-error != "" ? root.error-y + 44px : root.keep-y + 40px;
     private property <length> buttons-y: root.rows-y + root.body-end + 28px;
     private property <length> card-h: root.buttons-y + 52px + root.pad;
-    private property <length> shown-h: min(root.card-h, root.height - (root.osk ? Theme.osk-h : 0px) - (root.compact ? 16px : 32px));
-    private property <bool> has-footer: !root.osk || root.shown-h >= 240px;
+    private property <length> shown-h: min(root.card-h, root.height - (Overlay.eap-osk ? Theme.osk-h : 0px) - (root.compact ? 16px : 32px));
+    private property <bool> has-footer: !Overlay.eap-osk || root.shown-h >= 240px;
     private property <length> body-h: max(0px, root.shown-h - root.rows-y - (root.has-footer ? 52px + root.pad + (root.compact ? 12px : 28px) : 8px));
     private property <length> focus-top: root.focused == 0 ? 0px : root.focused == 1 ? root.chip-step : root.focused <= 3 ? root.login-y : root.focused <= 5 ? root.extra-y : root.focused <= 9 && !(root.tls && root.focused == 9) ? root.files-y : root.keep-y;
     private property <length> focus-h: root.focused >= 2 && root.focused <= 5 ? 81.6px : 44px;
@@ -145,30 +118,22 @@ export component WifiEnterpriseModal inherits Rectangle {
         root.reveal();
     }
 
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        background: Theme.scrim;
-        TouchArea {
-            clicked => {
-                root.cancel();
-            }
+    Scrim {
+        dismiss => {
+            Overlay.eap-cancel();
         }
     }
     DialogCard {
         x: (parent.width - self.width) / 2;
-        y: (root.height - (root.osk ? Theme.osk-h : 0px) - root.shown-h) / 2;
+        y: (root.height - (Overlay.eap-osk ? Theme.osk-h : 0px) - root.shown-h) / 2;
         width: min(720px, parent.width - 32px);
         height: root.shown-h;
-        TouchArea { }
         Text {
             x: root.pad;
             y: root.pad;
             width: parent.width - 2 * root.pad;
             height: 32.4px;
-            text: root.title;
+            text: Overlay.eap-title;
             color: Theme.text;
             font-size: 24px;
             font-weight: 700;
@@ -191,13 +156,13 @@ export component WifiEnterpriseModal inherits Rectangle {
                 alignment: start;
                 for name[i] in ["PEAP", "TTLS", "TLS"]: Chip {
                     text: name;
-                    on: root.method == i;
+                    on: Overlay.eap-method == i;
                     FocusRing {
-                        active: root.focused == 0 && root.method == i;
+                        active: root.focused == 0 && Overlay.eap-method == i;
                         radius: 10px;
                     }
                     clicked => {
-                        root.method-picked(i);
+                        Overlay.eap-method-picked(i);
                     }
                 }
             }
@@ -210,13 +175,13 @@ export component WifiEnterpriseModal inherits Rectangle {
                 alignment: start;
                 for name[i] in ["MSCHAPv2", "PAP"]: Chip {
                     text: name;
-                    on: root.inner == i;
+                    on: Overlay.eap-inner == i;
                     FocusRing {
-                        active: root.focused == 1 && root.inner == i;
+                        active: root.focused == 1 && Overlay.eap-inner == i;
                         radius: 10px;
                     }
                     clicked => {
-                        root.inner-picked(i);
+                        Overlay.eap-inner-picked(i);
                     }
                 }
             }
@@ -226,11 +191,11 @@ export component WifiEnterpriseModal inherits Rectangle {
                 width: (parent.width - 2 * root.pad - 12.8px) / 2;
                 height: 81.6px;
                 label: @tr("Identity");
-                text: root.identity;
+                text: Overlay.eap-identity;
                 icon: Icons.user-round;
                 focused: root.focused == 2;
                 tapped => {
-                    root.field-tapped(2);
+                    Overlay.eap-tapped(2);
                 }
             }
             EapField {
@@ -238,13 +203,13 @@ export component WifiEnterpriseModal inherits Rectangle {
                 y: root.login-y;
                 width: (parent.width - 2 * root.pad - 12.8px) / 2;
                 height: 81.6px;
-                label: root.password-label;
-                text: root.password;
+                label: Overlay.eap-password-label;
+                text: Overlay.eap-password;
                 icon: Icons.lock;
                 secret: true;
                 focused: root.focused == 3;
                 tapped => {
-                    root.field-tapped(3);
+                    Overlay.eap-tapped(3);
                 }
             }
             if !root.tls: EapField {
@@ -253,11 +218,11 @@ export component WifiEnterpriseModal inherits Rectangle {
                 width: (parent.width - 2 * root.pad - 12.8px) / 2;
                 height: 81.6px;
                 label: @tr("Anonymous identity");
-                text: root.anonymous;
+                text: Overlay.eap-anonymous;
                 icon: Icons.users;
                 focused: root.focused == 4;
                 tapped => {
-                    root.field-tapped(4);
+                    Overlay.eap-tapped(4);
                 }
             }
             EapField {
@@ -266,11 +231,11 @@ export component WifiEnterpriseModal inherits Rectangle {
                 width: root.tls ? parent.width - 2 * root.pad : (parent.width - 2 * root.pad - 12.8px) / 2;
                 height: 81.6px;
                 label: @tr("Server domain");
-                text: root.domain;
+                text: Overlay.eap-domain;
                 icon: Icons.globe;
                 focused: root.focused == 5;
                 tapped => {
-                    root.field-tapped(5);
+                    Overlay.eap-tapped(5);
                 }
             }
             HorizontalLayout {
@@ -281,55 +246,55 @@ export component WifiEnterpriseModal inherits Rectangle {
                 spacing: 12.8px;
                 alignment: start;
                 Chip {
-                    text: root.ca-name != "" ? root.ca-name : @tr("CA certificate");
+                    text: Overlay.eap-ca != "" ? Overlay.eap-ca : @tr("CA certificate");
                     icon: Icons.shield-check;
                     icon-size: 16px;
-                    on: root.ca-name != "";
+                    on: Overlay.eap-ca != "";
                     FocusRing {
                         active: root.focused == 6;
                         radius: 10px;
                     }
                     clicked => {
-                        root.ca-chip();
+                        Overlay.eap-ca-chip();
                     }
                 }
                 if root.tls: Chip {
-                    text: root.cert-name != "" ? root.cert-name : @tr("Client certificate");
+                    text: Overlay.eap-cert != "" ? Overlay.eap-cert : @tr("Client certificate");
                     icon: Icons.file-badge;
                     icon-size: 16px;
-                    on: root.cert-name != "";
+                    on: Overlay.eap-cert != "";
                     FocusRing {
                         active: root.focused == 7;
                         radius: 10px;
                     }
                     clicked => {
-                        root.cert-chip();
+                        Overlay.eap-cert-chip();
                     }
                 }
                 if root.tls: Chip {
-                    text: root.key-name != "" ? root.key-name : @tr("Private key");
+                    text: Overlay.eap-key != "" ? Overlay.eap-key : @tr("Private key");
                     icon: Icons.key-round;
                     icon-size: 16px;
-                    on: root.key-name != "";
+                    on: Overlay.eap-key != "";
                     FocusRing {
                         active: root.focused == 8;
                         radius: 10px;
                     }
                     clicked => {
-                        root.key-chip();
+                        Overlay.eap-key-chip();
                     }
                 }
                 if !root.tls: Chip {
                     text: @tr("Remember on this stick");
                     icon: Icons.usb;
                     icon-size: 16px;
-                    on: root.remember;
+                    on: Overlay.eap-remember;
                     FocusRing {
                         active: root.focused == 9;
                         radius: 10px;
                     }
                     clicked => {
-                        root.remember-chip();
+                        Overlay.eap-remember-chip();
                     }
                 }
             }
@@ -343,13 +308,13 @@ export component WifiEnterpriseModal inherits Rectangle {
                     text: @tr("Remember on this stick");
                     icon: Icons.usb;
                     icon-size: 16px;
-                    on: root.remember;
+                    on: Overlay.eap-remember;
                     FocusRing {
                         active: root.focused == 9;
                         radius: 10px;
                     }
                     clicked => {
-                        root.remember-chip();
+                        Overlay.eap-remember-chip();
                     }
                 }
             }
@@ -363,17 +328,17 @@ export component WifiEnterpriseModal inherits Rectangle {
                     text: @tr("Don't check the server");
                     icon: Icons.triangle-alert;
                     icon-size: 16px;
-                    on: root.skip-check;
+                    on: Overlay.eap-skip-check;
                     FocusRing {
                         active: root.focused == 12;
                         radius: 10px;
                     }
                     clicked => {
-                        root.skip-chip();
+                        Overlay.eap-skip-chip();
                     }
                 }
             }
-            if root.error != "": HorizontalLayout {
+            if Overlay.eap-error != "": HorizontalLayout {
                 x: root.pad + 2px;
                 y: root.error-y;
                 width: parent.width - 2 * root.pad;
@@ -391,7 +356,7 @@ export component WifiEnterpriseModal inherits Rectangle {
                 }
                 Text {
                     horizontal-stretch: 1;
-                    text: root.error;
+                    text: Overlay.eap-error;
                     color: Theme.danger;
                     font-size: Theme.font;
                     font-weight: 600;
@@ -413,18 +378,18 @@ export component WifiEnterpriseModal inherits Rectangle {
                 kind: "ghost";
                 focused: root.focused == 10;
                 clicked => {
-                    root.cancel();
+                    Overlay.eap-cancel();
                 }
             }
             Button {
                 text: @tr("Connect");
-                icon: root.busy ? Icons.loader : root.no-icon;
-                icon-spin: root.busy;
+                icon: Overlay.eap-busy ? Icons.loader : root.no-icon;
+                icon-spin: Overlay.eap-busy;
                 kind: "primary";
-                enabled: root.ready || root.busy;
+                enabled: Overlay.eap-ready || Overlay.eap-busy;
                 focused: root.focused == 11;
                 clicked => {
-                    root.connect();
+                    Overlay.eap-connect();
                 }
             }
         }

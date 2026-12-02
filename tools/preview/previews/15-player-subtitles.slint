@@ -7,6 +7,39 @@ export component Preview inherits Window {
     background: #000000;
     default-font-family: Theme.font-family;
     init => {
+        Player.video = @image-url("../../../.local/mockup-assets/art/154587-ep5.jpg");
+        Player.title = "Frieren: Beyond Journey's End";
+        Player.subtitle = "Episode 5, Phantoms of the Dead";
+        Player.controls = true;
+        Player.paused = false;
+        Player.chapter = "Part A";
+        Player.time-now = "12:34";
+        Player.time-total = "24:10";
+        Player.position = 0.52;
+        Player.buffered = 0.6;
+        Player.volume-icon = Icons.volume-2;
+        Player.speed = "1×";
+        Player.has-next = true;
+        Player.sheet-open = true;
+        Player.sheet-tab = 1;
+        Player.sheet-rows = [
+            { kicker: "", thumb: @image-url(""), badge: @image-url(""), title: "English, SubsPlease", subtitle: "Default", trailing: "", progress: -1, marker: 1, kind: 0, corners: 0, icon: Icons.check },
+            { kicker: "", thumb: @image-url(""), badge: @image-url(""), title: "English, Signs & songs", subtitle: "", trailing: "", progress: -1, marker: 0, kind: 0, corners: 0, icon: @image-url("") },
+            { kicker: "", thumb: @image-url(""), badge: @image-url(""), title: "Off", subtitle: "", trailing: "", progress: -1, marker: 0, kind: 0, corners: 0, icon: @image-url("") },
+            { kicker: "", thumb: @image-url(""), badge: @image-url(""), title: "Load from a drive...", subtitle: "", trailing: "", progress: -1, marker: 0, kind: 0, corners: 0, icon: Icons.folder-open },
+        ];
+        Player.sheet-selected = 0;
+        Player.sheet-steps = [
+            { label: "Delay", value: "+0.20 s" },
+            { label: "Size", value: "100%" },
+        ];
+        Player.sheet-options = [
+            { label: "Position", options: ["Lower", "Default", "Higher"], current: 1 },
+        ];
+        Player.sheet-switches = [
+            { label: "Override styling", on: false },
+        ];
+        Player.segs = [{ start: 0.0, end: 0.06427 }, { start: 0.06698, end: 0.49234 }, { start: 0.49505, end: 0.88079 }, { start: 0.8835, end: 0.94777 }, { start: 0.95049, end: 1.0 }];
         Player.has-subs = true;
         Player.has-episodes = true;
     }
@@ -16,38 +49,6 @@ export component Preview inherits Window {
         y: 0px;
         width: 1536px;
         height: 864px;
-        video: @image-url("../../../.local/mockup-assets/art/154587-ep5.jpg");
-        title: "Frieren: Beyond Journey's End";
-        subtitle: "Episode 5, Phantoms of the Dead";
-        controls: true;
-        paused: false;
-        chapter: "Part A";
-        time-now: "12:34";
-        time-total: "24:10";
-        position: 0.52;
-        buffered: 0.6;
-        volume-icon: Icons.volume-2;
-        speed: "1×";
-        has-next: true;
-        sheet-open: true;
-        sheet-tab: 1;
-        sheet-rows: [
-            { kicker: "", thumb: @image-url(""), badge: @image-url(""), title: "English, SubsPlease", subtitle: "Default", trailing: "", progress: -1, marker: 1, kind: 0, corners: 0, icon: Icons.check },
-            { kicker: "", thumb: @image-url(""), badge: @image-url(""), title: "English, Signs & songs", subtitle: "", trailing: "", progress: -1, marker: 0, kind: 0, corners: 0, icon: @image-url("") },
-            { kicker: "", thumb: @image-url(""), badge: @image-url(""), title: "Off", subtitle: "", trailing: "", progress: -1, marker: 0, kind: 0, corners: 0, icon: @image-url("") },
-            { kicker: "", thumb: @image-url(""), badge: @image-url(""), title: "Load from a drive...", subtitle: "", trailing: "", progress: -1, marker: 0, kind: 0, corners: 0, icon: Icons.folder-open },
-        ];
-        sheet-selected: 0;
-        sheet-steps: [
-            { label: "Delay", value: "+0.20 s" },
-            { label: "Size", value: "100%" },
-        ];
-        sheet-options: [
-            { label: "Position", options: ["Lower", "Default", "Higher"], current: 1 },
-        ];
-        sheet-switches: [
-            { label: "Override styling", on: false },
-        ];
         status: {
             speed: "",
             not-saving: false,
@@ -58,6 +59,5 @@ export component Preview inherits Window {
             battery-low: false,
             time: "21:42",
         };
-        segs: [{ start: 0.0, end: 0.06427 }, { start: 0.06698, end: 0.49234 }, { start: 0.49505, end: 0.88079 }, { start: 0.8835, end: 0.94777 }, { start: 0.95049, end: 1.0 }];
     }
 }

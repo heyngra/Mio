@@ -1,37 +1,25 @@
+import { Browse } from "state.slint";
 import { Theme, Focus } from "../theme.slint";
-import { ScheduleDay, CardData, FilterItem } from "../types.slint";
 import { FilterSeg } from "../components/seg.slint";
 import { Chip } from "../components/chip.slint";
 import { Tag } from "../components/tag.slint";
 import { Button } from "../components/button.slint";
 import { Icons } from "../icons.slint";
 import { Poster } from "card.slint";
+import { ScheduleDay } from "../types.slint";
 
 export component ScheduleScreen inherits Rectangle {
-    in property <[ScheduleDay]> days;
-    in property <string> week;
-    in property <int> mode;
-    in property <bool> my-list;
-    in property <bool> listed;
-    in property <bool> hide-aired;
-    in property <string> sort;
-    in property <int> sel-day: -1;
-    in property <int> sel-show: -1;
-    in property <[CardData]> season;
-    in property <string> note;
-    in property <int> bar-focus: -1;
-    callback week-picked(int);
-    callback my-list-toggled();
-    callback hide-aired-toggled();
-    callback sort-clicked();
-    callback today();
-    callback shift(int);
-    callback show-clicked(int, int);
-    callback season-picked(int);
-    callback season-seen(int);
+    in property <[ScheduleDay]> days: Browse.schedule-days;
+    in property <string> week: Browse.schedule-week;
+
+    private property <int> mode: Browse.schedule-mode;
 
     private property <length> side: 40px;
     private property <length> top: 173.6px;
+    private property <length> week-h: root.height - root.top - 52px;
+    private property <length> season-h: root.height - root.top;
+    private property <length> week-y;
+    private property <length> season-y;
     private property <length> col-gap: 14px;
     private property <length> card-step: 107.6px;
     private property <int> cols: max(1, root.days.length);
@@ -78,34 +66,34 @@ export component ScheduleScreen inherits Rectangle {
                     { label: @tr("Season"), count: "", on: root.mode == 1, disabled: false },
                 ];
                 current: root.mode;
-                focused: root.bar-focus == 0 ? root.mode : -1;
+                focused: Browse.schedule-bar == 0 ? root.mode : -1;
                 picked(i) => {
-                    root.week-picked(i);
+                    Browse.schedule-week-picked(i);
                 }
             }
         }
         VerticalLayout {
             alignment: center;
             Chip {
-                text: root.listed ? @tr("My list only") : @tr("My library only");
+                text: Browse.schedule-listed ? @tr("My list only") : @tr("My library only");
                 icon: Icons.list-checks;
                 icon-size: 16px;
-                on: root.my-list;
-                focused: root.bar-focus == 1;
+                on: Browse.schedule-my-list;
+                focused: Browse.schedule-bar == 1;
                 clicked => {
-                    root.my-list-toggled();
+                    Browse.schedule-my-list-toggled();
                 }
             }
         }
         if root.mode == 1: VerticalLayout {
             alignment: center;
             Chip {
-                text: root.sort;
+                text: Browse.schedule-sort;
                 icon: Icons.arrow-up-down;
                 icon-size: 16px;
-                focused: root.bar-focus == 2;
+                focused: Browse.schedule-bar == 2;
                 clicked => {
-                    root.sort-clicked();
+                    Browse.schedule-sort-clicked();
                 }
             }
         }
@@ -113,10 +101,10 @@ export component ScheduleScreen inherits Rectangle {
             alignment: center;
             Chip {
                 text: @tr("Hide aired");
-                on: root.hide-aired;
-                focused: root.bar-focus == 2;
+                on: Browse.schedule-hide-aired;
+                focused: Browse.schedule-bar == 2;
                 clicked => {
-                    root.hide-aired-toggled();
+                    Browse.schedule-hide-aired-toggled();
                 }
             }
         }
@@ -132,9 +120,9 @@ export component ScheduleScreen inherits Rectangle {
                 label: "Previous";
                 small: true;
                 kind: "normal";
-                focused: root.bar-focus == 3;
+                focused: Browse.schedule-bar == 3;
                 clicked => {
-                    root.shift(-1);
+                    Browse.schedule-shift(-1);
                 }
             }
         }
@@ -144,9 +132,9 @@ export component ScheduleScreen inherits Rectangle {
                 width: 83px;
                 text: @tr("Today");
                 small: true;
-                focused: root.bar-focus == 4;
+                focused: Browse.schedule-bar == 4;
                 clicked => {
-                    root.today();
+                    Browse.schedule-today();
                 }
             }
         }
@@ -159,9 +147,9 @@ export component ScheduleScreen inherits Rectangle {
                 label: "Next";
                 small: true;
                 kind: "normal";
-                focused: root.bar-focus == 5;
+                focused: Browse.schedule-bar == 5;
                 clicked => {
-                    root.shift(1);
+                    Browse.schedule-shift(1);
                 }
             }
         }
@@ -199,12 +187,12 @@ export component ScheduleScreen inherits Rectangle {
             }
         }
     }
-    week-page := Flickable {
+    if root.mode == 0: Flickable {
         x: 0px;
         y: root.top + 52px;
         width: parent.width;
-        height: parent.height - root.top - 52px;
-        visible: root.mode == 0;
+        height: root.week-h;
+        content-y <=> root.week-y;
         content-height: root.most * root.card-step + 24px;
         for day[d] in root.days: Rectangle {
             x: root.side + d * (root.col-w + root.col-gap);
@@ -219,8 +207,8 @@ export component ScheduleScreen inherits Rectangle {
                 height: 95.6px;
                 border-radius: 16px;
                 background: Theme.surface;
-                border-width: root.bar-focus < 0 && d == root.sel-day && s == root.sel-show && Focus.visible ? 2px : 1px;
-                border-color: root.bar-focus < 0 && d == root.sel-day && s == root.sel-show && Focus.visible ? Theme.accent
+                border-width: Browse.schedule-bar < 0 && d == Browse.schedule-sel-day && s == Browse.schedule-sel-show && Focus.visible ? 2px : 1px;
+                border-color: Browse.schedule-bar < 0 && d == Browse.schedule-sel-day && s == Browse.schedule-sel-show && Focus.visible ? Theme.accent
                     : show.mine ? Theme.accent.with-alpha(0.5) : Theme.line;
                 HorizontalLayout {
                     padding: 10px;
@@ -295,60 +283,70 @@ export component ScheduleScreen inherits Rectangle {
                 }
                 TouchArea {
                     clicked => {
-                        root.show-clicked(d, s);
+                        Browse.schedule-show(d, s);
                     }
                 }
             }
         }
     }
-    season-page := Flickable {
+    if root.mode == 1: Flickable {
         x: 0px;
         y: root.top;
         width: parent.width;
-        height: parent.height - root.top;
-        visible: root.mode == 1;
-        content-height: ceil(root.season.length / root.poster-cols) * (root.poster-h + root.grid-gap) + 24px;
-        for card[i] in root.season: Poster {
+        height: root.season-h;
+        content-y <=> root.season-y;
+        content-height: ceil(Browse.schedule-season.length / root.poster-cols) * (root.poster-h + root.grid-gap) + 24px;
+        for card[i] in Browse.schedule-season: Poster {
             x: root.side + mod(i, root.poster-cols) * (root.poster-w + root.grid-gap);
             y: floor(i / root.poster-cols) * (root.poster-h + root.grid-gap);
             card-width: root.poster-w;
             data: card;
-            focused: root.bar-focus < 0 && i == root.sel-show;
+            focused: Browse.schedule-bar < 0 && i == Browse.schedule-sel-show;
             clicked => {
-                root.season-picked(i);
+                Browse.schedule-season-picked(i);
             }
         }
     }
-    if root.note != "": Text {
+    if Browse.schedule-note != "": Text {
         x: root.side;
         y: root.top + (root.mode == 0 ? 64px : 12px);
         width: parent.width - 2 * root.side;
         height: 24px;
-        text: root.note;
+        text: Browse.schedule-note;
         color: Theme.dim;
         font-size: Theme.font;
     }
-    private property <int> season-rows-seen: floor((-season-page.content-y + season-page.height) / (root.poster-h + root.grid-gap)) + 1;
-    private property <int> seen-count: root.mode == 1 ? min(root.season.length, root.season-rows-seen * root.poster-cols) : 0;
+    private property <int> season-rows-seen: floor((-root.season-y + root.season-h) / (root.poster-h + root.grid-gap)) + 1;
+    private property <int> seen-count: root.mode == 1 ? min(Browse.schedule-season.length, root.season-rows-seen * root.poster-cols) : 0;
     changed seen-count => {
-        root.season-seen(root.seen-count);
+        Browse.schedule-season-seen(root.seen-count);
     }
-    private property <length> sel-top: root.mode == 0 ? root.sel-show * root.card-step
-        : floor(root.sel-show / root.poster-cols) * (root.poster-h + root.grid-gap);
+    private property <length> sel-top: root.mode == 0 ? Browse.schedule-sel-show * root.card-step
+        : floor(Browse.schedule-sel-show / root.poster-cols) * (root.poster-h + root.grid-gap);
     private property <length> sel-h: root.mode == 0 ? 95.6px : root.poster-h;
-    changed sel-top => {
-        if root.mode == 0 {
-            if root.sel-top < -week-page.content-y {
-                week-page.content-y = -root.sel-top;
-            } else if root.sel-top + root.sel-h > -week-page.content-y + week-page.height {
-                week-page.content-y = -(root.sel-top + root.sel-h - week-page.height + 12px);
-            }
-        } else {
-            if root.sel-top < -season-page.content-y {
-                season-page.content-y = -root.sel-top;
-            } else if root.sel-top + root.sel-h > -season-page.content-y + season-page.height {
-                season-page.content-y = -(root.sel-top + root.sel-h - season-page.height + 12px);
-            }
+    function reveal(scroll-y: length, view-h: length) -> length {
+        if (root.sel-top < -scroll-y) {
+            return -root.sel-top;
         }
+        if (root.sel-top + root.sel-h > -scroll-y + view-h) {
+            return view-h - root.sel-top - root.sel-h - 12px;
+        }
+        return scroll-y;
+    }
+    function reveal-selection() {
+        if (Browse.schedule-sel-show < 0) {
+            return;
+        }
+        if (root.mode == 0) {
+            root.week-y = root.reveal(root.week-y, root.week-h);
+        } else {
+            root.season-y = root.reveal(root.season-y, root.season-h);
+        }
+    }
+    changed sel-top => {
+        root.reveal-selection();
+    }
+    changed mode => {
+        root.reveal-selection();
     }
 }

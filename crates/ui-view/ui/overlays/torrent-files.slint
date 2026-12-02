@@ -1,5 +1,6 @@
+import { Overlay } from "state.slint";
 import { Theme } from "../theme.slint";
-import { DialogCard } from "../components/dialog.slint";
+import { DialogCard, Scrim } from "../components/dialog.slint";
 import { TorrentFileData } from "../types.slint";
 import { Button } from "../components/button.slint";
 import { Icon } from "../components/icon.slint";
@@ -66,15 +67,13 @@ component FileRow inherits Rectangle {
 }
 
 export component TorrentFilesModal inherits Rectangle {
-    in property <string> name;
-    in property <string> summary;
-    in property <[TorrentFileData]> files;
-    in property <int> selected;
-    in property <string> free;
-    in property <string> play-label;
-    callback close();
-    callback picked(int);
-    callback play();
+    in property <string> name: Overlay.files-name;
+    in property <string> summary: Overlay.files-summary;
+    in property <[TorrentFileData]> files: Overlay.files;
+    in property <string> free: Overlay.files-free;
+    in property <string> play-label: Overlay.files-play;
+
+    in property <int> selected: Overlay.files-selected;
 
     function reveal() {
         if (root.selected < 0 || list.height < 1px) {
@@ -94,16 +93,9 @@ export component TorrentFilesModal inherits Rectangle {
         root.reveal();
     }
 
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        background: Theme.scrim;
-        TouchArea {
-            clicked => {
-                root.close();
-            }
+    Scrim {
+        dismiss => {
+            Overlay.close();
         }
     }
     DialogCard {
@@ -111,7 +103,6 @@ export component TorrentFilesModal inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: min(640px, parent.width - 32px);
         height: min(660.9px, parent.height - 32px);
-        TouchArea { }
         Text {
             x: 32px;
             y: 32.8px;
@@ -160,7 +151,7 @@ export component TorrentFilesModal inherits Rectangle {
                 file: file;
                 selected: i == root.selected;
                 clicked => {
-                    root.picked(i);
+                    Overlay.file-picked(i);
                 }
             }
         }
@@ -198,7 +189,7 @@ export component TorrentFilesModal inherits Rectangle {
                 icon: Icons.play;
                 kind: "primary";
                 clicked => {
-                    root.play();
+                    Overlay.play-file();
                 }
             }
         }

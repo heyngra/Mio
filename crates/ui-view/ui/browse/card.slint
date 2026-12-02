@@ -102,15 +102,17 @@ export component Poster inherits Rectangle {
         y: 0px;
         width: parent.width;
         height: root.card-width * 1.5;
-        drop-shadow-color: Theme.shadow;
-        drop-shadow-blur: 22px;
-        drop-shadow-offset-y: 8px;
+        drop-shadow-color: (root.focused || hold.hover) ? Theme.shadow : transparent;
+        drop-shadow-blur: (root.focused || hold.hover) ? 16px : 0px;
+        drop-shadow-offset-y: (root.focused || hold.hover) ? 6px : 0px;
         Rectangle {
             x: 0px;
             y: 0px;
             width: parent.width;
             height: parent.height;
             border-radius: Theme.r-art;
+            border-width: 1px;
+            border-color: Theme.line;
             clip: true;
             Art {
                 x: 0px;
@@ -126,9 +128,6 @@ export component Poster inherits Rectangle {
                 height: 28px;
                 border-radius: 8px;
                 background: Theme.accent;
-                drop-shadow-color: #00000060;
-                drop-shadow-blur: 8px;
-                drop-shadow-offset-y: 2px;
                 num := Text {
                     x: 0px;
                     y: 0px;

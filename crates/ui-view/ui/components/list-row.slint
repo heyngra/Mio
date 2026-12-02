@@ -27,27 +27,10 @@ component ListRow inherits Rectangle {
     }
     if root.data.kind == 0: Rectangle {
         background: root.selected && Focus.visible ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : Theme.surface;
-        border-radius: root.data.corners == 3 ? 14px : 0px;
-        if root.data.corners == 1 || root.data.corners == 3: Rectangle {
-            height: parent.height / 2 + 9px;
-            border-radius: 14px;
-            background: parent.background;
-        }
-        if root.data.corners == 1 || root.data.corners == 3: Rectangle {
-            y: parent.height / 2;
-            height: parent.height / 2;
-            background: parent.background;
-        }
-        if root.data.corners == 2 || root.data.corners == 3: Rectangle {
-            y: parent.height / 2 - 9px;
-            height: parent.height / 2 + 9px;
-            border-radius: 14px;
-            background: parent.background;
-        }
-        if root.data.corners == 2 || root.data.corners == 3: Rectangle {
-            height: parent.height / 2;
-            background: parent.background;
-        }
+        border-top-left-radius: (root.data.corners == 1 || root.data.corners == 3) ? 14px : 0px;
+        border-top-right-radius: (root.data.corners == 1 || root.data.corners == 3) ? 14px : 0px;
+        border-bottom-left-radius: (root.data.corners == 2 || root.data.corners == 3) ? 14px : 0px;
+        border-bottom-right-radius: (root.data.corners == 2 || root.data.corners == 3) ? 14px : 0px;
         HorizontalLayout {
             padding-left: 18px;
             padding-right: 18px;

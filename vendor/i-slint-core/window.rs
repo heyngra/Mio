@@ -1091,11 +1091,10 @@ impl WindowInner {
             self.click_state.check_repeat(event, self.context());
         }
 
-        if !had_delay && mouse_input_state.has_delayed_event() {
-            // A delay was just set up, preserve the old cursor
+        if self.in_touch.get() || (!had_delay && mouse_input_state.has_delayed_event()) {
+            // Touch input or a new delayed event: preserve the OS cursor state
             mouse_input_state.cursor = old_cursor;
         } else if old_cursor != mouse_input_state.cursor
-            && !self.in_touch.get()
             && let Some(window_adapter) = window_adapter.internal(crate::InternalToken)
         {
             window_adapter.set_mouse_cursor(mouse_input_state.cursor.clone());
@@ -1223,7 +1222,14 @@ impl WindowInner {
         phase: TouchPhase,
     ) -> Option<MouseDispatchResult> {
         let events = self.touch_state.borrow_mut().process(id, position, phase);
+        struct TouchGuard<'a>(&'a Cell<bool>);
+        impl Drop for TouchGuard<'_> {
+            fn drop(&mut self) {
+                self.0.set(false);
+            }
+        }
         self.in_touch.set(true);
+        let _guard = TouchGuard(&self.in_touch);
         let mut aggregate: Option<MouseDispatchResult> = None;
         for event in events.into_iter() {
             if let Some(r) = self.process_mouse_input(event) {
@@ -1233,7 +1239,6 @@ impl WindowInner {
                 agg.drag_action = r.drag_action;
             }
         }
-        self.in_touch.set(false);
         aggregate
     }
 

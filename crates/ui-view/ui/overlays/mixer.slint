@@ -41,7 +41,7 @@ export component Mixer inherits DialogCard {
         y: 20.8px;
         width: 398.4px;
         height: 23px;
-        text: "Sound";
+        text: @tr("Sound");
         color: Theme.text;
         font-size: Theme.font;
         font-weight: 700;
@@ -65,7 +65,7 @@ export component Mixer inherits DialogCard {
     }
     Slider {
         x: 56.8px;
-        label: "Volume";
+        label: @tr("Volume");
         y: 57.8px;
         width: 298.4px - (volume-label.width - 48px);
         value: root.volume;

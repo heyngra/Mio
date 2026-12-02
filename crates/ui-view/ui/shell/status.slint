@@ -63,7 +63,7 @@ export component Status inherits Rectangle {
     border-radius: 14px;
     background: on-video ? #00000066 : Theme.surface.with-alpha(0.88);
     drop-shadow-color: on-video ? transparent : Theme.shadow;
-    drop-shadow-blur: 20px;
+    drop-shadow-blur: on-video ? 0px : 20px;
     drop-shadow-offset-y: 6px;
     row := HorizontalLayout {
         x: 0px;
@@ -123,6 +123,9 @@ export component Status inherits Rectangle {
             icon: Icons.moon;
             text: root.data.sleep;
             kind: "hl";
+            clicked => {
+                root.open-quick();
+            }
         }
         Rectangle {
             width: max(root.on-video ? 69.7px : 63.9px, clock.preferred-width + 21px);
@@ -140,6 +143,8 @@ export component Status inherits Rectangle {
                 vertical-alignment: center;
             }
             TouchArea {
+                y: (parent.height - max(parent.height, Theme.touch)) / 2;
+                height: max(parent.height, Theme.touch);
                 clicked => {
                     root.open-quick();
                 }

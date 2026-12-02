@@ -11,9 +11,9 @@ component Tab inherits Rectangle {
     in property <bool> on;
     callback clicked();
     horizontal-stretch: 1;
-    min-width: 0px;
-    preferred-width: 0px;
-    height: 40px;
+    min-width: Theme.touch;
+    preferred-width: Theme.touch;
+    height: Theme.touch;
     border-radius: 9px;
     background: root.on ? #ffffff26 : transparent;
     Text {
@@ -25,6 +25,8 @@ component Tab inherits Rectangle {
         vertical-alignment: center;
     }
     TouchArea {
+        accessible-role: button;
+        accessible-label: root.text;
         clicked => {
             root.clicked();
         }
@@ -280,7 +282,7 @@ export component Sheet inherits Rectangle {
         padding: 24px;
         spacing: 10px;
         Rectangle {
-            height: 49.6px;
+            height: Theme.touch + 8px;
             border-radius: 12px;
             border-width: 1px;
             border-color: #ffffff14;

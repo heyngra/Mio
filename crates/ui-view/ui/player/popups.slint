@@ -26,7 +26,8 @@ component PresetChip inherits Rectangle {
     in property <bool> on;
     in property <bool> focused;
     callback clicked();
-    height: 44px;
+    height: Theme.touch;
+    min-width: Theme.touch;
     border-radius: 14px;
     background: root.on ? #ffffff : area.pressed ? #ffffff38 : area.has-hover ? #ffffff26 : #ffffff1a;
     Text {
@@ -56,7 +57,7 @@ export component SpeedPopup inherits OnVideoPopup {
     private property <length> rail-x: root.pad + root.round + 12px;
     anchor: Player.speed-anchor;
     card-w: 400px;
-    card-h: 228px;
+    card-h: 184px + Theme.touch;
     Text {
         x: 0px;
         y: root.pad;
@@ -145,12 +146,11 @@ export component SpeedPopup inherits OnVideoPopup {
         x: root.pad;
         y: 162px;
         width: root.card-w - 2 * root.pad;
-        height: 44px;
+        height: Theme.touch;
         spacing: 8px;
         for label[i] in Player.speed-presets: PresetChip {
             horizontal-stretch: 1;
-            min-width: 0px;
-            preferred-width: 0px;
+            preferred-width: Theme.touch;
             text: label;
             on: i == Player.speed-preset;
             focused: Player.speed-row == 1 && i == Player.speed-focus;

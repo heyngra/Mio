@@ -11,12 +11,13 @@ component Key inherits Rectangle {
     in property <bool> mod: false;
     in property <bool> go: false;
     in property <bool> on: false;
+    in property <bool> locked: false;
     in property <bool> cursor: false;
     callback pressed();
     height: Theme.osk-key;
     border-radius: 14px;
     border-width: root.cursor ? 3px : 0px;
-    border-color: Theme.accent;
+    border-color: root.locked ? Theme.on-accent : Theme.accent;
     Rectangle {
         x: 0px;
         y: parent.height - 2px;
@@ -27,14 +28,14 @@ component Key inherits Rectangle {
         background: Theme.surface-3;
         visible: !root.mod && !root.go;
     }
-    background: root.go ? (area.pressed ? Theme.accent.darker(0.1) : Theme.accent) : root.on ? Theme.accent-soft : root.mod ? (area.pressed ? Theme.surface.with-alpha(0.6) : Theme.surface-3) : (area.pressed ? Theme.surface-3 : Theme.surface-2);
+    background: root.go || root.locked ? (area.pressed ? Theme.accent.darker(0.1) : Theme.accent) : root.on ? Theme.accent-soft : root.mod ? (area.pressed ? Theme.surface.with-alpha(0.6) : Theme.surface-3) : (area.pressed ? Theme.surface-3 : Theme.surface-2);
     Text {
         x: 0px;
         y: 0px;
         width: parent.width;
         height: parent.height;
         text: root.label;
-        color: root.go ? Theme.on-accent : root.on ? Theme.accent : root.mod ? Theme.dim : Theme.text;
+        color: root.go || root.locked ? Theme.on-accent : root.on ? Theme.accent : root.mod ? Theme.dim : Theme.text;
         font-size: root.mod || Theme.compact-osk ? Theme.font : Theme.font-xl;
         font-weight: root.mod ? 600 : 500;
         horizontal-alignment: center;
@@ -45,7 +46,7 @@ component Key inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         source: root.icon;
-        tint: root.on ? Theme.accent : root.mod ? Theme.dim : Theme.text;
+        tint: root.locked ? Theme.on-accent : root.on ? Theme.accent : root.mod ? Theme.dim : Theme.text;
         size: min(24px, Theme.osk-key - 4px);
     }
     area := TouchArea {
@@ -172,6 +173,7 @@ export component Osk inherits Rectangle {
         drop-shadow-color: Theme.shadow;
         drop-shadow-blur: 40px;
         drop-shadow-offset-y: -12px;
+        TouchArea { }
     }
     VerticalLayout {
         x: 0px;
@@ -253,8 +255,9 @@ export component Osk inherits Rectangle {
                 width: 80px * root.fit;
                 mod: true;
                 icon: Icons.arrow-big-up;
-                accessible-name: @tr("Shift");
+                accessible-name: root.caps-lock ? @tr("Caps Lock on") : @tr("Shift");
                 on: root.shift;
+                locked: root.caps-lock;
                 cursor: root.at(2, 0);
                 pressed => {
                     root.hit(2, 0);
@@ -305,9 +308,12 @@ export component Osk inherits Rectangle {
                 icon: Icons.globe;
                 accessible-name: @tr("Accented letters");
                 on: root.extra-on;
+                opacity: root.has-extra ? 1.0 : 0.35;
                 cursor: root.at(3, 11);
                 pressed => {
-                    root.hit(3, 11);
+                    if root.has-extra {
+                        root.hit(3, 11);
+                    }
                 }
             }
         }

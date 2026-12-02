@@ -73,6 +73,8 @@ export component Button inherits Rectangle {
             accessible-role: button;
             accessible-label: root.label != "" ? root.label : root.text;
             enabled: root.enabled;
+            x: (parent.width - max(parent.width, Theme.touch)) / 2;
+            width: max(parent.width, Theme.touch);
             y: (root.h - max(root.h, Theme.touch)) / 2;
             height: max(root.h, Theme.touch);
             clicked => {

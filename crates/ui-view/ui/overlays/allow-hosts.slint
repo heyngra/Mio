@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { DialogCard } from "../components/dialog.slint";
+import { DialogCard, Scrim } from "../components/dialog.slint";
 import { Button } from "../components/button.slint";
 import { Tag } from "../components/tag.slint";
 
@@ -26,16 +26,9 @@ export component AllowHostsModal inherits Rectangle {
     private property <length> buttons-y: root.list-y + root.list-h + 28px;
     private property <length> card-h: root.buttons-y + 52px + root.pad;
 
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        background: Theme.scrim;
-        TouchArea {
-            clicked => {
-                root.cancel();
-            }
+    Scrim {
+        dismiss => {
+            root.cancel();
         }
     }
     DialogCard {
@@ -43,7 +36,6 @@ export component AllowHostsModal inherits Rectangle {
         y: (root.height - root.card-h) / 2;
         width: 640px;
         height: root.card-h;
-        TouchArea { }
         Text {
             x: root.pad;
             y: root.pad;

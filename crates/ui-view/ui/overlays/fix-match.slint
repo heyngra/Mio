@@ -1,5 +1,5 @@
 import { Theme, Focus } from "../theme.slint";
-import { DialogCard } from "../components/dialog.slint";
+import { DialogCard, Scrim } from "../components/dialog.slint";
 import { Button } from "../components/button.slint";
 import { Tag } from "../components/tag.slint";
 import { Icon } from "../components/icon.slint";
@@ -43,12 +43,9 @@ export component FixMatchSheet inherits Rectangle {
     private property <length> list-y: 208px;
     private property <length> bottom: FixMatch.osk ? Theme.osk-h + 16px : 60px;
 
-    Rectangle {
-        background: Theme.scrim;
-        TouchArea {
-            clicked => {
-                FixMatch.cancel();
-            }
+    Scrim {
+        dismiss => {
+            FixMatch.cancel();
         }
     }
     card := DialogCard {
@@ -56,7 +53,6 @@ export component FixMatchSheet inherits Rectangle {
         y: FixMatch.osk ? 24px : 60px;
         width: min(820px, parent.width - 32px);
         height: parent.height - self.y - root.bottom;
-        TouchArea { }
         Text {
             x: root.pad;
             y: root.pad;

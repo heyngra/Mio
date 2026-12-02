@@ -1,3 +1,5 @@
+import { ListView } from "std-widgets.slint";
+import { Browse } from "state.slint";
 import { Theme } from "../theme.slint";
 import { CardData, FilterItem } from "../types.slint";
 import { Icons } from "../icons.slint";
@@ -88,19 +90,13 @@ component LibraryRow inherits Rectangle {
 }
 
 export component LibraryScreen inherits Rectangle {
-    in property <[FilterItem]> chips;
-    in property <[FilterItem]> chips2;
-    in property <FilterItem> sort;
-    in property <[CardData]> grid;
-    in property <int> focus-row: 0;
-    in property <int> focus-index: 0;
-    in property <int> selected: 0;
-    in property <int> view: 0;
-    callback card-held(int);
-    callback chip-picked(int);
-    callback card-clicked(int);
-    callback cols-changed(int);
-    callback view-picked(int);
+    in property <[FilterItem]> chips: Browse.lib-chips;
+    in property <[FilterItem]> chips2: Browse.lib-chips2;
+    in property <FilterItem> sort: Browse.lib-sort;
+    in property <[CardData]> grid: Browse.grid;
+
+    private property <int> selected: Browse.grid-selected;
+    in property <int> view: Browse.lib-view;
 
     private property <length> side: 40px;
     private property <length> gap: 20px;
@@ -115,10 +111,16 @@ export component LibraryScreen inherits Rectangle {
     private property <length> chip-h: 40px;
     private property <length> grid-y: 102px + root.chip-h + 22px;
     private property <length> ring-room: 16px;
+    private property <length> scroll-x: root.side + root.rail-w + root.rail-gap - root.ring-room;
+    private property <length> scroll-top: root.grid-y + 5px - root.ring-room;
+    private property <length> list-inset: 8px;
+    private property <length> scroll-y;
+    private property <length> scroll-h: root.height - root.scroll-top - (root.view == 1 ? root.ring-room - root.list-inset : 0px);
+    private property <length> selected-row: floor(root.selected / root.cols) * root.cell-h;
 
     private property <bool> menu-open: LibraryMenu.open;
-    private property <length> selected-left: root.absolute-position.x + grid-view.x + mod(root.selected, root.cols) * (root.col-w + root.gap) + root.ring-room;
-    private property <length> selected-top: root.absolute-position.y + grid-view.y + floor(root.selected / root.cols) * root.cell-h + root.ring-room + grid-view.content-y;
+    private property <length> selected-left: root.absolute-position.x + root.scroll-x + mod(root.selected, root.cols) * (root.col-w + root.gap) + root.ring-room;
+    private property <length> selected-top: root.absolute-position.y + root.scroll-top + root.selected-row + root.ring-room + root.scroll-y;
 
     function place-menu() {
         if (root.menu-open) {
@@ -138,10 +140,10 @@ export component LibraryScreen inherits Rectangle {
         root.place-menu();
     }
     changed cols => {
-        root.cols-changed(root.cols);
+        Browse.grid-cols-changed(root.cols);
     }
     init => {
-        root.cols-changed(root.cols);
+        Browse.grid-cols-changed(root.cols);
     }
 
     Text {
@@ -203,11 +205,11 @@ export component LibraryScreen inherits Rectangle {
                 accessible-role: button;
                 accessible-label: chip.label;
                 clicked => {
-                    root.chip-picked(i);
+                    Browse.lib-chip-picked(i);
                 }
             }
             FocusRing {
-                active: root.focus-row == 1 && root.focus-index == i;
+                active: Browse.lib-focus == 1 && Browse.lib-focus-index == i;
                 radius: 12px;
             }
         }
@@ -223,9 +225,9 @@ export component LibraryScreen inherits Rectangle {
             icon: chip.icon;
             icon-size: 16px;
             on: chip.on;
-            focused: root.focus-row == 1 && root.focus-index == root.chips.length + j;
+            focused: Browse.lib-focus == 1 && Browse.lib-focus-index == root.chips.length + j;
             clicked => {
-                root.chip-picked(root.chips.length + j);
+                Browse.lib-chip-picked(root.chips.length + j);
             }
         }
         Rectangle {
@@ -236,9 +238,9 @@ export component LibraryScreen inherits Rectangle {
             icon: root.sort.icon;
             icon-size: 16px;
             on: root.sort.on;
-            focused: root.focus-row == 1 && root.focus-index == root.chips.length + root.chips2.length;
+            focused: Browse.lib-focus == 1 && Browse.lib-focus-index == root.chips.length + root.chips2.length;
             clicked => {
-                root.chip-picked(root.chips.length + root.chips2.length);
+                Browse.lib-chip-picked(root.chips.length + root.chips2.length);
             }
         }
         FilterSeg {
@@ -246,55 +248,65 @@ export component LibraryScreen inherits Rectangle {
                 { label: "", icon: Icons.layout-grid, count: "", on: root.view == 0, disabled: false },
                 { label: "", icon: Icons.list, count: "", on: root.view == 1, disabled: false },
             ];
-            names: ["Grid", "List"];
+            names: [@tr("Grid"), @tr("List")];
             current: root.view;
-            focused: root.focus-row == 1 && root.focus-index == root.chips.length + root.chips2.length + 1 ? root.view : -1;
+            focused: Browse.lib-focus == 1 && Browse.lib-focus-index == root.chips.length + root.chips2.length + 1 ? root.view : -1;
             picked(i) => {
-                root.view-picked(i);
+                Browse.lib-view = i;
             }
         }
     }
 
-    grid-view := Flickable {
-        x: root.side + root.rail-w + root.rail-gap - root.ring-room;
-        y: root.grid-y + 5px - root.ring-room;
-        width: parent.width - root.side - root.rail-w - root.rail-gap + root.ring-room;
-        height: parent.height - self.y;
+    if root.view == 0: Flickable {
+        x: root.scroll-x;
+        y: root.scroll-top;
+        width: parent.width - self.x;
+        height: root.scroll-h;
         content-width: self.width;
-        content-height: ceil(grid.length / root.cols) * root.cell-h + 38px;
-        if root.view == 0: Rectangle {
-            for card[i] in grid: Poster {
-                x: mod(i, root.cols) * (root.col-w + root.gap) + root.ring-room;
-                y: floor(i / root.cols) * root.cell-h + root.ring-room;
-                card-width: root.card-w;
-                data: card;
-                focused: i == root.selected && root.focus-row == 0;
-                holdable: true;
-                clicked => {
-                    root.card-clicked(i);
-                }
-                held => {
-                    root.card-held(i);
-                }
+        content-height: ceil(root.grid.length / root.cols) * root.cell-h + 38px;
+        content-y <=> root.scroll-y;
+        for card[i] in root.grid: Poster {
+            x: mod(i, root.cols) * (root.col-w + root.gap) + root.ring-room;
+            y: floor(i / root.cols) * root.cell-h + root.ring-room;
+            card-width: root.card-w;
+            data: card;
+            focused: i == root.selected && Browse.lib-focus == 0;
+            holdable: true;
+            clicked => {
+                Browse.grid-clicked(i);
+            }
+            held => {
+                Browse.lib-held(i);
             }
         }
-        if root.view == 1: Rectangle {
-            for card[i] in grid: LibraryRow {
+    }
+    if root.view == 1: ListView {
+        x: root.scroll-x;
+        y: root.scroll-top + root.ring-room - root.list-inset;
+        width: parent.width - self.x;
+        height: root.scroll-h;
+        content-y <=> root.scroll-y;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        mouse-drag-pan-enabled: true;
+        for card[i] in root.grid: Rectangle {
+            height: root.cell-h;
+            LibraryRow {
                 x: root.ring-room;
-                y: i * root.cell-h + root.ring-room;
+                y: root.list-inset;
                 width: root.main-w;
                 data: card;
-                focused: i == root.selected && root.focus-row == 0;
+                focused: i == root.selected && Browse.lib-focus == 0;
                 clicked => {
-                    root.card-clicked(i);
+                    Browse.grid-clicked(i);
                 }
                 held => {
-                    root.card-held(i);
+                    Browse.lib-held(i);
                 }
             }
         }
     }
-    if grid.length == 0: Text {
+    if root.grid.length == 0: Text {
         x: root.side + root.rail-w + root.rail-gap;
         y: root.grid-y + 5px;
         width: root.main-w;
@@ -303,11 +315,23 @@ export component LibraryScreen inherits Rectangle {
         color: Theme.dim;
         font-size: Theme.font;
     }
-    changed selected => {
-        if (floor(root.selected / root.cols) * root.cell-h < -grid-view.content-y) {
-            grid-view.content-y = -floor(root.selected / root.cols) * root.cell-h;
-        } else if ((floor(root.selected / root.cols) + 1) * root.cell-h > -grid-view.content-y + grid-view.height) {
-            grid-view.content-y = -((floor(root.selected / root.cols) + 1) * root.cell-h - grid-view.height);
+    function reveal() {
+        let top = root.selected-row;
+        let bottom = top + root.cell-h + (root.view == 1 ? 9px : 0px);
+        if (top < -root.scroll-y) {
+            root.scroll-y = -top;
+        } else if (bottom > -root.scroll-y + root.scroll-h) {
+            let scroll = bottom - root.scroll-h;
+            root.scroll-y = -(root.view == 1 ? ceil(scroll / root.cell-h) * root.cell-h : scroll);
         }
+    }
+    changed selected-row => {
+        root.reveal();
+    }
+    changed view => {
+        root.reveal();
+    }
+    changed scroll-h => {
+        root.reveal();
     }
 }
