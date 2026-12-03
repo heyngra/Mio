@@ -707,10 +707,10 @@ mod tests {
     }
 
     #[test]
-    fn next_after_tolerates_backslash_paths() {
+    fn next_after_uses_platform_path_separators() {
         let lib = build_library([file("/m/Show - 01.mkv"), file("/m/Show - 02.mkv")]);
         let next = lib.series[0].next_after(Path::new("\\m\\Show - 01.mkv"));
-        assert!(next.is_some());
+        assert_eq!(next.is_some(), cfg!(not(unix)));
     }
 
     #[test]

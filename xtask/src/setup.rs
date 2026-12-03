@@ -147,8 +147,11 @@ fn distro_exists(name: &str) -> bool {
     let text = if out.stdout.contains(&0) {
         let units: Vec<u16> = out
             .stdout
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(u16::from_le_bytes)
             .collect();
         String::from_utf16_lossy(&units)
     } else {

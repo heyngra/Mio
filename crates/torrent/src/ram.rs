@@ -6,15 +6,20 @@ use std::sync::{Arc, OnceLock, RwLock, RwLockReadGuard};
 use anyhow::{Context, bail};
 use librqbit::storage::{BoxStorageFactory, StorageFactory, StorageFactoryExt, TorrentStorage};
 use librqbit::{FileInfos, ManagedTorrentShared, TorrentMetadata};
-use librqbit_core::lengths::Lengths;
+use librqbit_core::lengths::{Lengths, ValidPieceIndex};
 use tokio::sync::Notify;
 
 pub type ReadHook = Arc<dyn Fn(u32) + Send + Sync>;
 
+struct RamPiece {
+    bytes: Box<[u8]>,
+    verified: bool,
+}
+
 pub struct RamStore {
     lengths: Lengths,
     file_infos: FileInfos,
-    pieces: RwLock<Vec<Option<Box<[u8]>>>>,
+    pieces: RwLock<Vec<Option<RamPiece>>>,
     used: AtomicU64,
     peak: AtomicU64,
     allocations: AtomicU64,
@@ -91,7 +96,7 @@ impl RamStore {
         let mut at = abs;
         while at < end {
             let piece = (at / dpl) as usize;
-            if !pieces.get(piece).is_some_and(Option::is_some) {
+            if !matches!(pieces.get(piece), Some(Some(data)) if data.verified) {
                 break;
             }
             at = ((piece as u64 + 1) * dpl).min(end);
@@ -109,7 +114,10 @@ impl RamStore {
             let Some(Some(data)) = pieces.get(piece as usize) else {
                 return false;
             };
-            buf[done..done + n].copy_from_slice(&data[in_piece..in_piece + n]);
+            if !data.verified {
+                return false;
+            }
+            buf[done..done + n].copy_from_slice(&data.bytes[in_piece..in_piece + n]);
             done += n;
         }
         true
@@ -122,7 +130,7 @@ impl RamStore {
             .unwrap()
             .get_mut(piece as usize)
             .and_then(Option::take)
-            .map_or(0, |b| b.len() as u64);
+            .map_or(0, |piece| piece.bytes.len() as u64);
         self.used.fetch_sub(freed, Ordering::Relaxed);
         freed
     }
@@ -151,7 +159,7 @@ impl RamStore {
     }
 }
 
-pub struct Held<'a>(RwLockReadGuard<'a, Vec<Option<Box<[u8]>>>>);
+pub struct Held<'a>(RwLockReadGuard<'a, Vec<Option<RamPiece>>>);
 
 impl Held<'_> {
     pub fn has(&self, piece: u32) -> bool {
@@ -188,7 +196,7 @@ impl TorrentStorage for RamStorage {
                 self.read_misses.fetch_add(1, Ordering::Relaxed);
                 bail!("piece {piece} is not in RAM");
             };
-            buf[done..done + n].copy_from_slice(&data[in_piece..in_piece + n]);
+            buf[done..done + n].copy_from_slice(&data.bytes[in_piece..in_piece + n]);
             done += n;
         }
         Ok(())
@@ -210,14 +218,24 @@ impl TorrentStorage for RamStorage {
                 self.peak.fetch_max(now, Ordering::Relaxed);
                 self.allocations.fetch_add(1, Ordering::Relaxed);
                 allocated = true;
-                vec![0u8; len].into_boxed_slice()
+                RamPiece {
+                    bytes: vec![0; len].into_boxed_slice(),
+                    verified: false,
+                }
             });
-            data[in_piece..in_piece + n].copy_from_slice(&buf[done..done + n]);
+            data.bytes[in_piece..in_piece + n].copy_from_slice(&buf[done..done + n]);
             done += n;
         }
         drop(pieces);
         if allocated {
             self.allocated.notify_one();
+        }
+        Ok(())
+    }
+
+    fn on_piece_completed(&self, piece: ValidPieceIndex) -> anyhow::Result<()> {
+        if let Some(data) = self.pieces.write().unwrap()[piece.get() as usize].as_mut() {
+            data.verified = true;
         }
         Ok(())
     }
@@ -285,5 +303,47 @@ impl StorageFactory for RamStorageFactory {
 
     fn clone_box(&self) -> BoxStorageFactory {
         self.clone().boxed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use librqbit::file_info::FileInfo;
+
+    #[test]
+    fn ram_cache_exposes_only_completed_pieces() {
+        let piece_len = 16 * 1024;
+        let lengths = Lengths::new(piece_len, piece_len as u32).unwrap();
+        let storage = RamStorage(Arc::new(RamStore::new(
+            lengths,
+            vec![FileInfo {
+                relative_filename: "video".into(),
+                offset_in_torrent: 0,
+                piece_range: 0..1,
+                attrs: Default::default(),
+                len: piece_len,
+            }],
+            Arc::new(Notify::new()),
+        )));
+        let mut bytes = [0; 2];
+        storage.pwrite_all(0, 0, &[7]).unwrap();
+        assert_eq!(storage.cached_run(0, 2), 0);
+        assert!(!storage.copy_cached(0, &mut bytes));
+
+        storage
+            .pwrite_all(0, 1, &vec![9; piece_len as usize - 1])
+            .unwrap();
+        storage
+            .on_piece_completed(lengths.validate_piece_index(0).unwrap())
+            .unwrap();
+        assert_eq!(storage.cached_run(0, 2), 2);
+        assert!(storage.copy_cached(0, &mut bytes));
+        assert_eq!(bytes, [7, 9]);
+
+        storage.drop_piece(0);
+        storage.pwrite_all(0, 0, &[3]).unwrap();
+        assert_eq!(storage.cached_run(0, 2), 0);
+        assert!(!storage.copy_cached(0, &mut bytes));
     }
 }
