@@ -311,16 +311,17 @@ pub fn parse(input: &str) -> Vec<Block> {
                 flush(&mut draft, &mut blocks);
             }
             Event::Start(Tag::TableCell) => {
-                if in_table && table_cell_index > 0 {
-                    if let Some(d) = &mut draft {
-                        d.pieces.push(InlinePiece::Text {
-                            text: "  ·  ".to_owned(),
-                            bold: false,
-                            italic: false,
-                            strike: false,
-                            link: None,
-                        });
-                    }
+                if in_table
+                    && table_cell_index > 0
+                    && let Some(d) = &mut draft
+                {
+                    d.pieces.push(InlinePiece::Text {
+                        text: "  ·  ".to_owned(),
+                        bold: false,
+                        italic: false,
+                        strike: false,
+                        link: None,
+                    });
                 }
                 if in_table_head {
                     style.bold += 1;
@@ -394,13 +395,12 @@ pub fn parse(input: &str) -> Vec<Block> {
             }
             Event::InlineHtml(html) | Event::Html(html) => {
                 let trimmed = html.trim();
-                if trimmed.eq_ignore_ascii_case("<br>")
+                if (trimmed.eq_ignore_ascii_case("<br>")
                     || trimmed.eq_ignore_ascii_case("<br/>")
-                    || trimmed.eq_ignore_ascii_case("<br />")
+                    || trimmed.eq_ignore_ascii_case("<br />"))
+                    && let Some(d) = &mut draft
                 {
-                    if let Some(d) = &mut draft {
-                        d.pieces.push(InlinePiece::Break);
-                    }
+                    d.pieces.push(InlinePiece::Break);
                 }
             }
             _ => {}
