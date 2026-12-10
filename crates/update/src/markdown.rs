@@ -117,10 +117,7 @@ impl DraftBlock {
 fn is_list_kind(kind: BlockKind) -> bool {
     matches!(
         kind,
-        BlockKind::Bullet
-            | BlockKind::Ordered
-            | BlockKind::TaskUnchecked
-            | BlockKind::TaskChecked
+        BlockKind::Bullet | BlockKind::Ordered | BlockKind::TaskUnchecked | BlockKind::TaskChecked
     )
 }
 
@@ -140,7 +137,8 @@ fn needs_spacing(prev: Option<BlockKind>, current: BlockKind) -> bool {
 /// Parses GitHub-flavored release notes markdown into renderable blocks.
 #[must_use]
 pub fn parse(input: &str) -> Vec<Block> {
-    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES;
+    let options =
+        Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES;
     let parser = Parser::new_ext(input, options);
 
     let mut blocks: Vec<Block> = Vec::new();
@@ -396,7 +394,8 @@ pub fn parse(input: &str) -> Vec<Block> {
             }
             Event::InlineHtml(html) | Event::Html(html) => {
                 let trimmed = html.trim();
-                if trimmed.eq_ignore_ascii_case("<br>") || trimmed.eq_ignore_ascii_case("<br/>")
+                if trimmed.eq_ignore_ascii_case("<br>")
+                    || trimmed.eq_ignore_ascii_case("<br/>")
                     || trimmed.eq_ignore_ascii_case("<br />")
                 {
                     if let Some(d) = &mut draft {
@@ -523,7 +522,20 @@ fn push_escaped_text(out: &mut String, text: &str) {
     for ch in text.chars() {
         if matches!(
             ch,
-            '\\' | '*' | '_' | '`' | '[' | ']' | '~' | '<' | '>' | '#' | '-' | '+' | '.' | '!' | '='
+            '\\' | '*'
+                | '_'
+                | '`'
+                | '['
+                | ']'
+                | '~'
+                | '<'
+                | '>'
+                | '#'
+                | '-'
+                | '+'
+                | '.'
+                | '!'
+                | '='
         ) {
             out.push('\\');
         }
@@ -651,7 +663,11 @@ mod tests {
         assert_eq!(blocks.len(), 1);
         assert_eq!(blocks[0].plain, "#1 release with > 60 fps and link");
         assert!(blocks[0].inline_markdown.starts_with("\\#1"));
-        assert!(blocks[0].inline_markdown.contains("[link](<https://example.com/a(b)>)"));
+        assert!(
+            blocks[0]
+                .inline_markdown
+                .contains("[link](<https://example.com/a(b)>)")
+        );
     }
 
     #[test]

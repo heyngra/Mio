@@ -193,7 +193,12 @@ pub fn first_summary_lines(notes: &str, max: usize) -> Vec<SummaryLine> {
             let plain_lines: Vec<String> = b
                 .plain
                 .lines()
-                .map(|l| l.trim().trim_start_matches(['-', '*', '•']).trim().to_owned())
+                .map(|l| {
+                    l.trim()
+                        .trim_start_matches(['-', '*', '•'])
+                        .trim()
+                        .to_owned()
+                })
                 .filter(|l| !l.is_empty())
                 .collect();
             if plain_lines.len() == 1 {
