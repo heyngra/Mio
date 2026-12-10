@@ -1073,10 +1073,16 @@ impl App {
         }
         let during_onboarding = self.onboarding == Some(Step::Layout);
         let unchanged = code == self.current_layout_code();
+        let was_searching = self.choices.kb_searching;
+        self.choices.kb_searching = false;
+        self.choices.kb_osk = false;
         let requested = request_layout(code);
         *self.choices.layout_code.borrow_mut() = None;
+        if during_onboarding && was_searching {
+            self.reset_keyboard_search();
+        }
         match requested {
-            Ok(()) => self.after_layout(during_onboarding, unchanged),
+            Ok(()) => self.after_layout(during_onboarding, unchanged && !was_searching),
             Err(e) => {
                 self.notice = format!("Could not change the keyboard layout: {e:#}");
                 self.after_layout(during_onboarding, false);
@@ -1115,15 +1121,7 @@ impl App {
                 self.show_screen();
             }
             Step::Layout => {
-                let current = self
-                    .store
-                    .setting("kb_layout")
-                    .ok()
-                    .flatten()
-                    .unwrap_or_else(|| self.current_layout_code());
-                if let Some(at) = mio_system::LAYOUTS.iter().position(|l| l.code == current) {
-                    self.choices.layouts.select(at);
-                }
+                self.reset_keyboard_search();
                 self.screen = Screen::Keyboard;
                 self.show_screen();
             }
@@ -1175,10 +1173,7 @@ impl App {
 
     pub(super) fn handle_system(&mut self, action: Action) -> Option<Action> {
         match action {
-            Action::OpenKeyboard => {
-                self.screen = Screen::Keyboard;
-                self.show_screen();
-            }
+            Action::OpenKeyboard => self.open_keyboard(),
             Action::SelectLayout(code) => self.select_layout(code),
             Action::OpenTimezone => self.open_timezones(),
             Action::EjectStick => self.eject_stick(),

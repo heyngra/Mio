@@ -1,0 +1,35 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { ChoicePage } from "../../../crates/ui-view/ui/settings/choice.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: RailItem.settings;
+    }
+
+    ChoicePage {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        heading: "Keyboard layout";
+        searchable: true;
+        query: "sw";
+        searching: true;
+        selected: 2;
+        rows: [
+            { id: 0, icon: Icons.keyboard, title: "German (Switzerland)", sub: "ch", divider: true },
+            { id: 1, icon: Icons.keyboard, title: "Swahili (Kenya)", sub: "ke", divider: true },
+            { id: 2, icon: Icons.keyboard, title: "Swahili (Tanzania)", sub: "tz", divider: true },
+            { id: 3, icon: Icons.keyboard, title: "Swedish", sub: "se", accent: true, checked: true, divider: false },
+        ];
+    }
+}

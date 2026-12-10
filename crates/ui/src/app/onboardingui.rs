@@ -134,13 +134,18 @@ impl App {
                     .flatten()
                     .unwrap_or_else(|| self.current_layout_code());
                 rows = close(
-                    mio_system::LAYOUTS
+                    self.choices
+                        .kb_search
+                        .hits
                         .iter()
                         .enumerate()
-                        .map(|(i, l)| choice(i, "keyboard", l.name, "", l.code == current, false))
+                        .map(|(row, &i)| {
+                            let l = &mio_system::LAYOUTS[i];
+                            choice(row, "keyboard", l.name, l.code, l.code == current, false)
+                        })
                         .collect(),
                 );
-                selected = self.choices.layouts.index() as i32;
+                selected = self.choices.kb_search.nav.index() as i32;
                 0
             }
             Step::Wifi => {
@@ -207,6 +212,8 @@ impl App {
         g.set_rows(ModelRc::new(VecModel::from(rows)));
         g.set_selected(selected);
         g.set_typed(self.choices.kb_test.as_str().into());
+        g.set_kb_query(self.choices.kb_search.query.as_str().into());
+        g.set_kb_searching(self.choices.kb_searching);
         g.set_osk(self.layout_osk());
         g.set_note(note.into());
         g.set_can_back(onboarding::previous(step, self.wifi_needed()).is_some());
@@ -254,9 +261,7 @@ impl App {
     }
 
     pub(super) fn layout_osk(&self) -> bool {
-        self.choices.kb_osk
-            && self.onboarding == Some(Step::Layout)
-            && self.screen == Screen::Keyboard
+        self.choices.kb_osk && self.screen == Screen::Keyboard
     }
 
     fn picked_network(&self) -> Option<usize> {
@@ -776,6 +781,7 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     g.on_field(|| {
         with_app(move |a| {
             if a.onboarding == Some(Step::Layout) && a.screen == Screen::Keyboard {
+                a.choices.kb_searching = false;
                 a.choices.kb_osk = true;
                 a.choices.osk_kept = true;
                 a.show_screen();
@@ -786,5 +792,8 @@ pub(super) fn wire(ui: &crate::AppWindow) {
                 a.show_screen();
             }
         });
+    });
+    g.on_kb_search_tapped(|| {
+        with_app(App::open_keyboard_search);
     });
 }

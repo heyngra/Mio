@@ -496,6 +496,7 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
     use slint::winit_030::winit::event::{ElementState, TouchPhase, WindowEvent};
     use slint::winit_030::{EventResult, WinitWindowAccessor};
     let cursor = std::cell::Cell::new((0.0f64, 0.0f64));
+    let touches = std::cell::RefCell::new(std::collections::HashSet::<u64>::new());
     let weak = ui.as_weak();
     let set_touch = move |touch: bool| {
         if let Some(ui) = weak.upgrade() {
@@ -509,8 +510,26 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
                 set_touch(true);
                 window.with_winit_window(|w| w.set_cursor_visible(false));
                 match touch.phase {
-                    TouchPhase::Started => press = Some((true, touch.location.x, touch.location.y)),
-                    TouchPhase::Ended => press = Some((false, touch.location.x, touch.location.y)),
+                    TouchPhase::Started => {
+                        let mut active = touches.borrow_mut();
+                        let was_empty = active.is_empty();
+                        active.insert(touch.id);
+                        let multi = active.len() >= 2;
+                        drop(active);
+                        if multi {
+                            with_app(|a| a.choices.multi_touch = true);
+                        } else if was_empty {
+                            with_app(|a| a.choices.multi_touch = false);
+                        }
+                        press = Some((true, touch.location.x, touch.location.y));
+                    }
+                    TouchPhase::Ended => {
+                        touches.borrow_mut().remove(&touch.id);
+                        press = Some((false, touch.location.x, touch.location.y));
+                    }
+                    TouchPhase::Cancelled => {
+                        touches.borrow_mut().remove(&touch.id);
+                    }
                     _ => {}
                 }
             }
@@ -521,6 +540,9 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
                 with_app(App::user_active);
             }
             WindowEvent::MouseInput { state, .. } => {
+                if *state == ElementState::Pressed {
+                    with_app(|a| a.choices.multi_touch = false);
+                }
                 press = Some((
                     *state == ElementState::Pressed,
                     cursor.get().0,

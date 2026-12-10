@@ -32,7 +32,7 @@ fn parse_coordinates(text: &str) -> Option<(f32, f32)> {
     Some((degrees(lat, 2)?, degrees(lon, 3)?))
 }
 
-pub fn parse_zones(text: &str, countries: &str) -> Vec<Zone> {
+fn parse_zone_lines(text: &str, countries: &str) -> Vec<Zone> {
     let country = |code: &str| {
         countries
             .lines()
@@ -40,8 +40,7 @@ pub fn parse_zones(text: &str, countries: &str) -> Vec<Zone> {
             .unwrap_or(code)
             .to_string()
     };
-    let mut zones: Vec<Zone> = text
-        .lines()
+    text.lines()
         .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
         .filter_map(|line| {
             let mut parts = line.split('\t');
@@ -64,8 +63,23 @@ pub fn parse_zones(text: &str, countries: &str) -> Vec<Zone> {
                 at,
             })
         })
-        .collect();
-    if !zones.iter().any(|z| z.name == "UTC") {
+        .collect()
+}
+
+pub fn parse_zones(text: &str, countries: &str) -> Vec<Zone> {
+    parse_all_zones(text, "", countries)
+}
+
+pub fn parse_all_zones(primary: &str, extra: &str, countries: &str) -> Vec<Zone> {
+    let mut zones = parse_zone_lines(primary, countries);
+    let mut seen: std::collections::HashSet<String> =
+        zones.iter().map(|z| z.name.clone()).collect();
+    for zone in parse_zone_lines(extra, countries) {
+        if seen.insert(zone.name.clone()) {
+            zones.push(zone);
+        }
+    }
+    if !seen.contains("UTC") {
         zones.push(Zone {
             name: "UTC".into(),
             place: "Coordinated Universal Time".into(),
@@ -187,9 +201,10 @@ pub fn zone_from_reply(body: &str, known: impl Fn(&str) -> bool) -> Option<Strin
 }
 
 pub fn zones() -> Vec<Zone> {
-    let text = std::fs::read_to_string("/usr/share/zoneinfo/zone1970.tab").unwrap_or_default();
+    let primary = std::fs::read_to_string("/usr/share/zoneinfo/zone.tab").unwrap_or_default();
+    let extra = std::fs::read_to_string("/usr/share/zoneinfo/zone1970.tab").unwrap_or_default();
     let countries = std::fs::read_to_string("/usr/share/zoneinfo/iso3166.tab").unwrap_or_default();
-    parse_zones(&text, &countries)
+    parse_all_zones(&primary, &extra, &countries)
 }
 
 pub fn current() -> String {
@@ -299,5 +314,25 @@ mod tests {
         assert_eq!(step(&zones, warsaw, 0, -1), Some(andorra));
         assert_eq!(step(&zones, andorra, 1, 0), Some(warsaw));
         assert_eq!(step(&zones, warsaw, 0, 1), None);
+    }
+
+    #[test]
+    fn merges_zone_tab_and_zone1970_tab_without_duplicates() {
+        let zone_tab =
+            "DE\t+5230+01322\tEurope/Berlin\tmost of Germany\nSE\t+5920+01803\tEurope/Stockholm\n";
+        let zone1970 = "DE,DK,NO,SE,SJ\t+5230+01322\tEurope/Berlin\tmost of Germany\nCL\t-4534-07204\tAmerica/Coyhaique\tAysen Region\n";
+        let countries = "DE\tGermany\nSE\tSweden\nCL\tChile\n";
+        let zones = parse_all_zones(zone_tab, zone1970, countries);
+        assert!(
+            zones
+                .iter()
+                .any(|z| z.name == "Europe/Stockholm" && z.place == "Sweden" && z.at.is_some())
+        );
+        assert!(zones.iter().any(|z| z.name == "America/Coyhaique"));
+        assert_eq!(
+            zones.iter().filter(|z| z.name == "Europe/Berlin").count(),
+            1
+        );
+        assert!(zones.iter().any(|z| z.name == "UTC"));
     }
 }

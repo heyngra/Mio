@@ -13,6 +13,9 @@ pub fn fingerprint(cert_der: &[u8]) -> String {
     sha256_hex(cert_der)
 }
 
+// rustls 0.23.47 deprecated ring::default_provider in favor of aws-lc-rs;
+// keep ring to avoid native C/CMake build requirements across targets.
+#[allow(deprecated)]
 fn provider() -> Arc<CryptoProvider> {
     Arc::new(ring::default_provider())
 }

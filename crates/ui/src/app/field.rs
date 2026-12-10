@@ -84,6 +84,9 @@ impl App {
                 ..TextField::plain(&self.net.password)
             });
         }
+        if self.screen == Screen::Keyboard && self.keyboard_searching() {
+            return Some(TextField::plain(&self.choices.kb_search.query));
+        }
         if self.onboarding == Some(Step::Layout) && self.screen == Screen::Keyboard {
             return Some(TextField::plain(&self.choices.kb_test));
         }

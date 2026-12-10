@@ -15,6 +15,8 @@ export global Onboarding {
     in property <[SettingsRowData]> rows;
     in property <int> selected;
     in property <string> typed;
+    in property <string> kb-query;
+    in property <bool> kb-searching;
     in property <string> note;
     in property <bool> can-back;
     in property <bool> osk;
@@ -53,6 +55,7 @@ export global Onboarding {
     callback step-picked(int);
     callback reveal();
     callback field();
+    callback kb-search-tapped();
     callback blank();
     callback start();
     callback stop-picked(int);

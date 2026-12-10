@@ -36,8 +36,13 @@ export component OnboardingScreen inherits Rectangle {
         rows: Onboarding.rows;
         selected: Onboarding.selected;
         typed: Onboarding.typed;
+        search-query: Onboarding.kb-query;
+        searching: Onboarding.kb-searching;
         can-back: Onboarding.can-back;
         osk: Onboarding.osk;
+        search-tapped => {
+            Onboarding.kb-search-tapped();
+        }
         field-clicked => {
             Onboarding.field();
         }
