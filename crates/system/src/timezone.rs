@@ -318,7 +318,8 @@ mod tests {
 
     #[test]
     fn merges_zone_tab_and_zone1970_tab_without_duplicates() {
-        let zone_tab = "DE\t+5230+01322\tEurope/Berlin\tmost of Germany\nSE\t+5920+01803\tEurope/Stockholm\n";
+        let zone_tab =
+            "DE\t+5230+01322\tEurope/Berlin\tmost of Germany\nSE\t+5920+01803\tEurope/Stockholm\n";
         let zone1970 = "DE,DK,NO,SE,SJ\t+5230+01322\tEurope/Berlin\tmost of Germany\nCL\t-4534-07204\tAmerica/Coyhaique\tAysen Region\n";
         let countries = "DE\tGermany\nSE\tSweden\nCL\tChile\n";
         let zones = parse_all_zones(zone_tab, zone1970, countries);
