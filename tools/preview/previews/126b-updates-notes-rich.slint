@@ -1,0 +1,91 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { UpdatesScreen } from "../components/settings-pages.slint";
+import { Notes, NotesSheet, NoteBlockKind } from "../../../crates/ui-view/ui/overlays/picker.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: RailItem.settings;
+        torrents: 1;
+    }
+
+    UpdatesScreen {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        updates-badge: "1";
+        key-stop: -1;
+        nav-focused: false;
+        card: {
+            look: "new", icon: Icons.download, title: "Mio 0.6.0",
+            sub: "418 MB, released 10 Dec 2026", bar: 2, fraction: 1.0,
+            status: "Ready", bullets: [@markdown("**Markdown** patch notes in Updates"), @markdown("Improved locale picker and `timezone` map"), @markdown("Faster thumbnail extraction")],
+            main: "Restart to update", main-icon: Icons.rotate-cw, main-primary: true, main-id: 0, notes-id: 1,
+        };
+        groups: [
+            { title: "This stick", rows: [
+                { id: 2, title: "Mio version", icon: Icons.info, sub: "Checked just now", value: "0.5.0", button-text: "Check now", button-icon: Icons.refresh-cw, button-opacity: 1, divider: true },
+                { id: 3, title: "Check automatically", icon: Icons.refresh-cw, switch-state: 2, divider: true },
+                { id: 4, title: "Download automatically", icon: Icons.download, switch-state: 2, divider: true },
+                { id: 5, title: "Previous version", icon: Icons.history, sub: "0.4.2, installed 12 Nov 2026", button-text: "Roll back", button-opacity: 1, divider: false }
+            ] },
+        ];
+    }
+
+    NotesSheet {
+        x: 0px;
+        y: 0px;
+        width: 1536px;
+        height: 864px;
+    }
+
+    init => {
+        Notes.title = "Mio 0.6.0";
+        Notes.sub = "Released 10 Dec 2026";
+        Notes.blocks = [
+            { kind: NoteBlockKind.heading1, text: @markdown("**Mio 0.6.0 Release Notes**"), spaced: false },
+            { kind: NoteBlockKind.paragraph, text: @markdown("This release adds **markdown rendering**, *inline emphasis*, ~~legacy cleanup~~, and `libmpv2` lookup fixes. See [PR #49](https://github.com/heyngra/Mio/pull/49)."), spaced: true },
+            { kind: NoteBlockKind.quote, text: @markdown("**Note:** Your settings remain encrypted on the USB stick across A/B updates."), spaced: true },
+            { kind: NoteBlockKind.heading2, text: @markdown("**Highlights**"), spaced: true },
+            { kind: NoteBlockKind.ordered, marker: "1.", text: @markdown("Rich patch notes with headings, lists, and code blocks"), spaced: true },
+            { kind: NoteBlockKind.ordered, marker: "2.", text: @markdown("Nested bullets and task checklists:"), spaced: false },
+            { kind: NoteBlockKind.bullet, indent: 1, text: @markdown("Clean typography matching Mio's dark palette"), spaced: false },
+            { kind: NoteBlockKind.task-checked, text: @markdown("Support headings, quotes, and inline `code`"), spaced: true },
+            { kind: NoteBlockKind.task-unchecked, text: @markdown("Optional offline changelog archive"), spaced: false },
+            { kind: NoteBlockKind.heading3, text: @markdown("**Developer CLI**"), spaced: true },
+            { kind: NoteBlockKind.code, plain: "cargo x dev state\ncargo x dev tap \"All changes\"", spaced: true },
+        ];
+        Notes.open = true;
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

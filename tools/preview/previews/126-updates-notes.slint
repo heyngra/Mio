@@ -3,7 +3,7 @@ import { Icons } from "../../../crates/ui-view/ui/icons.slint";
 import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
 import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
 import { UpdatesScreen } from "../components/settings-pages.slint";
-import { Notes, NotesSheet } from "../../../crates/ui-view/ui/overlays/picker.slint";
+import { Notes, NotesSheet, NoteBlockKind } from "../../../crates/ui-view/ui/overlays/picker.slint";
 
 export component Preview inherits Window {
     background: Theme.bg;
@@ -29,7 +29,7 @@ export component Preview inherits Window {
         card: {
             look: "new", icon: Icons.download, title: "Mio 0.5.0",
             sub: "412 MB, released 12 Nov 2026", bar: 1, fraction: 0.41,
-            status: "169 of 412 MB, 6.1 MB/s, 40 s left", bullets: ["Speed menu and sleep timer in the player", "SFTP shares in Files", "Gamepad support"],
+            status: "169 of 412 MB, 6.1 MB/s, 40 s left", bullets: [@markdown("**Speed menu** and sleep timer in the player"), @markdown("SFTP shares in *Files* (`sftp://`)"), @markdown("Gamepad support")],
             main: "Pause", main-icon: Icons.pause, main-primary: false, main-id: 0, notes-id: 1,
         };
         groups: [
@@ -51,7 +51,22 @@ export component Preview inherits Window {
 
     init => {
         Notes.title = "Mio 0.5.0";
-        Notes.text = "## What's new\n\n- Speed menu and sleep timer in the player\n- SFTP shares in Files\n- Gamepad support\n- Up next countdown can be turned off\n- Fixed the subtitle size after a seek\n- Faster library scans on big drives\n\n## Fixes\n\n- The Wi-Fi list no longer jumps while scanning\n- Bluetooth headsets reconnect after suspend\n- Seek previews stay sharp on 4K screens";
+        Notes.sub = "Released 12 Nov 2026";
+        Notes.blocks = [
+            { kind: NoteBlockKind.heading2, text: @markdown("**What's new**"), spaced: false },
+            { kind: NoteBlockKind.bullet, text: @markdown("**Speed menu** and sleep timer in the player"), spaced: true },
+            { kind: NoteBlockKind.bullet, text: @markdown("SFTP shares in *Files* (`sftp://` with key auth)"), spaced: false },
+            { kind: NoteBlockKind.bullet, text: @markdown("Gamepad support for navigation and playback"), spaced: false },
+            { kind: NoteBlockKind.bullet, text: @markdown("Up next countdown can be turned off"), spaced: false },
+            { kind: NoteBlockKind.bullet, text: @markdown("Fixed the subtitle size after a seek"), spaced: false },
+            { kind: NoteBlockKind.bullet, text: @markdown("Faster library scans on big drives"), spaced: false },
+            { kind: NoteBlockKind.heading2, text: @markdown("**Fixes**"), spaced: true },
+            { kind: NoteBlockKind.bullet, text: @markdown("The Wi-Fi list no longer jumps while scanning"), spaced: true },
+            { kind: NoteBlockKind.bullet, text: @markdown("Bluetooth headsets reconnect after suspend"), spaced: false },
+            { kind: NoteBlockKind.bullet, text: @markdown("Seek previews stay sharp on 4K screens"), spaced: false },
+            { kind: NoteBlockKind.rule, spaced: true },
+            { kind: NoteBlockKind.paragraph, text: @markdown("**Full Changelog**: [v0.4.2...v0.5.0](https://github.com/heyngra/Mio/compare/v0.4.2...v0.5.0)"), spaced: true },
+        ];
         Notes.open = true;
     }
 

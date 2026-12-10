@@ -5,7 +5,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use mio_system::Power;
 use mio_update::feed::{self, FEED_SETTING, Feed, GitHub, Release, reason};
 use mio_update::{Manifest, Progress, Staged, Step};
-use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, Timer, TimerMode, VecModel};
 
 use super::{App, post, with_app};
 use crate::icons;
@@ -454,7 +454,13 @@ impl App {
         let Some(ui) = self.ui() else { return };
         let g = ui.global::<crate::Notes>();
         g.set_title(format!("Mio {}", release.version).into());
-        g.set_text(release.notes.trim().into());
+        let sub = crate::updates::released_text(&release.published);
+        let sub = sub
+            .strip_prefix("released ")
+            .map(|date| format!("Released {date}"))
+            .unwrap_or(sub);
+        g.set_sub(sub.into());
+        g.set_blocks(ModelRc::new(VecModel::from(note_blocks(&release.notes))));
         g.set_scroll(0);
         g.set_open(true);
     }
@@ -635,7 +641,16 @@ impl App {
             bullets: ModelRc::new(VecModel::from(
                 c.bullets
                     .iter()
-                    .map(|b| SharedString::from(b.as_str()))
+                    .enumerate()
+                    .map(|(i, plain)| {
+                        let md = c.bullet_markdown.get(i).map(String::as_str).unwrap_or("");
+                        if md.is_empty() {
+                            slint::StyledText::from_plain_text(plain)
+                        } else {
+                            slint::StyledText::from_markdown(md)
+                                .unwrap_or_else(|_| slint::StyledText::from_plain_text(plain))
+                        }
+                    })
                     .collect::<Vec<_>>(),
             )),
             main: c.main.into(),
@@ -655,4 +670,90 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     ui.global::<crate::Notes>().on_close(|| {
         with_app(|app| app.close_release_notes());
     });
+}
+
+fn note_blocks(markdown: &str) -> Vec<crate::NoteBlock> {
+    use mio_update::markdown::{BlockKind, parse};
+
+    parse(markdown)
+        .into_iter()
+        .map(|block| {
+            let kind = match block.kind {
+                BlockKind::Heading1 => crate::NoteBlockKind::Heading1,
+                BlockKind::Heading2 => crate::NoteBlockKind::Heading2,
+                BlockKind::Heading3 => crate::NoteBlockKind::Heading3,
+                BlockKind::Paragraph => crate::NoteBlockKind::Paragraph,
+                BlockKind::Bullet => crate::NoteBlockKind::Bullet,
+                BlockKind::Ordered => crate::NoteBlockKind::Ordered,
+                BlockKind::TaskUnchecked => crate::NoteBlockKind::TaskUnchecked,
+                BlockKind::TaskChecked => crate::NoteBlockKind::TaskChecked,
+                BlockKind::Quote => crate::NoteBlockKind::Quote,
+                BlockKind::Code => crate::NoteBlockKind::Code,
+                BlockKind::Rule => crate::NoteBlockKind::Rule,
+            };
+            let text = if block.inline_markdown.is_empty() {
+                slint::StyledText::default()
+            } else {
+                slint::StyledText::from_markdown(&block.inline_markdown)
+                    .unwrap_or_else(|_| slint::StyledText::from_plain_text(&block.plain))
+            };
+            crate::NoteBlock {
+                kind,
+                text,
+                plain: block.plain.into(),
+                marker: block.marker.into(),
+                indent: block.indent as i32,
+                spaced: block.spaced,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_parsed_release_note_block_builds_valid_styled_text() {
+        let md = "\
+# Mio 0.5.0
+
+Intro with **bold**, *italic*, ~~deprecated~~, `inline_code`, and [PR #49](https://github.com/heyngra/Mio/pull/49).
+
+## What's new in `mio-ui`
+
+- **Speed menu** and sleep timer in the player
+- SFTP shares in *Files*
+  - Nested bullet with `#hash` and `> angle`
+- [x] Markdown patch notes
+- [ ] More themes
+
+1. Flash the stick
+2. Boot and enjoy
+
+> **Note:** Settings stay encrypted on the USB stick.
+
+```sh
+cargo x dev state
+```
+
+---
+
+Plain line starting with \\#1 and \\> 60 fps.
+";
+        let parsed = mio_update::markdown::parse(md);
+        assert!(!parsed.is_empty());
+        for block in &parsed {
+            if !block.inline_markdown.is_empty() {
+                slint::StyledText::from_markdown(&block.inline_markdown).unwrap_or_else(|e| {
+                    panic!(
+                        "StyledText::from_markdown rejected {:?} (plain {:?}): {e}",
+                        block.inline_markdown, block.plain
+                    )
+                });
+            }
+        }
+        let ui_blocks = note_blocks(md);
+        assert_eq!(ui_blocks.len(), parsed.len());
+    }
 }

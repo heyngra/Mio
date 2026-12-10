@@ -2,6 +2,7 @@ pub mod chunks;
 pub mod feed;
 pub mod gpt;
 pub mod grubenv;
+pub mod markdown;
 #[cfg(target_os = "linux")]
 pub mod privileged;
 pub mod remote;

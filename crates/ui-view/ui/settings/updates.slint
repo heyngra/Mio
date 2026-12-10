@@ -12,7 +12,7 @@ export struct UpdateCard {
     bar: int,
     fraction: float,
     status: string,
-    bullets: [string],
+    bullets: [styled-text],
     main: string,
     main-icon: image,
     main-primary: bool,
@@ -128,12 +128,13 @@ export component UpdatesHeader inherits VerticalLayout {
                             size: 16px;
                         }
                     }
-                    Text {
+                    StyledText {
                         horizontal-stretch: 1;
                         text: line;
-                        color: Theme.dim;
-                        font-size: Theme.font;
-                        overflow: elide;
+                        default-color: Theme.dim;
+                        default-font-size: Theme.font;
+                        link-color: Theme.accent;
+                        max-lines: 1;
                         vertical-alignment: center;
                     }
                 }

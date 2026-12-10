@@ -104,47 +104,311 @@ export component PickerSheet inherits PopupSheet {
     }
 }
 
+export enum NoteBlockKind {
+    heading1,
+    heading2,
+    heading3,
+    paragraph,
+    bullet,
+    ordered,
+    task-unchecked,
+    task-checked,
+    quote,
+    code,
+    rule,
+}
+
+export struct NoteBlock {
+    kind: NoteBlockKind,
+    text: styled-text,
+    plain: string,
+    marker: string,
+    indent: int,
+    spaced: bool,
+}
+
 export global Notes {
     in property <bool> open;
     in property <string> title;
-    in property <string> text;
+    in property <string> sub;
+    in property <[NoteBlock]> blocks;
     in property <int> scroll;
     callback close();
 }
 
 export component NotesSheet inherits PopupSheet {
-    card-w: min(640px, root.width - 2 * Theme.pad);
-    card-h: min(root.height - 80px, 560px);
+    card-w: min(680px, root.width - 2 * Theme.pad);
+    card-h: min(root.height - 72px, 600px);
     card-clip: true;
+    private property <length> pad-x: 32px;
+    private property <length> head-h: Notes.sub != "" ? 92px : 76px;
     dismiss => {
         Notes.close();
     }
-    Text {
-        x: 24px;
+    VerticalLayout {
+        x: root.pad-x;
         y: 0px;
-        width: parent.width - 48px;
-        height: 68px;
-        text: Notes.title;
-        color: Theme.text;
-        font-size: 20px;
-        font-weight: 700;
-        overflow: elide;
-        vertical-alignment: center;
+        width: root.card-w - 2 * root.pad-x - 44px;
+        height: root.head-h;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: Notes.title;
+            color: Theme.text;
+            font-size: 28px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        if Notes.sub != "": Text {
+            text: Notes.sub;
+            color: Theme.faint;
+            font-size: Theme.font-small;
+            overflow: elide;
+        }
+    }
+    close-btn := Rectangle {
+        x: root.card-w - root.pad-x - self.width;
+        y: (root.head-h - self.height) / 2;
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        background: close-area.pressed ? Theme.surface-3 : close-area.has-hover ? Theme.surface-2 : transparent;
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: Icons.x;
+            tint: close-area.has-hover ? Theme.text : Theme.dim;
+            size: 18px;
+        }
+        close-area := TouchArea {
+            clicked => {
+                Notes.close();
+            }
+        }
+    }
+    Rectangle {
+        x: root.pad-x;
+        y: root.head-h;
+        width: root.card-w - 2 * root.pad-x;
+        height: 1px;
+        background: Theme.line;
     }
     body := Flickable {
-        x: 24px;
-        y: 68px;
-        width: parent.width - 48px;
-        height: parent.height - 92px;
-        content-height: notes-text.preferred-height;
-        notes-text := Text {
-            width: parent.width;
-            height: self.preferred-height;
-            text: Notes.text;
-            color: Theme.dim;
-            font-size: Theme.font;
-            wrap: word-wrap;
+        x: root.pad-x;
+        y: root.head-h + 1px;
+        width: root.card-w - 2 * root.pad-x;
+        height: root.card-h - root.head-h - 21px;
+        content-width: self.width;
+        content-height: notes-body.preferred-height;
+        notes-body := VerticalLayout {
+            width: body.width;
+            padding-top: 22px;
+            padding-bottom: 24px;
+            spacing: 0px;
+            for block[i] in Notes.blocks: VerticalLayout {
+                width: body.width;
+                if block.kind == NoteBlockKind.heading1: Rectangle {
+                    private property <length> pad-top: i == 0 ? 0px : 26px;
+                    width: body.width;
+                    height: self.pad-top + h1.preferred-height + 14px;
+                    h1 := StyledText {
+                        y: parent.pad-top;
+                        width: parent.width;
+                        height: self.preferred-height;
+                        text: block.text;
+                        default-color: Theme.text;
+                        default-font-size: 24px;
+                        link-color: Theme.accent;
+                    }
+                    Rectangle {
+                        y: parent.pad-top + h1.preferred-height + 8px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.line;
+                    }
+                }
+                if block.kind == NoteBlockKind.heading2: Rectangle {
+                    private property <length> pad-top: i == 0 ? 0px : 24px;
+                    width: body.width;
+                    height: self.pad-top + h2.preferred-height + 8px;
+                    h2 := StyledText {
+                        y: parent.pad-top;
+                        width: parent.width;
+                        height: self.preferred-height;
+                        text: block.text;
+                        default-color: Theme.text;
+                        default-font-size: 19px;
+                        link-color: Theme.accent;
+                    }
+                }
+                if block.kind == NoteBlockKind.heading3: Rectangle {
+                    private property <length> pad-top: i == 0 ? 0px : 18px;
+                    width: body.width;
+                    height: self.pad-top + h3.preferred-height + 4px;
+                    h3 := StyledText {
+                        y: parent.pad-top;
+                        width: parent.width;
+                        height: self.preferred-height;
+                        text: block.text;
+                        default-color: Theme.text;
+                        default-font-size: Theme.font;
+                        link-color: Theme.accent;
+                    }
+                }
+                if block.kind == NoteBlockKind.paragraph: Rectangle {
+                    private property <length> pad-top: i == 0 ? 0px : block.spaced ? 12px : 5px;
+                    width: body.width;
+                    height: self.pad-top + para.preferred-height + 2px;
+                    para := StyledText {
+                        y: parent.pad-top;
+                        width: parent.width;
+                        height: self.preferred-height;
+                        text: block.text;
+                        default-color: Theme.text.with-alpha(0.84);
+                        default-font-size: Theme.font;
+                        link-color: Theme.accent;
+                    }
+                }
+                if block.kind == NoteBlockKind.bullet: Rectangle {
+                    private property <length> pad-top: i == 0 ? 0px : block.spaced ? 8px : 6px;
+                    private property <length> lead: block.indent * 22px;
+                    width: body.width;
+                    height: self.pad-top + max(22px, btext.preferred-height) + 2px;
+                    Rectangle {
+                        x: parent.lead + 4px;
+                        y: parent.pad-top + 9px;
+                        width: 5px;
+                        height: 5px;
+                        border-radius: 2.5px;
+                        background: block.indent == 0 ? Theme.faint : transparent;
+                        border-width: block.indent == 0 ? 0px : 1.5px;
+                        border-color: Theme.faint;
+                    }
+                    btext := StyledText {
+                        x: parent.lead + 20px;
+                        y: parent.pad-top;
+                        width: max(0px, parent.width - parent.lead - 20px);
+                        height: self.preferred-height;
+                        text: block.text;
+                        default-color: Theme.text.with-alpha(0.84);
+                        default-font-size: Theme.font;
+                        link-color: Theme.accent;
+                    }
+                }
+                if block.kind == NoteBlockKind.ordered: Rectangle {
+                    private property <length> pad-top: i == 0 ? 0px : block.spaced ? 10px : 6px;
+                    private property <length> lead: block.indent * 22px;
+                    width: body.width;
+                    height: self.pad-top + max(22px, otext.preferred-height) + 2px;
+                    Text {
+                        x: parent.lead;
+                        y: parent.pad-top;
+                        width: 24px;
+                        text: block.marker;
+                        color: Theme.faint;
+                        font-size: Theme.font;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                    }
+                    otext := StyledText {
+                        x: parent.lead + 34px;
+                        y: parent.pad-top;
+                        width: max(0px, parent.width - parent.lead - 34px);
+                        height: self.preferred-height;
+                        text: block.text;
+                        default-color: Theme.text.with-alpha(0.84);
+                        default-font-size: Theme.font;
+                        link-color: Theme.accent;
+                    }
+                }
+                if block.kind == NoteBlockKind.task-checked || block.kind == NoteBlockKind.task-unchecked: Rectangle {
+                    private property <length> pad-top: i == 0 ? 0px : block.spaced ? 8px : 6px;
+                    private property <length> lead: block.indent * 22px;
+                    width: body.width;
+                    height: self.pad-top + max(22px, ttext.preferred-height) + 2px;
+                    Icon {
+                        x: parent.lead;
+                        y: parent.pad-top + 4px;
+                        source: block.kind == NoteBlockKind.task-checked ? Icons.circle-check : Icons.circle;
+                        tint: block.kind == NoteBlockKind.task-checked ? Theme.ok : Theme.faint;
+                        size: 16px;
+                    }
+                    ttext := StyledText {
+                        x: parent.lead + 26px;
+                        y: parent.pad-top;
+                        width: max(0px, parent.width - parent.lead - 26px);
+                        height: self.preferred-height;
+                        text: block.text;
+                        default-color: block.kind == NoteBlockKind.task-checked ? Theme.text.with-alpha(0.84) : Theme.dim;
+                        default-font-size: Theme.font;
+                        link-color: Theme.accent;
+                    }
+                }
+                if block.kind == NoteBlockKind.quote: Rectangle {
+                    private property <length> pad-top: i == 0 ? 0px : block.spaced ? 14px : 4px;
+                    width: body.width;
+                    height: self.pad-top + qtext.preferred-height + 4px;
+                    Rectangle {
+                        x: 0px;
+                        y: parent.pad-top + 2px;
+                        width: 2px;
+                        height: max(18px, qtext.preferred-height - 4px);
+                        background: Theme.faint;
+                    }
+                    qtext := StyledText {
+                        x: 16px;
+                        y: parent.pad-top;
+                        width: max(0px, parent.width - 16px);
+                        height: self.preferred-height;
+                        text: block.text;
+                        default-color: Theme.dim;
+                        default-font-size: Theme.font;
+                        link-color: Theme.accent;
+                    }
+                }
+                if block.kind == NoteBlockKind.code: Rectangle {
+                    private property <length> pad-top: i == 0 ? 0px : 14px;
+                    width: body.width;
+                    height: self.pad-top + ctext.preferred-height + 28px;
+                    Rectangle {
+                        y: parent.pad-top;
+                        width: parent.width;
+                        height: ctext.preferred-height + 24px;
+                        background: Theme.bg;
+                        border-radius: Theme.r-tag;
+                        ctext := Text {
+                            x: 16px;
+                            y: 12px;
+                            width: max(0px, parent.width - 32px);
+                            height: self.preferred-height;
+                            text: block.plain;
+                            color: Theme.text;
+                            font-size: Theme.font-small;
+                            font-family: "monospace";
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                if block.kind == NoteBlockKind.rule: Rectangle {
+                    private property <length> pad-top: i == 0 ? 8px : 18px;
+                    width: body.width;
+                    height: self.pad-top + 14px;
+                    Rectangle {
+                        y: parent.pad-top;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.line;
+                    }
+                }
+            }
         }
+    }
+    if body.content-height + body.content-y > body.height + 2px: Rectangle {
+        x: root.pad-x;
+        y: body.y + body.height - 28px;
+        width: root.card-w - 2 * root.pad-x;
+        height: 28px;
+        background: @linear-gradient(180deg, Theme.surface.transparentize(100%) 0%, Theme.surface 100%);
     }
     private property <int> scroll: Notes.scroll;
     changed scroll => {

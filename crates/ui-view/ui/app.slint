@@ -44,7 +44,7 @@ import { TorrentPicker } from "overlays/torrent-picker.slint";
 import { TorrentFilesModal } from "overlays/torrent-files.slint";
 import { SignInDialog } from "overlays/sign-in.slint";
 import { CardMenu, CardMenuSheet, MenuItem } from "overlays/card-menu.slint";
-import { Picker, PickerSheet, Notes, NotesSheet } from "overlays/picker.slint";
+import { Picker, PickerSheet, Notes, NotesSheet, NoteBlock, NoteBlockKind } from "overlays/picker.slint";
 import { LibraryMenu, LibraryMenuSheet } from "overlays/library-menu.slint";
 import { StatusFacet, StatusFacetSheet, FacetChip } from "overlays/status-facet.slint";
 import { ListMenu, ListMenuSheet } from "overlays/list-menu.slint";
@@ -54,7 +54,7 @@ import { Icons } from "icons.slint";
 import { Pad, PadHint, PadGlyph } from "pad.slint";
 import { ControllerHints } from "components/controller-hints.slint";
 
-export { ScreenView, RailItem, OverlayKind, RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, SettingsPageKind, Onboarding, LibraryRowData, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, LibraryMenu, FixMatch, MatchRow, Picker, StatusFacet, FacetChip, ListMenu, EditSheet, EditTab, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, SettingsSwatches, SubtitleLook, AccountData, UpdateCard, Notes, HistoryData, TorrentFileData, SleepRow, Pad, PadHint, PadGlyph, HostLine, PadShape, PadMark, PadCallout }
+export { ScreenView, RailItem, OverlayKind, RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, SettingsPageKind, Onboarding, LibraryRowData, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, LibraryMenu, FixMatch, MatchRow, Picker, StatusFacet, FacetChip, ListMenu, EditSheet, EditTab, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, SettingsSwatches, SubtitleLook, AccountData, UpdateCard, Notes, NoteBlock, NoteBlockKind, HistoryData, TorrentFileData, SleepRow, Pad, PadHint, PadGlyph, HostLine, PadShape, PadMark, PadCallout }
 
 export component AppWindow inherits Window {
     title: "Mio";
