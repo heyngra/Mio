@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: cage-${{ github.ref }}
+  group: cage-${{ github.ref }}-${{ (github.event_name == 'pull_request' && (!contains(github.event.pull_request.labels.*.name, 'ci') || (github.event.action == 'labeled' && github.event.label.name != 'ci'))) && github.run_id || 'main' }}
   cancel-in-progress: true
 
 permissions:
