@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Button } from "../components/button.slint";
+import { Icon } from "../components/icon.slint";
 import { SettingsRowData } from "parts.slint";
 import { ChoiceList } from "../onboarding/frame.slint";
 
@@ -9,12 +10,26 @@ export global Choice {
     in property <string> sub;
     in property <[SettingsRowData]> rows;
     in property <int> selected;
+    in property <bool> searchable;
+    in property <string> query;
+    in property <bool> searching;
+    callback search-tapped();
     callback picked(int);
     callback back();
 }
 
 export component ChoicePage inherits Rectangle {
+    in property <string> heading: Choice.heading;
+    in property <string> sub: Choice.sub;
+    in property <[SettingsRowData]> rows: Choice.rows;
+    in property <int> selected: Choice.selected;
+    in property <bool> searchable: Choice.searchable;
+    in property <string> query: Choice.query;
+    in property <bool> searching: Choice.searching;
+    in property <bool> osk: false;
     private property <length> column: min(root.width - 80px, 760px);
+    private property <length> list-y: root.sub == "" ? 146px : 170px;
+    private property <length> list-bottom: root.osk ? Theme.osk-h + 16px : 40px;
     Button {
         x: 40px;
         y: 28px;
@@ -29,34 +44,82 @@ export component ChoicePage inherits Rectangle {
     Text {
         x: 40px;
         y: 88px;
-        width: root.column;
+        width: root.searchable ? root.column - min(280px, root.column - 260px) - 16px : root.column;
         height: 40.5px;
-        text: Choice.heading;
+        text: root.heading;
         color: Theme.text;
         font-size: Theme.font-title;
         font-weight: 700;
+        overflow: elide;
         vertical-alignment: center;
+    }
+    if root.searchable: Rectangle {
+        x: 40px + root.column - self.width;
+        y: 86px;
+        width: min(280px, root.column - 260px);
+        height: 44px;
+        border-radius: 12px;
+        background: Theme.surface-2;
+        border-width: root.searching ? 2px : 1px;
+        border-color: root.searching ? Theme.accent : Theme.line;
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 10px;
+            Rectangle {
+                width: 18px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    source: Icons.search;
+                    tint: Theme.dim;
+                    size: 18px;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.query != "" ? root.query : "Search";
+                color: root.query != "" ? Theme.text : Theme.dim;
+                font-size: Theme.font;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+        TouchArea {
+            accessible-role: button;
+            accessible-label: "Search";
+            clicked => {
+                Choice.search-tapped();
+            }
+        }
     }
     Text {
         x: 40px;
         y: 133px;
         width: root.column;
         height: 21.6px;
-        text: Choice.sub;
+        text: root.sub;
         color: Theme.dim;
         font-size: Theme.font;
         overflow: elide;
         vertical-alignment: center;
     }
-    ChoiceList {
+    if root.rows.length > 0: ChoiceList {
         x: 40px;
-        y: Choice.sub == "" ? 146px : 170px;
+        y: root.list-y;
         width: root.column;
-        max-rows: max(3, floor((root.height - self.y - 40px) / 64px));
-        rows: Choice.rows;
-        selected: Choice.selected;
+        max-rows: max(1, floor((root.height - root.list-y - root.list-bottom) / 64px));
+        rows: root.rows;
+        selected: root.selected;
         picked(i) => {
             Choice.picked(i);
         }
+    }
+    if root.rows.length == 0 && root.query != "": Text {
+        x: 40px;
+        y: root.list-y + 12px;
+        width: root.column;
+        text: "No matching keyboard layouts";
+        color: Theme.dim;
+        font-size: Theme.font;
     }
 }

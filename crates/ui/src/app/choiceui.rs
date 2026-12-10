@@ -4,6 +4,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use super::settingsui::{choice, close};
 use super::{App, post, with_app};
 use crate::input::{Input, Key};
+use crate::layout_search::LayoutSearch;
 use crate::nav::ListNav;
 use crate::screen::{Action, Screen};
 use crate::zone_search::{ZonePick, ZoneSearch};
@@ -27,10 +28,12 @@ pub(super) struct Choices {
     pub(super) tz_search: ZoneSearch,
     pub(super) tz_guessed: bool,
     pub(super) theme_nav: ListNav,
-    pub(super) layouts: ListNav,
+    pub(super) kb_search: LayoutSearch,
+    pub(super) kb_searching: bool,
     pub(super) kb_test: String,
     pub(super) kb_osk: bool,
     pub(super) osk_kept: bool,
+    pub(super) multi_touch: bool,
     pub(super) layout_code: std::cell::RefCell<Option<String>>,
     pub(super) sub_still: std::cell::RefCell<Option<Option<String>>>,
 }
@@ -43,10 +46,12 @@ impl Choices {
             tz_search: ZoneSearch::default(),
             tz_guessed: false,
             theme_nav: ListNav::default(),
-            layouts: ListNav::new(mio_system::LAYOUTS.len()),
+            kb_search: LayoutSearch::all(),
+            kb_searching: false,
             kb_test: String::new(),
             kb_osk: false,
             osk_kept: false,
+            multi_touch: false,
             layout_code: Default::default(),
             sub_still: Default::default(),
         }
@@ -64,6 +69,112 @@ impl App {
             self.extension_choice_picked(index);
         } else {
             self.row_clicked(index);
+        }
+    }
+
+    pub(super) fn reset_keyboard_search(&mut self) {
+        self.choices.kb_searching = false;
+        self.choices.kb_osk = false;
+        self.choices.kb_search.set_query(String::new());
+        let current = self
+            .store
+            .setting("kb_layout")
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| self.current_layout_code());
+        if let Some(at) = mio_system::LAYOUTS.iter().position(|l| l.code == current) {
+            self.choices.kb_search.select_layout(at);
+        }
+    }
+
+    pub(super) fn open_keyboard(&mut self) {
+        self.reset_keyboard_search();
+        self.screen = Screen::Keyboard;
+        self.show_screen();
+    }
+
+    pub(super) fn keyboard_searching(&self) -> bool {
+        if self.screen != Screen::Keyboard {
+            return false;
+        }
+        if self.onboarding.is_some() {
+            self.choices.kb_searching
+        } else {
+            self.choices.kb_searching || !self.choices.kb_search.query.is_empty()
+        }
+    }
+
+    pub(super) fn open_keyboard_search(&mut self) {
+        self.choices.kb_searching = true;
+        self.choices.kb_osk = true;
+        self.choices.osk_kept = true;
+        self.show_screen();
+    }
+
+    pub(super) fn close_keyboard_search(&mut self) {
+        self.reset_keyboard_search();
+        self.show_screen();
+    }
+
+    fn type_keyboard_query(&mut self, edit: impl FnOnce(&mut String)) {
+        let mut query = self.choices.kb_search.query.clone();
+        edit(&mut query);
+        self.choices.kb_search.set_query(query);
+        self.show_screen();
+    }
+
+    pub(super) fn input_keyboard(&mut self, input: Input) -> Option<Action> {
+        if self.keyboard_searching() {
+            match input.key {
+                Key::Char(c) if !c.is_control() => self.type_keyboard_query(|q| q.push(c)),
+                Key::Space => self.type_keyboard_query(|q| q.push(' ')),
+                Key::Backspace if self.choices.kb_search.query.is_empty() => {
+                    self.close_keyboard_search();
+                }
+                Key::Backspace => self.type_keyboard_query(|q| {
+                    q.pop();
+                }),
+                Key::Escape => self.close_keyboard_search(),
+                Key::Enter => {
+                    let row = self.choices.kb_search.nav.index();
+                    return self.activate(row);
+                }
+                _ => {
+                    if self.choices.kb_search.nav.apply(input) {
+                        self.show_screen();
+                    }
+                }
+            }
+            return None;
+        }
+        if self.onboarding.is_some() {
+            if self.input_layout_test(input) {
+                return None;
+            }
+        } else if let Key::Char(c) = input.key
+            && !c.is_control()
+        {
+            self.choices.kb_search.set_query(c.to_string());
+            self.choices.kb_searching = true;
+            self.show_screen();
+            return None;
+        }
+        if self.choices.kb_search.nav.apply(input) {
+            return None;
+        }
+        match input.key {
+            Key::Enter => {
+                let row = self.choices.kb_search.nav.index();
+                self.activate(row)
+            }
+            Key::Escape | Key::Backspace => {
+                if self.onboarding.is_some() {
+                    Some(Action::OnboardingNext)
+                } else {
+                    Some(Action::Back)
+                }
+            }
+            _ => None,
         }
     }
 
@@ -103,6 +214,9 @@ impl App {
     }
 
     fn map_tapped(&mut self, x: f32, y: f32, done: bool) {
+        if self.choices.multi_touch {
+            return;
+        }
         let lon = x.clamp(0.0, 1.0) * 360.0 - 180.0;
         let lat = MAP_TOP - y.clamp(0.0, 1.0) * (MAP_TOP - MAP_BOTTOM);
         if let Some(i) = timezone::nearest(&self.choices.zones, lat, lon) {
@@ -350,16 +464,25 @@ impl App {
             .ok()
             .flatten()
             .unwrap_or_else(|| self.current_layout_code());
-        let rows = mio_system::LAYOUTS
+        let rows = self
+            .choices
+            .kb_search
+            .hits
             .iter()
             .enumerate()
-            .map(|(i, l)| choice(i, "keyboard", l.name, "", l.code == current, false))
+            .map(|(row, &i)| {
+                let l = &mio_system::LAYOUTS[i];
+                choice(row, "keyboard", l.name, l.code, l.code == current, false)
+            })
             .collect();
         let g = ui.global::<Choice>();
         g.set_heading("Keyboard layout".into());
         g.set_sub("".into());
+        g.set_searchable(true);
+        g.set_query(self.choices.kb_search.query.as_str().into());
+        g.set_searching(self.keyboard_searching());
         g.set_rows(ModelRc::new(VecModel::from(close(rows))));
-        g.set_selected(self.choices.layouts.index() as i32);
+        g.set_selected(self.choices.kb_search.nav.index() as i32);
     }
 }
 
@@ -368,8 +491,15 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     g.on_picked(|i| {
         with_app(move |a| a.choice_picked(i as usize));
     });
+    g.on_search_tapped(|| {
+        with_app(App::open_keyboard_search);
+    });
     g.on_back(|| {
-        with_app(move |a| a.handle(Action::Back));
+        with_app(move |a| {
+            a.choices.kb_searching = false;
+            a.choices.kb_osk = false;
+            a.handle(Action::Back);
+        });
     });
     let t = ui.global::<TimezoneMap>();
     t.on_tapped(|x, y, done| {

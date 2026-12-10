@@ -11,28 +11,300 @@ pub struct Layout {
 
 pub const LAYOUTS: &[Layout] = &[
     Layout {
-        code: "us",
-        name: "English (US)",
+        code: "al",
+        name: "Albanian",
+    },
+    Layout {
+        code: "et",
+        name: "Amharic",
+    },
+    Layout {
+        code: "ara",
+        name: "Arabic",
+    },
+    Layout {
+        code: "eg",
+        name: "Arabic (Egypt)",
+    },
+    Layout {
+        code: "iq",
+        name: "Arabic (Iraq)",
+    },
+    Layout {
+        code: "ma",
+        name: "Arabic (Morocco)",
+    },
+    Layout {
+        code: "sy",
+        name: "Arabic (Syria)",
+    },
+    Layout {
+        code: "am",
+        name: "Armenian",
+    },
+    Layout {
+        code: "az",
+        name: "Azerbaijani",
+    },
+    Layout {
+        code: "ml",
+        name: "Bambara",
+    },
+    Layout {
+        code: "bd",
+        name: "Bangla",
+    },
+    Layout {
+        code: "by",
+        name: "Belarusian",
+    },
+    Layout {
+        code: "be",
+        name: "Belgian",
+    },
+    Layout {
+        code: "dz",
+        name: "Berber (Algeria, Latin)",
+    },
+    Layout {
+        code: "ba",
+        name: "Bosnian",
+    },
+    Layout {
+        code: "brai",
+        name: "Braille",
+    },
+    Layout {
+        code: "bg",
+        name: "Bulgarian",
+    },
+    Layout {
+        code: "mm",
+        name: "Burmese",
+    },
+    Layout {
+        code: "cn",
+        name: "Chinese",
+    },
+    Layout {
+        code: "hr",
+        name: "Croatian",
+    },
+    Layout {
+        code: "cz",
+        name: "Czech",
+    },
+    Layout {
+        code: "dk",
+        name: "Danish",
+    },
+    Layout {
+        code: "af",
+        name: "Dari",
+    },
+    Layout {
+        code: "mv",
+        name: "Dhivehi",
+    },
+    Layout {
+        code: "nl",
+        name: "Dutch",
+    },
+    Layout {
+        code: "bt",
+        name: "Dzongkha",
+    },
+    Layout {
+        code: "au",
+        name: "English (Australia)",
+    },
+    Layout {
+        code: "cm",
+        name: "English (Cameroon)",
+    },
+    Layout {
+        code: "gh",
+        name: "English (Ghana)",
+    },
+    Layout {
+        code: "nz",
+        name: "English (New Zealand)",
+    },
+    Layout {
+        code: "ng",
+        name: "English (Nigeria)",
+    },
+    Layout {
+        code: "za",
+        name: "English (South Africa)",
     },
     Layout {
         code: "gb",
         name: "English (UK)",
     },
     Layout {
-        code: "de",
-        name: "German",
+        code: "us",
+        name: "English (US)",
+    },
+    Layout {
+        code: "epo",
+        name: "Esperanto",
+    },
+    Layout {
+        code: "ee",
+        name: "Estonian",
+    },
+    Layout {
+        code: "fo",
+        name: "Faroese",
+    },
+    Layout {
+        code: "ph",
+        name: "Filipino",
+    },
+    Layout {
+        code: "fi",
+        name: "Finnish",
     },
     Layout {
         code: "fr",
         name: "French",
     },
     Layout {
-        code: "es",
-        name: "Spanish",
+        code: "ca",
+        name: "French (Canada)",
+    },
+    Layout {
+        code: "cd",
+        name: "French (Democratic Republic of the Congo)",
+    },
+    Layout {
+        code: "tg",
+        name: "French (Togo)",
+    },
+    Layout {
+        code: "ge",
+        name: "Georgian",
+    },
+    Layout {
+        code: "de",
+        name: "German",
+    },
+    Layout {
+        code: "at",
+        name: "German (Austria)",
+    },
+    Layout {
+        code: "ch",
+        name: "German (Switzerland)",
+    },
+    Layout {
+        code: "gr",
+        name: "Greek",
+    },
+    Layout {
+        code: "il",
+        name: "Hebrew",
+    },
+    Layout {
+        code: "hu",
+        name: "Hungarian",
+    },
+    Layout {
+        code: "is",
+        name: "Icelandic",
+    },
+    Layout {
+        code: "in",
+        name: "Indian",
+    },
+    Layout {
+        code: "id",
+        name: "Indonesian (Latin)",
+    },
+    Layout {
+        code: "ie",
+        name: "Irish",
     },
     Layout {
         code: "it",
         name: "Italian",
+    },
+    Layout {
+        code: "jp",
+        name: "Japanese",
+    },
+    Layout {
+        code: "kz",
+        name: "Kazakh",
+    },
+    Layout {
+        code: "kh",
+        name: "Khmer (Cambodia)",
+    },
+    Layout {
+        code: "kr",
+        name: "Korean",
+    },
+    Layout {
+        code: "kg",
+        name: "Kyrgyz",
+    },
+    Layout {
+        code: "la",
+        name: "Lao",
+    },
+    Layout {
+        code: "lv",
+        name: "Latvian",
+    },
+    Layout {
+        code: "lt",
+        name: "Lithuanian",
+    },
+    Layout {
+        code: "mk",
+        name: "Macedonian",
+    },
+    Layout {
+        code: "my",
+        name: "Malay (Jawi, Arabic Keyboard)",
+    },
+    Layout {
+        code: "mt",
+        name: "Maltese",
+    },
+    Layout {
+        code: "md",
+        name: "Moldavian",
+    },
+    Layout {
+        code: "mn",
+        name: "Mongolian",
+    },
+    Layout {
+        code: "me",
+        name: "Montenegrin",
+    },
+    Layout {
+        code: "gn",
+        name: "N'Ko (AZERTY)",
+    },
+    Layout {
+        code: "np",
+        name: "Nepali",
+    },
+    Layout {
+        code: "no",
+        name: "Norwegian",
+    },
+    Layout {
+        code: "ir",
+        name: "Persian",
+    },
+    Layout {
+        code: "pl",
+        name: "Polish",
     },
     Layout {
         code: "pt",
@@ -43,48 +315,92 @@ pub const LAYOUTS: &[Layout] = &[
         name: "Portuguese (Brazil)",
     },
     Layout {
-        code: "pl",
-        name: "Polish",
-    },
-    Layout {
-        code: "cz",
-        name: "Czech",
-    },
-    Layout {
-        code: "se",
-        name: "Swedish",
-    },
-    Layout {
-        code: "no",
-        name: "Norwegian",
-    },
-    Layout {
-        code: "dk",
-        name: "Danish",
-    },
-    Layout {
-        code: "fi",
-        name: "Finnish",
+        code: "ro",
+        name: "Romanian",
     },
     Layout {
         code: "ru",
         name: "Russian",
     },
     Layout {
-        code: "ua",
-        name: "Ukrainian",
+        code: "rs",
+        name: "Serbian",
+    },
+    Layout {
+        code: "lk",
+        name: "Sinhala (phonetic)",
+    },
+    Layout {
+        code: "sk",
+        name: "Slovak",
+    },
+    Layout {
+        code: "si",
+        name: "Slovenian",
+    },
+    Layout {
+        code: "es",
+        name: "Spanish",
+    },
+    Layout {
+        code: "latam",
+        name: "Spanish (Latin American)",
+    },
+    Layout {
+        code: "ke",
+        name: "Swahili (Kenya)",
+    },
+    Layout {
+        code: "tz",
+        name: "Swahili (Tanzania)",
+    },
+    Layout {
+        code: "se",
+        name: "Swedish",
+    },
+    Layout {
+        code: "tw",
+        name: "Taiwanese",
+    },
+    Layout {
+        code: "tj",
+        name: "Tajik",
+    },
+    Layout {
+        code: "th",
+        name: "Thai",
+    },
+    Layout {
+        code: "bw",
+        name: "Tswana",
+    },
+    Layout {
+        code: "tm",
+        name: "Turkmen",
     },
     Layout {
         code: "tr",
         name: "Turkish",
     },
     Layout {
-        code: "jp",
-        name: "Japanese",
+        code: "ua",
+        name: "Ukrainian",
     },
     Layout {
-        code: "kr",
-        name: "Korean",
+        code: "pk",
+        name: "Urdu (Pakistan)",
+    },
+    Layout {
+        code: "uz",
+        name: "Uzbek",
+    },
+    Layout {
+        code: "vn",
+        name: "Vietnamese",
+    },
+    Layout {
+        code: "sn",
+        name: "Wolof",
     },
 ];
 

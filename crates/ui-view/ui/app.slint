@@ -327,6 +327,7 @@ export component AppWindow inherits Window {
                 if root.view == ScreenView.choice: ChoicePage {
                     width: parent.width;
                     height: parent.height;
+                    osk: root.osk-visible;
                 }
                 if root.view == ScreenView.timezone: TimezonePage {
                     width: parent.width;

@@ -1052,7 +1052,7 @@ impl App {
                     .flatten()
                     .unwrap_or_else(|| self.current_layout_code());
                 let rows = wifi_screen::layout_rows(&current);
-                let selected = self.choices.layouts.index();
+                let selected = self.choices.kb_search.nav.index();
                 (
                     "Keyboard layout".to_string(),
                     rows,
@@ -1327,8 +1327,11 @@ impl App {
                 }
                 None
             }
-            Screen::Keyboard => mio_system::LAYOUTS
-                .get(item)
+            Screen::Keyboard => self
+                .choices
+                .kb_search
+                .layout_at(item)
+                .and_then(|i| mio_system::LAYOUTS.get(i))
                 .map(|l| Action::SelectLayout(l.code)),
             Screen::Theme => {
                 self.pick_theme(item);
@@ -1364,7 +1367,7 @@ impl App {
             Screen::ExtensionChoice => Some(&mut self.ext.choice_nav),
             Screen::Folders => Some(&mut self.folders.nav),
             Screen::Wifi => Some(&mut self.net.list.nav),
-            Screen::Keyboard => Some(&mut self.choices.layouts),
+            Screen::Keyboard => Some(&mut self.choices.kb_search.nav),
             Screen::Theme => Some(&mut self.choices.theme_nav),
             Screen::SignInStep => Some(&mut self.accounts.nav),
             Screen::Onboarding => None,
@@ -1430,9 +1433,6 @@ impl App {
             self.input_home_search(input);
             return None;
         }
-        if self.input_layout_test(input) {
-            return None;
-        }
         match self.screen {
             Screen::Settings => return self.input_settings(input),
             Screen::Theme => return self.input_theme(input),
@@ -1445,6 +1445,7 @@ impl App {
             Screen::Shows => return self.input_shows(input),
             Screen::Browser => return self.input_files(input),
             Screen::Timezone => return self.input_timezone(input),
+            Screen::Keyboard => return self.input_keyboard(input),
             _ => {}
         }
         if let Some(action) = self.input_toolbar(input) {
@@ -1548,7 +1549,10 @@ impl App {
                 return;
             }
             if self.layout_osk() {
-                if input.key == Key::Enter {
+                if self.keyboard_searching() {
+                    let action = self.input_keyboard(input);
+                    self.after_action(action);
+                } else if input.key == Key::Enter {
                     self.close_osk();
                 } else {
                     self.input_layout_test(input);
@@ -1596,6 +1600,9 @@ impl App {
         }
         if self.choices.kb_osk {
             self.choices.kb_osk = false;
+            if self.onboarding.is_none() && self.choices.kb_search.query.is_empty() {
+                self.choices.kb_searching = false;
+            }
             self.show_screen();
             return;
         }

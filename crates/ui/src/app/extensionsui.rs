@@ -508,6 +508,9 @@ impl App {
         let g = ui.global::<Choice>();
         g.set_heading(setting.label.as_str().into());
         g.set_sub("".into());
+        g.set_searchable(false);
+        g.set_query("".into());
+        g.set_searching(false);
         g.set_rows(ModelRc::new(VecModel::from(close(rows))));
         g.set_selected(self.ext.choice_nav.index() as i32);
     }

@@ -59,7 +59,7 @@ impl ZoneSearch {
     }
 }
 
-fn fold_into(text: &str, out: &mut String) {
+pub(crate) fn fold_into(text: &str, out: &mut String) {
     for c in text.chars() {
         let plain = match c {
             'à'..='å' | 'À'..='Å' | 'ā' | 'ă' | 'ą' => 'a',

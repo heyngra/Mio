@@ -13,6 +13,7 @@ pub mod gesture;
 pub mod grid;
 pub mod home;
 pub mod input;
+pub mod layout_search;
 pub mod library;
 pub mod library_data;
 pub mod library_pick;

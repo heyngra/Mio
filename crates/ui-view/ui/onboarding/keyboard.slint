@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
+import { Icon } from "../components/icon.slint";
 import { SettingsRowData } from "../settings/parts.slint";
 import { OnboardingFrame, ChoiceList, StepNav } from "frame.slint";
 
@@ -7,33 +8,87 @@ export component KeyboardStep inherits OnboardingFrame {
     in property <[SettingsRowData]> rows;
     in property <int> selected;
     in property <string> typed;
+    in property <string> search-query;
+    in property <bool> searching: false;
     in property <bool> can-back: true;
     in property <bool> osk: false;
     callback row-picked(int);
+    callback search-tapped();
     callback field-clicked();
     callback back-clicked();
     callback skip-clicked();
     callback next-clicked();
     step: 0;
-    panel-height: 287.7px + min(root.rows.length, root.osk ? 1 : 4) * 64px;
+    panel-height: 291.2px + max(1, min(root.rows.length, root.osk ? 1 : 4)) * 64px;
     raised: root.osk;
-    Text {
-        text: "Keyboard layout";
-        color: Theme.text;
-        font-size: Theme.font-title;
-        font-weight: 700;
-        height: 40.5px;
-        vertical-alignment: center;
+    HorizontalLayout {
+        height: 44px;
+        spacing: 16px;
+        Text {
+            horizontal-stretch: 1;
+            text: "Keyboard layout";
+            color: Theme.text;
+            font-size: Theme.font-title;
+            font-weight: 700;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: min(260px, parent.width * 0.42);
+            height: 44px;
+            border-radius: 12px;
+            background: Theme.surface-2;
+            border-width: root.searching ? 2px : 1px;
+            border-color: root.searching ? Theme.accent : Theme.line;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+                Rectangle {
+                    width: 18px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        source: Icons.search;
+                        tint: Theme.dim;
+                        size: 18px;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.search-query != "" ? root.search-query : "Search";
+                    color: root.search-query != "" ? Theme.text : Theme.dim;
+                    font-size: Theme.font;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea {
+                accessible-role: button;
+                accessible-label: "Search";
+                clicked => {
+                    root.search-tapped();
+                }
+            }
+        }
     }
     Rectangle {
         height: 22px;
     }
-    ChoiceList {
+    if root.rows.length > 0: ChoiceList {
         rows: root.rows;
         selected: root.selected;
         max-rows: root.osk ? 1 : 4;
         picked(i) => {
             root.row-picked(i);
+        }
+    }
+    if root.rows.length == 0: Rectangle {
+        height: 64px;
+        Text {
+            text: "No matching keyboard layouts";
+            color: Theme.dim;
+            font-size: Theme.font;
+            vertical-alignment: center;
         }
     }
     Rectangle {
@@ -43,8 +98,8 @@ export component KeyboardStep inherits OnboardingFrame {
         height: 56px;
         border-radius: 12px;
         background: Theme.surface;
-        border-width: 2px;
-        border-color: Theme.accent;
+        border-width: root.searching ? 1px : 2px;
+        border-color: root.searching ? Theme.line : Theme.accent;
         TouchArea {
             clicked => {
                 root.field-clicked();
@@ -62,7 +117,7 @@ export component KeyboardStep inherits OnboardingFrame {
                 font-size: Theme.font;
                 vertical-alignment: center;
             }
-            Rectangle {
+            if !root.searching: Rectangle {
                 width: 2px;
                 height: parent.height;
                 Rectangle {

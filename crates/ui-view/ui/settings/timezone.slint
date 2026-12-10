@@ -53,6 +53,8 @@ export component TimezonePage inherits Rectangle {
     private property <length> press-pan-x;
     private property <length> press-pan-y;
     private property <bool> dragged;
+    private property <bool> pinching;
+    private property <bool> pinched;
     private property <float> pinch-zoom;
     function zoom-to(z: float, fx: length, fy: length) {
         let nz = clamp(z, 1, 8);
@@ -198,34 +200,49 @@ export component TimezonePage inherits Rectangle {
         }
         ScaleRotateGestureHandler {
             started => {
+                root.pinching = true;
+                root.pinched = true;
                 root.pinch-zoom = root.zoom;
             }
             updated => {
+                root.pinching = true;
+                root.pinched = true;
                 root.zoom-to(root.pinch-zoom * self.scale, self.center.x, self.center.y);
+            }
+            ended => {
+                root.pinching = false;
+            }
+            cancelled => {
+                root.pinching = false;
             }
             touch := TouchArea {
                 moved => {
-                    if !self.pressed {
+                    if !self.pressed || root.pinching || root.pinched {
                         return;
                     }
                     if abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y) > 8px {
                         root.dragged = true;
                     }
-                    if root.zoom > 1 {
-                        if root.dragged {
-                            root.move-view(root.press-pan-x - (self.mouse-x - self.pressed-x), root.press-pan-y - (self.mouse-y - self.pressed-y));
-                        }
-                    } else {
-                        TimezoneMap.tapped(self.mouse-x / self.width, self.mouse-y / self.height, false);
+                    if root.zoom > 1 && root.dragged {
+                        root.move-view(root.press-pan-x - (self.mouse-x - self.pressed-x), root.press-pan-y - (self.mouse-y - self.pressed-y));
                     }
                 }
                 pointer-event(e) => {
                     if e.kind == PointerEventKind.down {
-                        root.press-pan-x = root.pan-x;
-                        root.press-pan-y = root.pan-y;
+                        if !root.pinching {
+                            root.press-pan-x = root.pan-x;
+                            root.press-pan-y = root.pan-y;
+                            root.dragged = false;
+                            root.pinched = false;
+                        }
+                    } else if e.kind == PointerEventKind.up {
+                        if root.pinching || root.pinched {
+                            root.pinched = false;
+                        } else if !root.dragged {
+                            TimezoneMap.tapped((root.pan-x + self.mouse-x) / world.width, (root.pan-y + self.mouse-y) / world.height, true);
+                        }
+                    } else if e.kind == PointerEventKind.cancel {
                         root.dragged = false;
-                    } else if e.kind == PointerEventKind.up && !(root.zoom > 1 && root.dragged) {
-                        TimezoneMap.tapped((root.pan-x + self.mouse-x) / world.width, (root.pan-y + self.mouse-y) / world.height, true);
                     }
                 }
                 scroll-event(e) => {
