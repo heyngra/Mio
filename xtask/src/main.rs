@@ -1,4 +1,5 @@
 use std::env;
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
@@ -119,7 +120,7 @@ const TASKS: &[Task] = &[
     },
     Task {
         name: "setup",
-        help: "Install what the build needs: the WSL distro (Windows) or system packages (Linux), libmpv (Windows) and the test clip",
+        help: "Install what the build needs: the WSL distro (Windows) or system packages (Linux/macOS), libmpv and the test clip",
         run: setup::setup,
     },
     Task {
@@ -309,7 +310,7 @@ fn all(_: &[String]) -> Result<(), String> {
 }
 
 fn host_app() -> Result<(), String> {
-    if cfg!(windows) {
+    if cfg!(windows) || setup::uses_container() {
         return Ok(());
     }
     run(&mut cargo(&[
@@ -325,7 +326,7 @@ fn host_app() -> Result<(), String> {
 }
 
 fn app_env() -> String {
-    if cfg!(windows) {
+    if cfg!(windows) || setup::uses_container() {
         String::new()
     } else {
         let bin = std::env::var_os("MIO_APP_BIN")
@@ -374,8 +375,8 @@ fn with_libmpv(cmd: &mut Command) -> Result<(), String> {
     }
     if cfg!(windows) {
         cmd.env("LIBMPV_PATH", setup::ensure_libmpv()?);
-    } else {
-        setup::host_packages(&["libmpv2"])?;
+    } else if let Some(path) = setup::ensure_host_libmpv()? {
+        cmd.env("LIBMPV_PATH", path);
     }
     Ok(())
 }
@@ -389,8 +390,8 @@ fn linux_root(script: &str) -> Result<(), String> {
 }
 
 fn run_linux(script: &str, as_root: bool) -> Result<(), String> {
-    setup::ensure_build_host()?;
     if cfg!(windows) {
+        setup::ensure_build_host()?;
         let distro = setup::distro();
         let win_root = root().display().to_string().replace('\\', "/");
         let out = Command::new("wsl")
@@ -409,7 +410,26 @@ fn run_linux(script: &str, as_root: bool) -> Result<(), String> {
             "-c",
             &format!("set -e; cd '{wsl_root}'; {script}"),
         ]))
+    } else if setup::uses_container() {
+        let (rt, image) = setup::ensure_container_image()?;
+        let mut cmd = Command::new(&rt);
+        cmd.args(["run", "--rm", "--privileged", "--network=host"]);
+        if std::io::stdin().is_terminal() {
+            cmd.arg("-it");
+        } else {
+            cmd.arg("-i");
+        }
+        cmd.args(["-e", &format!("MIO_BUILDER_IMAGE={image}")])
+            .arg("-v")
+            .arg(format!("{}:/work", root().display()))
+            .args(["-v", "mio-build-cache:/var/tmp/mio-build"])
+            .args(["-v", "mio-cargo-cache:/usr/local/cargo/registry"])
+            .args(["-w", "/work"])
+            .arg(&image)
+            .args(["bash", "-c", &format!("set -e; {script}")]);
+        run(&mut cmd)
     } else {
+        setup::ensure_build_host()?;
         let body = format!("set -e; cd '{}'; {script}", root().display());
         if as_root {
             run(&mut setup::elevated(&body))

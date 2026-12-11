@@ -83,28 +83,334 @@ pub fn ensure_build_host() -> Result<(), String> {
             install_distro(&name)?;
         }
         distro_packages(&name)
+    } else if uses_container() {
+        ensure_container_image().map(|_| ())
     } else {
-        host_packages(BUILD_PACKAGES)
+        PackageManager::Apt.ensure_packages(BUILD_PACKAGES)
     }
 }
 
-pub fn host_packages(packages: &[&str]) -> Result<(), String> {
-    let missing: Vec<&str> = packages.iter().copied().filter(|p| !installed(p)).collect();
-    if missing.is_empty() {
+pub fn uses_container() -> bool {
+    !cfg!(windows) && PackageManager::detect() != Some(PackageManager::Apt)
+}
+
+pub fn container_runtime() -> Option<String> {
+    if let Ok(rt) = env::var("MIO_CONTAINER_ENGINE")
+        && !rt.trim().is_empty()
+    {
+        return Some(rt);
+    }
+    if has_command("docker") {
+        Some("docker".into())
+    } else if has_command("podman") {
+        Some("podman".into())
+    } else {
+        None
+    }
+}
+
+pub fn ensure_container_image() -> Result<(String, String), String> {
+    let Some(rt) = container_runtime() else {
+        return Err(
+            "building or testing the Debian OS image requires Debian/Ubuntu, or Docker/Podman \
+             to run the build in a Debian 13 container.\n\
+             Install `docker` or `podman` and re-run this command (xtask will build and run the \
+             Debian 13 container automatically), or run directly once Docker is installed:\n\n  \
+             docker run --rm -it --privileged --network=host -v \"$PWD:/work\" -w /work \
+             -v mio-build-cache:/var/tmp/mio-build debian:trixie bash -c '\
+             apt-get update && apt-get install -y curl git && \
+             curl -sSf https://sh.rustup.rs | sh -s -- -y && \
+             PATH=\"$HOME/.cargo/bin:$PATH\" cargo x image'"
+                .into(),
+        );
+    };
+    let tag = builder_image_tag()?;
+    let exists = Command::new(&rt)
+        .args(["image", "inspect", &tag])
+        .output()
+        .is_ok_and(|out| out.status.success());
+    if exists {
+        return Ok((rt, tag));
+    }
+    let ctx = root().join(".local/builder");
+    fresh_dir(&ctx)?;
+    fs::copy(
+        root().join(".github/builder/Dockerfile"),
+        ctx.join("Dockerfile"),
+    )
+    .map_err(|e| format!("cannot copy .github/builder/Dockerfile: {e}"))?;
+    fs::write(
+        ctx.join("packages.txt"),
+        format!("{}\n", BUILD_PACKAGES.join("\n")),
+    )
+    .map_err(|e| format!("cannot write packages.txt: {e}"))?;
+    println!("building Debian 13 builder container '{tag}' with {rt} (cached for future runs)");
+    run(Command::new(&rt).args(["build", "-t", &tag]).arg(&ctx))?;
+    Ok((rt, tag))
+}
+
+fn builder_image_tag() -> Result<String, String> {
+    let dockerfile = fs::read(root().join(".github/builder/Dockerfile"))
+        .map_err(|e| format!("cannot read .github/builder/Dockerfile: {e}"))?;
+    let mut hasher = Sha256::new();
+    hasher.update(&dockerfile);
+    for pkg in BUILD_PACKAGES {
+        hasher.update(pkg.as_bytes());
+        hasher.update(b"\n");
+    }
+    let hex: String = hasher
+        .finalize()
+        .iter()
+        .take(6)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Ok(format!("mio-builder:{hex}"))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PackageManager {
+    Apt,
+    Dnf,
+    Pacman,
+    Zypper,
+    Apk,
+    Brew,
+}
+
+impl PackageManager {
+    fn detect() -> Option<Self> {
+        if cfg!(target_os = "macos") {
+            return has_command("brew").then_some(Self::Brew);
+        }
+        if Path::new("/etc/debian_version").exists() && has_command("apt-get") {
+            Some(Self::Apt)
+        } else if has_command("dnf") {
+            Some(Self::Dnf)
+        } else if has_command("pacman") {
+            Some(Self::Pacman)
+        } else if has_command("zypper") {
+            Some(Self::Zypper)
+        } else if has_command("apk") {
+            Some(Self::Apk)
+        } else if has_command("apt-get") {
+            Some(Self::Apt)
+        } else {
+            None
+        }
+    }
+
+    fn libmpv_package(self) -> &'static str {
+        match self {
+            Self::Apt | Self::Zypper => "libmpv2",
+            Self::Dnf | Self::Apk => "mpv-libs",
+            Self::Pacman | Self::Brew => "mpv",
+        }
+    }
+
+    fn ffmpeg_package(self) -> &'static str {
+        "ffmpeg"
+    }
+
+    fn app_build_packages(self) -> &'static [&'static str] {
+        match self {
+            Self::Apt => &[
+                "libfontconfig-dev",
+                "libpipewire-0.3-dev",
+                "libclang-dev",
+                "pkg-config",
+            ],
+            Self::Dnf | Self::Zypper => &[
+                "fontconfig-devel",
+                "pipewire-devel",
+                "clang-devel",
+                "pkgconf-pkg-config",
+            ],
+            Self::Pacman => &["fontconfig", "pipewire", "clang", "pkgconf"],
+            Self::Apk => &["fontconfig-dev", "pipewire-dev", "clang-dev", "pkgconf"],
+            Self::Brew => &[],
+        }
+    }
+
+    fn is_installed(self, package: &str) -> bool {
+        let mut cmd = match self {
+            Self::Apt => {
+                let mut c = Command::new("dpkg");
+                c.args(["-s", package]);
+                c
+            }
+            Self::Dnf | Self::Zypper => {
+                let mut c = Command::new("rpm");
+                c.args(["-q", package]);
+                c
+            }
+            Self::Pacman => {
+                let mut c = Command::new("pacman");
+                c.args(["-Q", package]);
+                c
+            }
+            Self::Apk => {
+                let mut c = Command::new("apk");
+                c.args(["info", "-e", package]);
+                c
+            }
+            Self::Brew => {
+                let mut c = Command::new("brew");
+                c.args(["list", "--formula", package]);
+                c
+            }
+        };
+        cmd.output().is_ok_and(|out| out.status.success())
+    }
+
+    fn install(self, packages: &[&str]) -> Result<(), String> {
+        if packages.is_empty() {
+            return Ok(());
+        }
+        println!("installing system packages: {}", packages.join(" "));
+        match self {
+            Self::Apt => {
+                let script = format!(
+                    "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y {}",
+                    packages.join(" ")
+                );
+                run(&mut elevated(&script))
+            }
+            Self::Dnf => run(&mut elevated(&format!(
+                "dnf install -y {}",
+                packages.join(" ")
+            ))),
+            Self::Pacman => run(&mut elevated(&format!(
+                "pacman -S --needed --noconfirm {}",
+                packages.join(" ")
+            ))),
+            Self::Zypper => run(&mut elevated(&format!(
+                "zypper --non-interactive install {}",
+                packages.join(" ")
+            ))),
+            Self::Apk => run(&mut elevated(&format!("apk add {}", packages.join(" ")))),
+            Self::Brew => run(Command::new("brew").arg("install").args(packages)),
+        }
+    }
+
+    fn ensure_packages(self, packages: &[&str]) -> Result<(), String> {
+        let missing: Vec<&str> = packages
+            .iter()
+            .copied()
+            .filter(|p| !self.is_installed(p))
+            .collect();
+        self.install(&missing)
+    }
+}
+
+pub fn ensure_host_libmpv() -> Result<Option<PathBuf>, String> {
+    if let Some(path) = find_host_libmpv() {
+        return Ok(path);
+    }
+    let Some(pm) = PackageManager::detect() else {
+        return Err(
+            "libmpv was not found (tried libmpv.so.2, libmpv.so.1, libmpv.so); \
+             install libmpv with your package manager (e.g. libmpv2 on Debian/Ubuntu/openSUSE, \
+             mpv-libs on Fedora, mpv on Arch/macOS) or set LIBMPV_PATH"
+                .into(),
+        );
+    };
+    let pkg = pm.libmpv_package();
+    if let Err(e) = pm.install(&[pkg]) {
+        let hint = if pm == PackageManager::Dnf {
+            " (on Fedora, `mpv-libs` is in RPM Fusion; or set LIBMPV_PATH)"
+        } else {
+            " (or install libmpv yourself / set LIBMPV_PATH)"
+        };
+        return Err(format!("could not install {pkg}: {e}{hint}"));
+    }
+    Ok(find_host_libmpv().flatten())
+}
+
+fn ensure_host_ffmpeg() -> Result<(), String> {
+    if has_command("ffmpeg") {
         return Ok(());
     }
-    if !Path::new("/etc/debian_version").exists() {
-        return Err(format!(
-            "install these packages yourself (the automatic setup only knows Debian and Ubuntu): {}",
-            missing.join(" ")
-        ));
+    let Some(pm) = PackageManager::detect() else {
+        return Err(
+            "ffmpeg was not found on PATH; install ffmpeg to generate the test clip".into(),
+        );
+    };
+    let pkg = pm.ffmpeg_package();
+    pm.install(&[pkg]).map_err(|e| {
+        if pm == PackageManager::Dnf {
+            format!("could not install {pkg}: {e} (on Fedora, `ffmpeg` is in RPM Fusion)")
+        } else {
+            format!("could not install {pkg}: {e}")
+        }
+    })
+}
+
+fn ensure_app_build_deps() -> Result<(), String> {
+    let Some(pm) = PackageManager::detect() else {
+        println!(
+            "note: could not detect a supported package manager; make sure fontconfig, pipewire, \
+             libclang, and pkg-config development headers are installed"
+        );
+        return Ok(());
+    };
+    pm.ensure_packages(pm.app_build_packages())
+}
+
+#[cfg(unix)]
+fn find_host_libmpv() -> Option<Option<PathBuf>> {
+    use std::ffi::CString;
+
+    let candidates: &[&str] = if cfg!(target_os = "macos") {
+        &[
+            "libmpv.2.dylib",
+            "libmpv.dylib",
+            "/opt/homebrew/lib/libmpv.2.dylib",
+            "/usr/local/lib/libmpv.2.dylib",
+        ]
+    } else {
+        &["libmpv.so.2", "libmpv.so.1", "libmpv.so"]
+    };
+
+    for &name in candidates {
+        let Ok(c_name) = CString::new(name) else {
+            continue;
+        };
+        // SAFETY: `c_name` is a valid NUL-terminated string; on success we immediately close
+        // the handle so we only probe whether the dynamic linker can resolve libmpv.
+        let handle = unsafe { libc::dlopen(c_name.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) };
+        if !handle.is_null() {
+            unsafe {
+                libc::dlclose(handle);
+            }
+            let explicit = Path::new(name).is_absolute().then(|| PathBuf::from(name));
+            return Some(explicit);
+        }
     }
-    println!("installing system packages: {}", missing.join(" "));
-    let script = format!(
-        "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y {}",
-        missing.join(" ")
-    );
-    run(&mut elevated(&script))
+    None
+}
+
+#[cfg(not(unix))]
+fn find_host_libmpv() -> Option<Option<PathBuf>> {
+    None
+}
+
+fn has_command(name: &str) -> bool {
+    let Some(path) = env::var_os("PATH") else {
+        return false;
+    };
+    env::split_paths(&path).any(|dir| is_executable(&dir.join(name)))
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata()
+        .is_ok_and(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
+}
+
+#[cfg(not(unix))]
+fn is_executable(path: &Path) -> bool {
+    path.is_file()
 }
 
 pub fn elevated(script: &str) -> Command {
@@ -117,13 +423,6 @@ pub fn elevated(script: &str) -> Command {
         cmd.args(["bash", "-c", script]);
         cmd
     }
-}
-
-fn installed(package: &str) -> bool {
-    Command::new("dpkg")
-        .args(["-s", package])
-        .output()
-        .is_ok_and(|out| out.status.success())
 }
 
 fn is_root() -> bool {
@@ -230,9 +529,40 @@ pub fn ensure_test_clip() -> Result<PathBuf, String> {
         return Ok(clip);
     }
     println!("creating the test clip {TEST_CLIP} with ffmpeg");
-    crate::linux(&format!(
-        "mkdir -p .local/media && ffmpeg -y -loglevel error -f lavfi -i testsrc2=size=1920x1080:rate=60 -t 10 -c:v libx264 -profile:v high -pix_fmt yuv420p -movflags +faststart -f mp4 {TEST_CLIP}.part && mv {TEST_CLIP}.part {TEST_CLIP}"
-    ))?;
+    if cfg!(windows) {
+        crate::linux(&format!(
+            "mkdir -p .local/media && ffmpeg -y -loglevel error -f lavfi -i testsrc2=size=1920x1080:rate=60 -t 10 -c:v libx264 -profile:v high -pix_fmt yuv420p -movflags +faststart -f mp4 {TEST_CLIP}.part && mv {TEST_CLIP}.part {TEST_CLIP}"
+        ))?;
+    } else {
+        ensure_host_ffmpeg()?;
+        let media_dir = root().join(".local/media");
+        fs::create_dir_all(&media_dir).map_err(|e| e.to_string())?;
+        let part = root().join(format!("{TEST_CLIP}.part"));
+        run(Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=1920x1080:rate=60",
+                "-t",
+                "10",
+                "-c:v",
+                "libx264",
+                "-profile:v",
+                "high",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                "-f",
+                "mp4",
+            ])
+            .arg(&part))?;
+        fs::rename(&part, &clip).map_err(|e| e.to_string())?;
+    }
     Ok(clip)
 }
 
@@ -317,9 +647,25 @@ pub fn mockup_assets(_: &[String]) -> Result<(), String> {
 }
 
 pub fn setup(_: &[String]) -> Result<(), String> {
-    ensure_build_host()?;
     if cfg!(windows) {
+        ensure_build_host()?;
         ensure_libmpv()?;
+    } else if !uses_container() {
+        ensure_build_host()?;
+    } else {
+        ensure_app_build_deps()?;
+        ensure_host_libmpv()?;
+        if let Some(rt) = container_runtime() {
+            println!(
+                "note: OS image tasks (`cargo x image`, `cargo x image-test`, `cargo x vm`, \
+                 `cargo x cage`) will run automatically in a Debian 13 container via {rt}"
+            );
+        } else {
+            println!(
+                "note: install `docker` or `podman` to run OS image tasks (`cargo x image`, \
+                 `cargo x image-test`, `cargo x vm`, `cargo x cage`) in a Debian 13 container"
+            );
+        }
     }
     ensure_test_clip()?;
     println!("setup complete");
@@ -387,4 +733,53 @@ fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PackageManager, builder_image_tag, has_command};
+
+    #[test]
+    fn package_mappings_are_non_empty() {
+        for pm in [
+            PackageManager::Apt,
+            PackageManager::Dnf,
+            PackageManager::Pacman,
+            PackageManager::Zypper,
+            PackageManager::Apk,
+            PackageManager::Brew,
+        ] {
+            assert!(!pm.libmpv_package().is_empty());
+            assert_eq!(pm.ffmpeg_package(), "ffmpeg");
+            if pm != PackageManager::Brew {
+                assert!(!pm.app_build_packages().is_empty());
+            }
+        }
+        assert_eq!(PackageManager::Apt.libmpv_package(), "libmpv2");
+        assert_eq!(PackageManager::Dnf.libmpv_package(), "mpv-libs");
+        assert_eq!(PackageManager::Pacman.libmpv_package(), "mpv");
+        assert_eq!(PackageManager::Zypper.libmpv_package(), "libmpv2");
+        assert_eq!(PackageManager::Apk.libmpv_package(), "mpv-libs");
+        assert_eq!(PackageManager::Brew.libmpv_package(), "mpv");
+    }
+
+    #[test]
+    fn has_command_rejects_missing_binary() {
+        assert!(!has_command("mio-definitely-not-a-real-command-12345"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn has_command_finds_sh() {
+        assert!(has_command("sh"));
+    }
+
+    #[test]
+    fn builder_image_tag_is_deterministic_hex() {
+        let tag = builder_image_tag().expect("Dockerfile should be readable");
+        let suffix = tag.strip_prefix("mio-builder:").expect("prefix");
+        assert_eq!(suffix.len(), 12);
+        assert!(suffix.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(tag, builder_image_tag().unwrap());
+    }
 }
