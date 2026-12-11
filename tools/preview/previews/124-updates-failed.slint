@@ -27,7 +27,7 @@ export component Preview inherits Window {
         nav-focused: false;
         card: {
             look: "danger", icon: Icons.triangle-alert, title: "Mio 0.5.0",
-            sub: "412 MB, released 12 Nov 2026", status: "No connection", bullets: ["Speed menu and sleep timer in the player", "SFTP shares in Files", "Gamepad support"],
+            sub: "412 MB, released 12 Nov 2026", status: "No connection", bullets: [@markdown("**Speed menu** and sleep timer in the player"), @markdown("SFTP shares in *Files* (`sftp://`)"), @markdown("Gamepad support")],
             main: "Try again", main-icon: Icons.refresh-cw, main-id: 0, notes-id: 1,
         };
         groups: [

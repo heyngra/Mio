@@ -2,7 +2,6 @@ name: Cage fork
 
 on:
   pull_request:
-    types: [labeled, synchronize, reopened]
     paths:
       - "cage-fork/**"
       - "image/test-cage.sh"
@@ -10,7 +9,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: cage-${{ github.ref }}-${{ (github.event_name == 'pull_request' && (!contains(github.event.pull_request.labels.*.name, 'ci') || (github.event.action == 'labeled' && github.event.label.name != 'ci'))) && github.run_id || 'main' }}
+  group: cage-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -23,7 +22,6 @@ env:
 
 jobs:
   builder:
-    if: ${{ github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'ci') && (github.event.action != 'labeled' || github.event.label.name == 'ci')) }}
     uses: ./.github/workflows/builder.yml
     permissions:
       contents: read

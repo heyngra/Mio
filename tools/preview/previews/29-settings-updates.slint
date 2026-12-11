@@ -28,7 +28,7 @@ export component Preview inherits Window {
         card: {
             look: "new", icon: Icons.download, title: "Mio 0.5.0",
             sub: "412 MB, released 24 Oct 2026", bar: 2, fraction: 1,
-            status: "Downloaded", bullets: ["Torrent streaming with the RAM buffer view", "Seek previews while dragging", "Six themes, including Daylight and Pastel"],
+            status: "Downloaded", bullets: [@markdown("Torrent streaming with the **RAM buffer** view"), @markdown("Seek previews while dragging"), @markdown("Six themes, including *Daylight* and *Pastel*")],
             main: "Restart to update", main-icon: Icons.rotate-cw, main-primary: true, main-id: 0, notes-id: -1,
         };
         groups: [

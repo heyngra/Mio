@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use mio_update::feed::{Release, first_lines, is_newer};
+use mio_update::feed::{Release, first_summary_lines, is_newer};
 use serde_json::json;
 
 pub const STAGE_SETTING: &str = "update_stage";
@@ -383,6 +383,7 @@ pub struct Card {
     pub fraction: f32,
     pub status: String,
     pub bullets: Vec<String>,
+    pub bullet_markdown: Vec<String>,
     pub main: &'static str,
     pub main_icon: &'static str,
     pub main_primary: bool,
@@ -443,14 +444,18 @@ pub fn card(input: &CardInput) -> Card {
             ..Card::default()
         };
     }
-    let new = |release: &Release| Card {
-        look: CardLook::New,
-        icon: "download",
-        title: format!("Mio {}", release.version),
-        sub: crate::fmt::dots([size_text(release.size), released_text(&release.published)]),
-        bullets: first_lines(&release.notes, NOTE_LINES),
-        notes: !release.notes.trim().is_empty(),
-        ..Card::default()
+    let new = |release: &Release| {
+        let lines = first_summary_lines(&release.notes, NOTE_LINES);
+        Card {
+            look: CardLook::New,
+            icon: "download",
+            title: format!("Mio {}", release.version),
+            sub: crate::fmt::dots([size_text(release.size), released_text(&release.published)]),
+            bullets: lines.iter().map(|l| l.plain.clone()).collect(),
+            bullet_markdown: lines.into_iter().map(|l| l.inline_markdown).collect(),
+            notes: !release.notes.trim().is_empty(),
+            ..Card::default()
+        }
     };
     let fraction = (input.done as f64 / input.total.max(1) as f64) as f32;
     match (input.phase, input.release) {

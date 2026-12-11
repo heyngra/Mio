@@ -170,13 +170,67 @@ pub fn running_version() -> String {
         .unwrap_or_else(|| DEV_VERSION.to_owned())
 }
 
-pub fn first_lines(notes: &str, max: usize) -> Vec<String> {
-    notes
-        .lines()
-        .map(|l| l.trim().trim_start_matches(['-', '*', '•']).trim())
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SummaryLine {
+    pub inline_markdown: String,
+    pub plain: String,
+}
+
+pub fn first_summary_lines(notes: &str, max: usize) -> Vec<SummaryLine> {
+    crate::markdown::parse(notes)
+        .into_iter()
+        .filter(|b| {
+            !matches!(
+                b.kind,
+                crate::markdown::BlockKind::Heading1
+                    | crate::markdown::BlockKind::Heading2
+                    | crate::markdown::BlockKind::Heading3
+                    | crate::markdown::BlockKind::Code
+                    | crate::markdown::BlockKind::Rule
+            )
+        })
+        .flat_map(|b| {
+            let plain_lines: Vec<String> = b
+                .plain
+                .lines()
+                .map(|l| {
+                    l.trim()
+                        .trim_start_matches(['-', '*', '•'])
+                        .trim()
+                        .to_owned()
+                })
+                .filter(|l| !l.is_empty())
+                .collect();
+            if plain_lines.len() == 1 {
+                let plain = plain_lines.into_iter().next().unwrap_or_default();
+                let inline_markdown = b
+                    .inline_markdown
+                    .trim()
+                    .trim_start_matches('•')
+                    .trim()
+                    .to_owned();
+                vec![SummaryLine {
+                    inline_markdown,
+                    plain,
+                }]
+            } else {
+                plain_lines
+                    .into_iter()
+                    .map(|plain| SummaryLine {
+                        inline_markdown: String::new(),
+                        plain,
+                    })
+                    .collect()
+            }
+        })
         .take(max)
-        .map(str::to_owned)
+        .collect()
+}
+
+pub fn first_lines(notes: &str, max: usize) -> Vec<String> {
+    first_summary_lines(notes, max)
+        .into_iter()
+        .map(|s| s.plain)
         .collect()
 }
 
@@ -252,7 +306,7 @@ mod tests {
 
     #[test]
     fn release_notes_become_short_bullets() {
-        let notes = "## What's new\r\n- Speed menu\n* SFTP shares\n\n• Gamepad\n- Fourth";
+        let notes = "## What's new\r\n- **Speed menu**\n* `SFTP` shares\n\n• [Gamepad](https://example.com)\n- Fourth";
         assert_eq!(
             first_lines(notes, 3),
             ["Speed menu", "SFTP shares", "Gamepad"]

@@ -28,7 +28,7 @@ export component Preview inherits Window {
         card: {
             look: "new", icon: Icons.download, title: "Mio 0.5.0",
             sub: "412 MB, released 12 Nov 2026", bar: 1, fraction: 0.41,
-            status: "169 of 412 MB, 6.1 MB/s, 40 s left", bullets: ["Speed menu and sleep timer in the player", "SFTP shares in Files", "Gamepad support"],
+            status: "169 of 412 MB, 6.1 MB/s, 40 s left", bullets: [@markdown("**Speed menu** and sleep timer in the player"), @markdown("SFTP shares in *Files* (`sftp://`)"), @markdown("Gamepad support")],
             main: "Pause", main-icon: Icons.pause, main-primary: false, main-id: 0, notes-id: 1,
         };
         groups: [

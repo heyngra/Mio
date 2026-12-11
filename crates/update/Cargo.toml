@@ -10,6 +10,7 @@ anyhow.workspace = true
 mio-helper.workspace = true
 mio-http.workspace = true
 mio-util.workspace = true
+pulldown-cmark.workspace = true
 mio-store.workspace = true
 mio-system.workspace = true
 ring.workspace = true
