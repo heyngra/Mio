@@ -341,9 +341,10 @@ impl App {
         if let Some(s) = &mut self.series {
             let index = s.index;
             if let Some(series) = self.library.series.get(index) {
-                let nav = s.controls.episodes.index();
+                let mut controls = std::mem::take(&mut s.controls);
                 *s = SeriesState::open(index, series, &*self.store, remote);
-                s.controls.episodes.select(nav);
+                controls.episodes.resize(s.rows.len());
+                s.controls = controls;
             }
         }
         self.apply_series_list();

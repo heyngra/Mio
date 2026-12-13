@@ -276,6 +276,7 @@ impl App {
             });
         }
         self.ask_file_details(browser);
+        b.set_files_restore_y(browser.restore_y);
         b.set_files(FilesData {
             drives: ModelRc::new(VecModel::from(drives)),
             crumbs: ModelRc::new(VecModel::from(crumbs)),
@@ -291,10 +292,11 @@ impl App {
             sort: browser.sort.label().into(),
             hidden: browser.show_hidden,
             view_key: format!(
-                "{}|{}|{}|{}",
+                "{}|{}|{}|{}|{}",
                 here.map(|d| d.display().to_string()).unwrap_or_default(),
                 browser.sort.id(),
                 browser.show_hidden,
+                browser.loading,
                 browser.query()
             )
             .into(),
@@ -626,7 +628,7 @@ impl App {
                 self.files_drive(index);
                 None
             }
-            Key::Enter | Key::Space => self.browser.as_mut()?.activate(index),
+            Key::Enter | Key::Space => self.activate_file(index),
             Key::Escape | Key::Backspace => {
                 let went_up = self.browser.as_mut().is_some_and(|b| b.go_up());
                 if went_up {
@@ -762,6 +764,13 @@ impl App {
         }
     }
 
+    pub(crate) fn activate_file(&mut self, index: usize) -> Option<Action> {
+        let y = self
+            .ui()
+            .map_or(0.0, |ui| ui.global::<Browse>().get_files_y());
+        self.browser.as_mut()?.activate_at(index, y)
+    }
+
     pub(crate) fn files_row(&mut self, index: usize) {
         if self.ignore_input {
             return;
@@ -771,7 +780,7 @@ impl App {
             return;
         };
         browser.select(index);
-        let action = browser.activate(index);
+        let action = self.activate_file(index);
         self.after_action(action);
     }
 

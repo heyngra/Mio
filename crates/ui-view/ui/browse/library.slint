@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Browse } from "state.slint";
-import { Theme } from "../theme.slint";
+import { Theme, Focus } from "../theme.slint";
 import { CardData, FilterItem } from "../types.slint";
 import { Icons } from "../icons.slint";
 import { Icon } from "../components/icon.slint";
@@ -326,7 +326,9 @@ export component LibraryScreen inherits Rectangle {
         }
     }
     changed selected-row => {
-        root.reveal();
+        if Focus.visible {
+            root.reveal();
+        }
     }
     changed view => {
         root.reveal();

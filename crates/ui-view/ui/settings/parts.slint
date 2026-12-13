@@ -91,7 +91,7 @@ export component SettingsRow inherits Rectangle {
     height: 64px;
     callback at-focus(length, length);
     changed focused => {
-        if root.focused {
+        if Focus.visible && root.focused {
             root.at-focus(self.absolute-position.y, self.height);
         }
     }

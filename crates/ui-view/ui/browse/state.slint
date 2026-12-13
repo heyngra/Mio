@@ -1,6 +1,12 @@
 import { CardData, ShelfData, HeroData, FilterItem, SeriesData, FilesData, ScheduleDay, HistoryData } from "../types.slint";
 
 export global Browse {
+    in-out property <length> shows-y;
+    in-out property <length> series-y;
+    in-out property <length> related-x;
+    in-out property <length> recommended-x;
+    in-out property <length> files-y;
+    in property <length> files-restore-y;
     in property <bool> has-hero;
     in property <HeroData> hero;
     in property <[HeroData]> hero-slides;

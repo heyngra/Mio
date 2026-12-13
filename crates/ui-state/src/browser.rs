@@ -73,6 +73,14 @@ impl Sort {
     }
 }
 
+struct DirectoryPosition {
+    dir: PathBuf,
+    child: PathBuf,
+    shown: usize,
+    query: String,
+    offset: f32,
+}
+
 pub struct BrowserState {
     pub mode: BrowseMode,
     pub location: Location,
@@ -96,6 +104,8 @@ pub struct BrowserState {
     left: Option<PathBuf>,
     on_tool: bool,
     tool_at: usize,
+    parents: Vec<DirectoryPosition>,
+    pub restore_y: f32,
 }
 
 impl BrowserState {
@@ -123,6 +133,8 @@ impl BrowserState {
             left: None,
             on_tool: false,
             tool_at: 0,
+            parents: Vec::new(),
+            restore_y: 0.0,
         };
         state.refresh_nav();
         state
@@ -180,6 +192,7 @@ impl BrowserState {
 
     pub fn set_query(&mut self, query: String) {
         if self.query != query {
+            self.restore_y = 0.0;
             self.query = query;
             self.shown = PAGE;
             self.rebuild();
@@ -189,6 +202,7 @@ impl BrowserState {
 
     pub fn set_view(&mut self, sort: Sort, show_hidden: bool) {
         if (self.sort, self.show_hidden) != (sort, show_hidden) {
+            self.restore_y = 0.0;
             self.sort = sort;
             self.show_hidden = show_hidden;
             self.rebuild();
@@ -246,6 +260,8 @@ impl BrowserState {
     }
 
     pub fn enter_dir(&mut self, dir: PathBuf) {
+        self.parents.retain(|p| dir.starts_with(&p.dir));
+        self.restore_y = 0.0;
         self.untouched = false;
         self.left = None;
         self.on_tool = false;
@@ -295,9 +311,19 @@ impl BrowserState {
                 self.error = Some(e);
             }
         }
-        self.shown = PAGE;
+        let returning = self.parents.pop_if(|p| p.dir == dir);
+        if let Some(position) = &returning {
+            self.shown = position.shown;
+            self.query.clone_from(&position.query);
+        }
         self.rebuild();
         self.nav = ListNav::new(self.row_count());
+        if let Some(position) = returning
+            && let Some(index) = self.entries.iter().position(|e| e.path == position.child)
+        {
+            self.nav.select(index);
+            self.restore_y = position.offset;
+        }
         true
     }
 
@@ -519,6 +545,10 @@ impl BrowserState {
     }
 
     pub fn activate(&mut self, index: usize) -> Option<Action> {
+        self.activate_at(index, 0.0)
+    }
+
+    pub fn activate_at(&mut self, index: usize, offset: f32) -> Option<Action> {
         match &self.location {
             Location::Places => {
                 let place = self.places.get(index).filter(|p| !p.locked)?;
@@ -536,10 +566,17 @@ impl BrowserState {
                 self.enter_dir(dir.clone());
                 None
             }
-            Location::Dir(_) => {
+            Location::Dir(dir) => {
                 let entry = self.entries.get(index)?.clone();
                 match entry.kind {
                     EntryKind::Dir => {
+                        self.parents.push(DirectoryPosition {
+                            dir: dir.clone(),
+                            child: entry.path.clone(),
+                            shown: self.shown,
+                            query: std::mem::take(&mut self.query),
+                            offset,
+                        });
                         self.enter_dir(entry.path);
                         None
                     }
@@ -983,6 +1020,60 @@ mod tests {
         state.leave(Path::new("/mnt/disk"));
         assert!(!state.loading);
         assert_eq!(state.take_want(), None);
+    }
+
+    #[test]
+    fn returning_to_an_ancestor_restores_its_view_after_listing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("B/Season")).unwrap();
+        std::fs::create_dir(root.join("A")).unwrap();
+        let mut state = BrowserState::new(
+            BrowseMode::Play,
+            vec![place("Disk", root.to_str().unwrap())],
+        );
+        state.enter_dir(root.to_owned());
+        state.list_now();
+        state.activate_at(1, -190.5);
+        state.list_now();
+        assert_eq!(state.restore_y, 0.0);
+        state.activate_at(0, -32.0);
+        let (stale, child) = state.take_want().unwrap();
+        state.enter_dir(root.to_owned());
+        assert!(!state.listed(stale, &child, Ok(vec![])));
+        std::fs::create_dir(root.join("AA")).unwrap();
+        state.list_now();
+        assert_eq!(state.nav.index(), 2);
+        assert_eq!(state.restore_y, -190.5);
+        state.set_query("B".into());
+        assert_eq!(state.restore_y, 0.0);
+    }
+
+    #[test]
+    fn going_up_restores_the_parent_filter_but_a_new_child_starts_at_the_top() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("Other")).unwrap();
+        std::fs::create_dir(root.join("Show")).unwrap();
+        let mut state = BrowserState::new(
+            BrowseMode::Play,
+            vec![place("Disk", root.to_str().unwrap())],
+        );
+        state.enter_dir(root.to_owned());
+        state.list_now();
+        state.set_query("show".into());
+        state.activate_at(0, -23.5);
+        state.list_now();
+        assert_eq!(state.query(), "");
+        assert!(state.go_up());
+        state.list_now();
+        assert_eq!(state.query(), "show");
+        assert_eq!(state.entries.len(), 1);
+        assert_eq!(state.restore_y, -23.5);
+        state.set_query(String::new());
+        state.activate_at(0, -12.0);
+        state.list_now();
+        assert_eq!(state.restore_y, 0.0);
     }
 
     #[test]

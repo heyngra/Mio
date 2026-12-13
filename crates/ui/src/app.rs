@@ -514,6 +514,7 @@ pub struct App {
     hero_timer: Timer,
     hero_turns: crate::home::HeroTurns,
     preview: Option<preview::Preview>,
+    detail_history: Vec<preview::DetailPage>,
     shows: Option<shows::ShowsState>,
     schedule: schedule::ScheduleState,
     ext: extensionsui::ExtState,
@@ -1273,7 +1274,7 @@ impl App {
                 let s = self.series.as_ref()?;
                 s.activate(item, self.library.series.get(s.index)?)
             }
-            Screen::Browser => self.browser.as_mut()?.activate(item),
+            Screen::Browser => self.activate_file(item),
             Screen::Settings => match self.settings.activate(item, &mut self.prefs)? {
                 Outcome::Action(action) => Some(action),
                 Outcome::PrefsChanged => {
@@ -1639,36 +1640,7 @@ impl App {
 
     pub(super) fn handle_open(&mut self, action: Action) -> Option<Action> {
         match action {
-            Action::OpenSeries(i) => {
-                if let Some(series) = self.library.series.get(i) {
-                    let remote = self.series_remote(series);
-                    self.meta.data.open_series(series);
-                    self.series = Some(SeriesState::open(i, series, &*self.store, remote));
-                    self.apply_series_list();
-                    if let Some(show) = self
-                        .library
-                        .series
-                        .get(i)
-                        .and_then(|s| self.meta.data.series(s))
-                        .map(|s| s.id)
-                    {
-                        self.refetch_entry(show);
-                    }
-                    if matches!(
-                        self.screen,
-                        Screen::Home
-                            | Screen::Library
-                            | Screen::Search
-                            | Screen::Schedule
-                            | Screen::Preview
-                            | Screen::Shows
-                    ) {
-                        self.view.series_back = self.screen;
-                    }
-                    self.screen = Screen::Series;
-                }
-                self.show_screen();
-            }
+            Action::OpenSeries(i) => self.open_local_series(i),
             Action::OpenBrowser(mode) => {
                 let mut browser = BrowserState::new(mode, self.cached_places());
                 browser.set_view(self.prefs.files_sort, self.prefs.files_hidden);
@@ -1782,15 +1754,7 @@ impl App {
                     self.screen = Screen::Settings;
                     self.show_screen();
                 }
-                Screen::Series => {
-                    self.screen = self.view.series_back;
-                    if self.screen == Screen::Preview && self.preview.is_none() {
-                        self.screen = Screen::Home;
-                    }
-                    self.rebuild_home();
-                    self.show_screen();
-                }
-                Screen::Preview => self.preview_back(),
+                Screen::Series | Screen::Preview => self.detail_back(),
                 Screen::Shows => self.leave_shows(),
                 Screen::Settings if self.parked() => self.unpark(),
                 Screen::Library

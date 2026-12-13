@@ -245,6 +245,7 @@ export component FilesScreen inherits Rectangle {
         clip: true;
     }
     if !root.places: ListView {
+        content-y <=> Browse.files-y;
         property <int> selected-row: root.selected;
         property <string> view-key: Browse.files.view-key;
         property <int> detail-start: max(0, floor(-self.content-y / 64px));
@@ -266,8 +267,7 @@ export component FilesScreen inherits Rectangle {
             if (top < -self.content-y) {
                 self.content-y = -top;
             } else if (top + 64px > -self.content-y + self.visible-height) {
-                // ListView rounds long seeks down to a row boundary.
-                self.content-y = -ceil((top + 64px - self.visible-height) / 64px) * 64px;
+                self.content-y = self.visible-height - top - 64px;
             }
         }
         init => {
@@ -275,14 +275,13 @@ export component FilesScreen inherits Rectangle {
             Browse.files-detail-started(self.detail-start);
         }
         changed selected-row => {
-            self.reveal();
+            if Focus.visible { self.reveal(); }
         }
         changed visible-height => {
             self.reveal();
         }
         changed view-key => {
-            self.content-y = 0px;
-            self.reveal();
+            self.content-y = Browse.files-restore-y;
         }
         changed detail-start => {
             Browse.files-detail-started(self.detail-start);

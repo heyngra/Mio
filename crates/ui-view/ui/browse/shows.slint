@@ -1,5 +1,5 @@
 import { Browse } from "state.slint";
-import { Theme } from "../theme.slint";
+import { Theme, Focus } from "../theme.slint";
 import { Button } from "../components/button.slint";
 import { Icons } from "../icons.slint";
 import { Poster } from "card.slint";
@@ -60,6 +60,7 @@ export component ShowsScreen inherits Rectangle {
         vertical-alignment: center;
     }
     page := Flickable {
+        content-y <=> Browse.shows-y;
         x: 0px;
         y: root.top;
         width: parent.width;
@@ -90,14 +91,9 @@ export component ShowsScreen inherits Rectangle {
     changed seen-count => {
         Browse.shows-seen(root.seen-count);
     }
-    init => {
-        if Browse.shows-selected >= 0 && root.sel-top + root.poster-h > page.height {
-            page.content-y = -(root.sel-top + root.poster-h - page.height + 12px);
-        }
-    }
     private property <length> sel-top: 12px + floor(max(0, Browse.shows-selected) / root.cols) * (root.poster-h + root.gap);
     changed sel-top => {
-        if Browse.shows-selected >= 0 {
+        if Focus.visible && Browse.shows-selected >= 0 {
             if root.sel-top < -page.content-y {
                 page.content-y = -root.sel-top + 12px;
             } else if root.sel-top + root.poster-h > -page.content-y + page.height {

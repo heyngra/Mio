@@ -93,6 +93,7 @@ component EditButton inherits Rectangle {
 }
 
 component RelatedRow inherits Rectangle {
+    in-out property <length> offset <=> flick.content-x;
     in property <string> title;
     in property <[CardData]> cards;
     in property <int> focus-col: -1;
@@ -130,7 +131,7 @@ component RelatedRow inherits Rectangle {
         }
     }
     changed focus-col => {
-        if root.focus-col >= 0 {
+        if Focus.visible && root.focus-col >= 0 {
             if root.focus-col * root.step < -flick.content-x {
                 flick.content-x = -root.focus-col * root.step;
             } else if (root.focus-col + 1) * root.step > -flick.content-x + flick.width - 32px {
@@ -175,6 +176,7 @@ export component SeriesScreen inherits Rectangle {
     private property <bool> menu-open: LibraryMenu.open;
 
     page := Flickable {
+        content-y <=> Browse.series-y;
         x: 0px;
         y: 0px;
         width: parent.width;
@@ -635,6 +637,7 @@ export component SeriesScreen inherits Rectangle {
             width: parent.width - 2 * root.side;
             height: root.list-h;
             if root.data.related.length > 0: RelatedRow {
+                offset <=> Browse.related-x;
                 x: 0px;
                 y: 22px;
                 width: parent.width;
@@ -647,6 +650,7 @@ export component SeriesScreen inherits Rectangle {
                 }
             }
             if root.data.recommended.length > 0: RelatedRow {
+                offset <=> Browse.recommended-x;
                 x: 0px;
                 y: root.rel-first + 22px;
                 width: parent.width;
@@ -972,7 +976,7 @@ export component SeriesScreen inherits Rectangle {
         }
     }
     changed focus-part => {
-        if root.focus-part == 4 {
+        if Focus.visible && root.focus-part == 4 {
             page.content-y = 0px;
         }
     }
@@ -983,7 +987,7 @@ export component SeriesScreen inherits Rectangle {
         Browse.series-synopsis-long = root.synopsis-long;
     }
     changed episode => {
-        if root.focus-part == 2 {
+        if Focus.visible && root.focus-part == 2 {
             if root.ring-top < -page.content-y + 80px {
                 page.content-y = -(root.ring-top - 80px);
             } else if root.ring-top + root.ring-h > -page.content-y + page.height {

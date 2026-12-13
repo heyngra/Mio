@@ -61,6 +61,9 @@ impl App {
         } else {
             self.screen
         };
+        if let Some(ui) = self.ui() {
+            ui.global::<Browse>().set_shows_y(0.0);
+        }
         self.shows = Some(ShowsState {
             title: title.to_string(),
             subtitle: subtitle.to_string(),
@@ -88,6 +91,9 @@ impl App {
         } else {
             self.screen
         };
+        if let Some(ui) = self.ui() {
+            ui.global::<Browse>().set_shows_y(0.0);
+        }
         self.shows = Some(ShowsState {
             title: title.to_string(),
             subtitle: crate::fmt::count(list.len(), "show"),

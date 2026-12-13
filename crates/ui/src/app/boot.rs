@@ -234,6 +234,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         hero_timer: Timer::default(),
         hero_turns: crate::home::HeroTurns::default(),
         preview: None,
+        detail_history: Vec::new(),
         shows: None,
         schedule: schedule::ScheduleState::default(),
         ext,
@@ -555,6 +556,7 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
             Some((true, x, y)) => {
                 let scale = f64::from(window.scale_factor());
                 with_app(move |a| {
+                    a.hide_focus();
                     a.user_active();
                     a.choices.osk_kept = false;
                     if a.developer {
@@ -570,10 +572,7 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
             Some((false, _, y)) => {
                 let y = y as f32 / window.scale_factor();
                 slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                    with_app(move |a| {
-                        a.hide_focus();
-                        a.tap_released(y);
-                    });
+                    with_app(move |a| a.tap_released(y));
                 });
             }
             None => {}

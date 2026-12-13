@@ -3,15 +3,27 @@ use slint::{ComponentHandle, Image, SharedString};
 use mio_anilist::{ArtKind, Show, relation_label};
 
 use super::App;
+use crate::Browse;
 use crate::calendar;
 use crate::screen::Screen;
-use crate::series::SeriesNav;
+use crate::series::{SeriesNav, SeriesState};
 use crate::{CardData, CharacterData, EpisodeData, FilterItem, SeriesData};
 
 pub(super) const TABS: [&str; 3] = ["Episodes", "Related", "Characters"];
+enum Detail {
+    Local(String, SeriesNav),
+    Online(Preview),
+}
+
+pub(super) struct DetailPage {
+    detail: Detail,
+    y: f32,
+    related_x: f32,
+    recommended_x: f32,
+}
+
 pub(super) struct Preview {
     pub id: i64,
-    pub stack: Vec<i64>,
     pub back: Screen,
     pub controls: SeriesNav,
     placed: bool,
@@ -21,7 +33,6 @@ impl Preview {
     fn new(id: i64, back: Screen) -> Self {
         Self {
             id,
-            stack: Vec::new(),
             back,
             controls: SeriesNav {
                 action: 2,
@@ -38,23 +49,68 @@ pub(super) fn episode_count(show: &Show) -> usize {
 }
 
 impl App {
+    fn enter_detail(&mut self) -> Screen {
+        let back = match self.screen {
+            Screen::Preview => self.preview.as_ref().map_or(Screen::Home, |p| p.back),
+            Screen::Series => self.view.series_back,
+            screen => screen,
+        };
+        let previous = match self.screen {
+            Screen::Preview => self.preview.take().map(Detail::Online),
+            Screen::Series => self.series.take().and_then(|state| {
+                let key = self.library.series.get(state.index)?.key.clone();
+                Some(Detail::Local(key, state.controls))
+            }),
+            _ => {
+                self.detail_history.clear();
+                None
+            }
+        };
+        if let Some(ui) = self.ui() {
+            let b = ui.global::<Browse>();
+            if let Some(detail) = previous {
+                self.detail_history.push(DetailPage {
+                    detail,
+                    y: b.get_series_y(),
+                    related_x: b.get_related_x(),
+                    recommended_x: b.get_recommended_x(),
+                });
+            }
+            b.set_series_y(0.0);
+            b.set_related_x(0.0);
+            b.set_recommended_x(0.0);
+        }
+        back
+    }
+
+    fn load_local_series(&mut self, index: usize) {
+        let series = &self.library.series[index];
+        let remote = self.series_remote(series);
+        self.meta.data.open_series(series);
+        self.series = Some(SeriesState::open(index, series, &*self.store, remote));
+        self.apply_series_list();
+        self.screen = Screen::Series;
+    }
+
+    pub(super) fn open_local_series(&mut self, index: usize) {
+        if index < self.library.series.len() {
+            self.view.series_back = self.enter_detail();
+            self.load_local_series(index);
+            if let Some(show) = self.meta.data.series(&self.library.series[index]) {
+                self.refetch_entry(show.id);
+            }
+        }
+        self.show_screen();
+    }
+
     pub(super) fn open_show(&mut self, id: i64) {
         if let Some(index) = self.meta.data.local_series(&self.library, id) {
-            self.view.series_back = self.screen;
-            self.handle(crate::screen::Action::OpenSeries(index));
+            self.open_local_series(index);
             return;
         }
+        let back = self.enter_detail();
         let _ = self.meta.data.open(id);
-        match &mut self.preview {
-            Some(preview) if self.screen == Screen::Preview => {
-                preview.stack.push(preview.id);
-                *preview = Preview {
-                    stack: std::mem::take(&mut preview.stack),
-                    ..Preview::new(id, preview.back)
-                };
-            }
-            _ => self.preview = Some(Preview::new(id, self.screen)),
-        }
+        self.preview = Some(Preview::new(id, back));
         self.screen = Screen::Preview;
         self.ask_favourite(id);
         self.refetch_entry(id);
@@ -69,25 +125,43 @@ impl App {
         self.open_find(id, episode, false);
     }
 
-    pub(super) fn preview_back(&mut self) {
-        let Some(preview) = &mut self.preview else {
-            self.screen = Screen::Home;
-            self.show_screen();
-            return;
+    pub(super) fn detail_back(&mut self) {
+        let back = match self.screen {
+            Screen::Preview => self.preview.take().map_or(Screen::Home, |p| p.back),
+            _ => self.view.series_back,
         };
-        match preview.stack.pop() {
-            Some(id) => {
-                let stack = std::mem::take(&mut preview.stack);
-                *preview = Preview {
-                    stack,
-                    ..Preview::new(id, preview.back)
-                };
+        while let Some(page) = self.detail_history.pop() {
+            match page.detail {
+                Detail::Online(preview) => {
+                    let _ = self.meta.data.open(preview.id);
+                    self.preview = Some(preview);
+                    self.screen = Screen::Preview;
+                }
+                Detail::Local(key, mut controls) => {
+                    let Some(index) = self.library.series.iter().position(|s| s.key == key) else {
+                        continue;
+                    };
+                    self.view.series_back = back;
+                    self.load_local_series(index);
+                    if let Some(state) = &mut self.series {
+                        controls.episodes.resize(state.rows.len());
+                        state.controls = controls;
+                    }
+                }
             }
-            None => {
-                self.screen = preview.back;
-                self.preview = None;
+            self.show_screen();
+            if let Some(ui) = self.ui() {
+                let b = ui.global::<Browse>();
+                b.set_series_y(page.y);
+                b.set_related_x(page.related_x);
+                b.set_recommended_x(page.recommended_x);
             }
+            return;
         }
+        if self.screen == Screen::Series {
+            self.rebuild_home();
+        }
+        self.screen = back;
         self.show_screen();
     }
 

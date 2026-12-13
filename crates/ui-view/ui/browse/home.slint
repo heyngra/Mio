@@ -1,4 +1,4 @@
-import { Theme } from "../theme.slint";
+import { Theme, Focus } from "../theme.slint";
 import { Button } from "../components/button.slint";
 import { FocusRing } from "../components/focus-ring.slint";
 import { Icon } from "../components/icon.slint";
@@ -481,7 +481,7 @@ export component ShelfRow inherits Rectangle {
         }
     }
     changed focus-col => {
-        if (root.focus-col >= 0 && root.focus-col < root.data.cards.length) {
+        if (Focus.visible && root.focus-col >= 0 && root.focus-col < root.data.cards.length) {
             if (root.focus-col * root.step < -flick.content-x) {
                 flick.content-x = root.ring-room - root.focus-col * root.step;
             } else if ((root.focus-col + 1) * root.step > -flick.content-x + flick.width) {
@@ -561,7 +561,7 @@ export component HomeScreen inherits Rectangle {
                     root.shelf-more(i);
                 }
                 changed focus-col => {
-                    if (self.focus-col >= 0) {
+                    if (Focus.visible && self.focus-col >= 0) {
                         if (self.y < -page.content-y + 80px) {
                             page.content-y = 80px - self.y;
                         } else if (self.y + self.height > -page.content-y + page.height) {
@@ -583,7 +583,7 @@ export component HomeScreen inherits Rectangle {
         horizontal-alignment: center;
     }
     changed focus-row => {
-        if (root.focus-row == 0 && root.has-hero) {
+        if (Focus.visible && root.focus-row == 0 && root.has-hero) {
             page.content-y = 0px;
         }
     }
