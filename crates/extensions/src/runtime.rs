@@ -242,7 +242,11 @@ struct Sandbox {
 
 impl Sandbox {
     fn arm(&self) {
-        let limit = self.epoch.elapsed() + self.config.slice_limit;
+        self.arm_for(self.config.slice_limit);
+    }
+
+    fn arm_for(&self, duration: Duration) {
+        let limit = self.epoch.elapsed() + duration;
         self.slice_deadline
             .store(limit.as_nanos() as u64, Ordering::Relaxed);
     }
@@ -452,12 +456,17 @@ impl Sandbox {
             }
             let start = Instant::now();
             let turn = start + TURN.min(self.config.slice_limit);
-            while Instant::now() < turn {
-                self.arm();
-                if let Ok(false) = source.runtime.execute_pending_job() {
-                    break;
+            source.context.with(|ctx| {
+                while let Some(remaining) = turn.checked_duration_since(Instant::now()) {
+                    if remaining.is_zero() {
+                        break;
+                    }
+                    self.arm_for(remaining);
+                    if ctx.drain_jobs().is_ok() {
+                        break;
+                    }
                 }
-            }
+            });
             spent.push((source.id, start.elapsed()));
         }
         self.disarm();
