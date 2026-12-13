@@ -43,7 +43,11 @@ fn probe(profile: i32) -> Option<bool> {
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().starts_with("renderD"))
     {
-        let Ok(render) = std::fs::File::open(node.path()) else {
+        let Ok(render) = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(node.path())
+        else {
             continue;
         };
         match vaapi_decodes(&render, profile) {
