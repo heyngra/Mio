@@ -1,8 +1,8 @@
 use super::github;
-use mio_update::{Manifest, trusted_keys, verify_by_any};
+use mio_update::{Manifest, chunks, trusted_keys, verify_by_any};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{fs, io, path::Path, process::Command};
+use std::{collections::HashSet, fs, io, path::Path, process::Command};
 
 pub(super) fn sha(path: &Path) -> Result<String, String> {
     let mut hash = Sha256::new();
@@ -129,4 +129,77 @@ pub(super) fn verify(repo: &str, tag: &str) -> Result<(), String> {
 
 pub(super) fn size(bytes: u64) -> String {
     format!("{:.1} MiB", bytes as f64 / 1048576.)
+}
+
+fn difference(label: &str, old: u64, new: u64) {
+    println!(
+        "{label}: {} → {} ({:+.1} MiB){}",
+        size(old),
+        size(new),
+        (new as f64 - old as f64) / 1048576.,
+        if new > old { "  increased" } else { "" }
+    );
+}
+
+fn delta(old: &[u8], new: &[u8]) -> Result<u64, String> {
+    let have: HashSet<_> = chunks::decode(old)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|c| c.sha256)
+        .collect();
+    Ok(chunks::decode(new)
+        .map_err(|e| e.to_string())?
+        .iter()
+        .filter(|c| !have.contains(&c.sha256))
+        .map(|c| c.len as u64)
+        .sum())
+}
+
+pub(super) fn report(repo: &str, dir: &Path, m: &Manifest, compressed: u64) -> Result<(), String> {
+    let last = github::api(repo, "releases/latest")?;
+    let tag = last["tag_name"].as_str().ok_or("no stable tag")?;
+    let version = super::version(tag)?;
+    println!("Compared to {tag}");
+    let old = |name: &str| {
+        asset(&last, name)?["size"]
+            .as_u64()
+            .ok_or_else(|| format!("missing size for {name}"))
+    };
+    difference("System image", old("root.img")?, m.root.size);
+    difference(
+        "Compressed USB image",
+        old(&format!("mio-{version}.img.xz"))?,
+        compressed,
+    );
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    download(repo, tag, temp.path(), &["root.chunks"])?;
+    let old_chunks = read(temp.path(), "root.chunks")?;
+    let changed = delta(&old_chunks, &read(dir, "root.chunks")?)?;
+    println!(
+        "Estimated update from {tag}: {} ({} changed root data plus kernel and initrd)",
+        size(changed + m.vmlinuz.size + m.initrd.size),
+        size(changed)
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn delta_excludes_reusable_chunks() {
+        let a = chunks::Chunk {
+            len: 200,
+            sha256: [1; 32],
+        };
+        let b = chunks::Chunk {
+            len: 100,
+            sha256: [2; 32],
+        };
+        assert_eq!(
+            delta(&chunks::encode(&[a]), &chunks::encode(&[b, a])).unwrap(),
+            100
+        );
+        assert!(delta(&[1], &[]).is_err());
+    }
 }

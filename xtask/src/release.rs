@@ -5,6 +5,7 @@ use mio_update::feed::{Channel, NOTE_LINES, release_summary};
 use semver::Version;
 
 mod artifacts;
+mod candidate;
 mod checks;
 mod github;
 mod notes;
@@ -24,6 +25,8 @@ In the TUI use Tab to switch pages. Explicit versions skip confirmation.
   verify TAG         Download and verify published assets
   retry TAG          Confirm a failed GitHub Actions rerun
   resume TAG         Recheck and push a local release tag at HEAD
+  candidate VERSION [--serve | --vm | --device HOST]
+                     Build a signed candidate, serve it, test VM fallback or verify device rollback
 
   --dry-run          Preview without checks, tagging or pushing
   --test             With --dry-run, run local checks and act without tagging or pushing
@@ -165,12 +168,12 @@ fn sync_status(remote: &str, branch: &str, head: &str, refs: &str) -> String {
     let (label, other) = if let Some(other) = sha(branch) {
         (format!("{remote}/{branch}"), other)
     } else if let Some(master) = sha("master") {
-        (format!("New branch Â· {remote}/master"), master)
+        (format!("New branch · {remote}/master"), master)
     } else {
         return format!("New branch on {remote}");
     };
     if other == head {
-        return format!("{label} Â· in sync");
+        return format!("{label} · in sync");
     }
     if let Ok(counts) = git(&[
         "rev-list",
@@ -179,9 +182,9 @@ fn sync_status(remote: &str, branch: &str, head: &str, refs: &str) -> String {
         &format!("{head}...{other}"),
     ]) && let Some((ahead, behind)) = counts.split_once('\t')
     {
-        return format!("{label} Â· {ahead} ahead, {behind} behind");
+        return format!("{label} · {ahead} ahead, {behind} behind");
     }
-    format!("{label} Â· fetch remote changes")
+    format!("{label} · fetch remote changes")
 }
 
 impl Repo {
@@ -228,7 +231,7 @@ impl Repo {
                         repo.can_watch = true;
                         status
                     }
-                    Err(_) => "Workflow and signing unknown Â· check gh auth status".into(),
+                    Err(_) => "Workflow and signing unknown · check gh auth status".into(),
                 },
                 None => "No GitHub workflow on this remote".into(),
             };
@@ -244,7 +247,7 @@ impl Repo {
     }
     fn status(&self) -> String {
         format!(
-            "{} Â· {} Â· {}",
+            "{} · {} · {}",
             if self.branch.is_empty() {
                 "Detached HEAD"
             } else {
@@ -277,7 +280,7 @@ fn simulation(repo: &Repo, v: &Version, local: bool) -> Vec<ChannelChange> {
             .max();
         let eligible = channel.takes(&v.to_string());
         let newer = eligible && prev.is_none_or(|p| v > p);
-        let before = prev.map_or_else(|| "â€”".into(), ToString::to_string);
+        let before = prev.map_or_else(|| "—".into(), ToString::to_string);
         let after = if newer { v.to_string() } else { before.clone() };
         let result = if newer {
             "update"
@@ -297,19 +300,19 @@ fn simulation(repo: &Repo, v: &Version, local: bool) -> Vec<ChannelChange> {
 }
 
 fn display_plan(repo: &Repo, opts: &Options, target: &Version, body: &str) {
-    println!("Mio Â· {}\n{}\n{}", repo.status(), repo.sync, repo.workflow);
+    println!("Mio · {}\n{}\n{}", repo.status(), repo.sync, repo.workflow);
     for c in Channel::ALL {
         let last = |tags: &[Version]| {
-            versions::latest(tags, c).map_or_else(|| "â€”".into(), |v| format!("v{v}"))
+            versions::latest(tags, c).map_or_else(|| "—".into(), |v| format!("v{v}"))
         };
         println!(
-            "{} Â· local {} Â· remote {}",
+            "{} · local {} · remote {}",
             c.label(),
             last(&repo.local),
             last(&repo.remote)
         );
     }
-    println!("\n{body}\n\nUpdate card Â· Mio {target}");
+    println!("\n{body}\n\nUpdate card · Mio {target}");
     let summary = release_summary(body, NOTE_LINES);
     if !summary.headline.is_empty() {
         println!("  {}", summary.headline);
@@ -318,20 +321,20 @@ fn display_plan(repo: &Repo, opts: &Options, target: &Version, body: &str) {
         println!("  {line}");
     }
     for line in summary.bullets {
-        println!("  â€˘ {}", line.plain);
+        println!("  • {}", line.plain);
     }
     println!("\nUpdate channels");
     for change in simulation(repo, target, opts.local) {
         println!(
-            "{:<18} {} â†’ {}   {}",
+            "{:<18} {} → {}   {}",
             change.channel, change.before, change.after, change.result
         );
     }
-    println!("\nChecks Â· {}", opts.checks_label());
+    println!("\nChecks · {}", opts.checks_label());
     if opts.dry {
-        println!("Dry run Â· no tag or push");
+        println!("Dry run · no tag or push");
         if !opts.local {
-            println!("Preview destination Â· {} â†’ {}", repo.branch, opts.remote);
+            println!("Preview destination · {} → {}", repo.branch, opts.remote);
         }
         return;
     }
@@ -359,7 +362,7 @@ fn subcommand(args: &[String]) -> Result<(), String> {
         [cmd] if cmd == "act" => checks::run(&git(&["rev-parse", "HEAD"])?, false, true, false),
         [cmd] if cmd == "history" => {
             let pages = github::history(&github::origin()?)?;
-            println!("{}", pages.join("\n\nâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€\n\n"));
+            println!("{}", pages.join("\n\n─────────────────\n\n"));
             Ok(())
         }
         [cmd, name] if cmd == "verify" || cmd == "retry" => {
@@ -376,6 +379,7 @@ fn subcommand(args: &[String]) -> Result<(), String> {
                 github::retry(&repo, &tag, &head)
             }
         }
+        [cmd, rest @ ..] if cmd == "candidate" => candidate::run(rest),
         _ => Err(HELP.into()),
     }
 }
@@ -406,7 +410,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     if matches!(
         args.first().map(String::as_str),
-        Some("act" | "history" | "verify" | "retry")
+        Some("act" | "history" | "verify" | "retry" | "candidate")
     ) {
         return subcommand(args);
     }
@@ -510,7 +514,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ])?;
     }
     if !resume {
-        println!("Tagging {tag}â€¦");
+        println!("Tagging {tag}…");
         create_tag(&tag, &head, &body)?;
     }
     if git(&["rev-parse", "--verify", &format!("{tag_ref}^{{commit}}")])? != head {

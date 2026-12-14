@@ -18,7 +18,7 @@ mod vm;
 mod watch;
 
 use self::deploy::*;
-pub(crate) use self::deploy::{PushOpts, push};
+pub(crate) use self::deploy::{PushOpts, await_kept, push};
 use self::input::*;
 use self::session::*;
 use self::store::*;
