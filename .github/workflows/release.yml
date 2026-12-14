@@ -47,6 +47,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - id: version
         run: |
@@ -56,6 +57,14 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          tag="refs/tags/$GITHUB_REF_NAME"
+          if [ "$(git for-each-ref --format='%(objecttype) %(contents:subject)' "$tag")" = "tag Mio $GITHUB_REF_NAME" ]; then
+            test "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse HEAD)"
+            git for-each-ref --format='%(contents:body)' "$tag" > release-notes.md
+            if grep -q '[^[:space:]]' release-notes.md; then
+              echo "notes=release-notes.md" >> "$GITHUB_OUTPUT"
+            fi
+          fi
 
       - id: build
         uses: ./.github/actions/build-image
@@ -98,7 +107,8 @@ jobs:
             release/root.img
             release/root.chunks
           draft: true
-          generate_release_notes: true
+          body_path: ${{ steps.version.outputs.notes }}
+          generate_release_notes: ${{ steps.version.outputs.notes == '' }}
           prerelease: ${{ contains(steps.version.outputs.version, '-') }}
           fail_on_unmatched_files: true
 
