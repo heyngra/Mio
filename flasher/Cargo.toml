@@ -37,7 +37,7 @@ libc = "0.2"
 i-slint-common = { version = "=1.18.1", features = ["fontconfig-dlopen"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "xz", "encoder"] }

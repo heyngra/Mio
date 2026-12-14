@@ -483,7 +483,7 @@ mod platform {
         );
         Ok((
             desc.BusType == BusTypeUsb,
-            desc.RemovableMedia,
+            desc.RemovableMedia != 0,
             model.trim().to_string(),
         ))
     }
