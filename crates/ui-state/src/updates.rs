@@ -1,11 +1,11 @@
 use std::time::{Duration, Instant};
 
-use mio_update::feed::{Channel, Release, first_summary_lines, is_newer};
+use mio_update::feed::{Channel, Release, is_newer, release_summary};
 use serde_json::json;
 
 pub const STAGE_SETTING: &str = "update_stage";
 pub const PREVIOUS_SETTING: &str = "update_previous";
-pub const NOTE_LINES: usize = 3;
+pub use mio_update::feed::NOTE_LINES;
 pub const CHECK_LIMIT: Duration = Duration::from_secs(45);
 pub const NO_ANSWER: &str = "The update server did not answer";
 
@@ -404,6 +404,8 @@ pub struct Card {
     pub bar: Bar,
     pub fraction: f32,
     pub status: String,
+    pub headline: String,
+    pub intro: String,
     pub bullets: Vec<String>,
     pub bullet_markdown: Vec<String>,
     pub main: &'static str,
@@ -467,12 +469,15 @@ pub fn card(input: &CardInput) -> Card {
         };
     }
     let new = |release: &Release| {
-        let lines = first_summary_lines(&release.notes, NOTE_LINES);
+        let summary = release_summary(&release.notes, NOTE_LINES);
+        let lines = summary.bullets;
         Card {
             look: CardLook::New,
             icon: "download",
             title: format!("Mio {}", release.version),
             sub: crate::fmt::dots([size_text(release.size), released_text(&release.published)]),
+            headline: summary.headline,
+            intro: summary.intro,
             bullets: lines.iter().map(|l| l.plain.clone()).collect(),
             bullet_markdown: lines.into_iter().map(|l| l.inline_markdown).collect(),
             notes: !release.notes.trim().is_empty(),
@@ -642,10 +647,23 @@ mod tests {
     }
 
     #[test]
+    fn headline_keeps_the_version_and_three_bullets() {
+        let mut r = release();
+        r.notes
+            .insert_str(0, "# Movie night\nGrab some popcorn.\n\n");
+        let ready = card(&input(&Phase::Ready, Some(&r)));
+        assert_eq!(ready.title, "Mio 0.5.0");
+        assert_eq!(ready.headline, "Movie night");
+        assert_eq!(ready.intro, "Grab some popcorn.");
+        assert_eq!(ready.bullets, ["Speed menu", "SFTP shares", "Gamepad"]);
+    }
+
+    #[test]
     fn the_card_follows_the_download() {
         let r = release();
         let found = card(&input(&Phase::Found, Some(&r)));
         assert_eq!(found.title, "Mio 0.5.0");
+        assert!(found.headline.is_empty());
         assert_eq!(found.sub, "412 MB, released 12 Nov 2026");
         assert_eq!(found.bullets, ["Speed menu", "SFTP shares", "Gamepad"]);
         assert_eq!(found.main, "", "it downloads on its own");

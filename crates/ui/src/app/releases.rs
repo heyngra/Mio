@@ -665,6 +665,8 @@ impl App {
             },
             fraction: c.fraction,
             status: c.status.as_str().into(),
+            headline: c.headline.as_str().into(),
+            intro: c.intro.as_str().into(),
             bullets: ModelRc::new(VecModel::from(
                 c.bullets
                     .iter()

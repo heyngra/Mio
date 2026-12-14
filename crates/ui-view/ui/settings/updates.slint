@@ -12,6 +12,8 @@ export struct UpdateCard {
     bar: int,
     fraction: float,
     status: string,
+    headline: string,
+    intro: string,
     bullets: [styled-text],
     main: string,
     main-icon: image,
@@ -114,8 +116,32 @@ export component UpdatesHeader inherits VerticalLayout {
                     vertical-alignment: center;
                 }
             }
-            if root.card.bullets.length > 0: VerticalLayout {
+            if root.card.headline != "" || root.card.intro != "" || root.card.bullets.length > 0: VerticalLayout {
                 padding-top: 20px;
+                if root.card.headline != "": VerticalLayout {
+                    padding-bottom: root.card.intro != "" || root.card.bullets.length > 0 ? 6px : 0px;
+                    Text {
+                        text: root.card.headline;
+                        color: Theme.text;
+                        font-size: 19px;
+                        font-weight: 600;
+                        height: 27px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                if root.card.intro != "": VerticalLayout {
+                    padding-bottom: root.card.bullets.length > 0 ? 8px : 0px;
+                    Text {
+                        text: root.card.intro;
+                        color: Theme.text;
+                        font-size: Theme.font;
+                        wrap: word-wrap;
+                        max-lines: 3;
+                        overflow: elide;
+                        height: min(self.preferred-height, 72px);
+                    }
+                }
                 for line in root.card.bullets: HorizontalLayout {
                     height: 27px;
                     spacing: 8px;

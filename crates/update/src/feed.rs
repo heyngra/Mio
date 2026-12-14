@@ -4,6 +4,7 @@ use serde::Deserialize;
 pub const FEED: &str = "https://api.github.com/repos/heyngra/Mio";
 pub const FEED_SETTING: &str = "update_feed";
 pub const CHANNEL_SETTING: &str = "update_channel";
+pub const NOTE_LINES: usize = 3;
 const LISTED: usize = 30;
 pub const BUNDLE: [&str; 5] = [
     "manifest.json",
@@ -289,18 +290,33 @@ pub struct SummaryLine {
     pub plain: String,
 }
 
-pub fn first_summary_lines(notes: &str, max: usize) -> Vec<SummaryLine> {
-    crate::markdown::parse(notes)
-        .into_iter()
+pub struct ReleaseSummary {
+    pub headline: String,
+    pub intro: String,
+    pub bullets: Vec<SummaryLine>,
+}
+
+pub fn release_summary(notes: &str, max: usize) -> ReleaseSummary {
+    use crate::markdown::BlockKind;
+
+    let mut blocks = crate::markdown::parse(notes).into_iter().peekable();
+    let headline = blocks
+        .next_if(|b| b.kind == BlockKind::Heading1)
+        .map(|b| b.plain.split_whitespace().collect::<Vec<_>>().join(" "))
+        .unwrap_or_default();
+    let intro = blocks
+        .next_if(|b| b.kind == BlockKind::Paragraph && !b.plain.trim_start().starts_with('•'))
+        .map(|b| b.plain.trim().to_owned())
+        .unwrap_or_default();
+    let bullets = blocks
         .filter(|b| {
-            !matches!(
+            matches!(
                 b.kind,
-                crate::markdown::BlockKind::Heading1
-                    | crate::markdown::BlockKind::Heading2
-                    | crate::markdown::BlockKind::Heading3
-                    | crate::markdown::BlockKind::Code
-                    | crate::markdown::BlockKind::Rule
-            )
+                BlockKind::Bullet
+                    | BlockKind::Ordered
+                    | BlockKind::TaskChecked
+                    | BlockKind::TaskUnchecked
+            ) || (b.kind == BlockKind::Paragraph && b.plain.trim_start().starts_with('•'))
         })
         .flat_map(|b| {
             let plain_lines: Vec<String> = b
@@ -337,7 +353,16 @@ pub fn first_summary_lines(notes: &str, max: usize) -> Vec<SummaryLine> {
             }
         })
         .take(max)
-        .collect()
+        .collect();
+    ReleaseSummary {
+        headline,
+        intro,
+        bullets,
+    }
+}
+
+pub fn first_summary_lines(notes: &str, max: usize) -> Vec<SummaryLine> {
+    release_summary(notes, max).bullets
 }
 
 pub fn first_lines(notes: &str, max: usize) -> Vec<String> {
@@ -523,6 +548,45 @@ mod tests {
         let text = "ID=debian\nIMAGE_VERSION=\"0.4.2\"\n";
         assert_eq!(version_in(text).as_deref(), Some("0.4.2"));
         assert_eq!(version_in("ID=debian\n"), None);
+    }
+
+    #[test]
+    fn card_intro_is_optional_and_separate_from_list_items() {
+        let notes = "# Oh god!\nFinally a new update! A lot has changed,\nbut most importantly...\n\nMore details.\n\n## Changes\n- One\n- Two\n- Three\n- Four";
+        let summary = release_summary(notes, NOTE_LINES);
+        assert_eq!(summary.headline, "Oh god!");
+        assert_eq!(
+            summary.intro,
+            "Finally a new update! A lot has changed, but most importantly..."
+        );
+        assert_eq!(first_lines(notes, NOTE_LINES), ["One", "Two", "Three"]);
+        let plain = release_summary("Just **one** paragraph.", NOTE_LINES);
+        assert_eq!(plain.intro, "Just one paragraph.");
+        assert!(plain.headline.is_empty() && plain.bullets.is_empty());
+        assert_eq!(
+            first_lines("• Still a bullet", NOTE_LINES),
+            ["Still a bullet"]
+        );
+    }
+
+    #[test]
+    fn only_a_leading_title_becomes_the_card_headline() {
+        let summary = release_summary(
+            "\n# **Movie night** is back!\n\n## Changes\n- One\n- Two\n- Three\n- Four",
+            NOTE_LINES,
+        );
+        assert_eq!(summary.headline, "Movie night is back!");
+        assert_eq!(summary.bullets.len(), 3);
+        assert_eq!(summary.bullets[0].plain, "One");
+        assert_eq!(summary.bullets[2].plain, "Three");
+        assert!(
+            release_summary("## What's new\n- One\n# Later", NOTE_LINES)
+                .headline
+                .is_empty()
+        );
+        let title = release_summary("# Just a title", NOTE_LINES);
+        assert_eq!(title.headline, "Just a title");
+        assert!(title.bullets.is_empty());
     }
 
     #[test]
