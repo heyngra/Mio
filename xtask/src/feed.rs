@@ -74,6 +74,7 @@ fn load(bundle: &std::path::Path, version: Option<String>) -> Result<Release, St
     })?;
     let mut manifest: Value = serde_json::from_slice(&text)
         .map_err(|e| format!("{} is not valid: {e}", path.display()))?;
+    let original = version.is_none() && bundle.join("manifest.sig").is_file();
     let version = version.unwrap_or_else(|| manifest["version"].as_str().unwrap_or("").to_owned());
     if version.is_empty() {
         return Err("the bundle has no version; pass --version".into());
@@ -91,8 +92,16 @@ fn load(bundle: &std::path::Path, version: Option<String>) -> Result<Release, St
             sizes.push((name, meta.len()));
         }
     }
-    let manifest = manifest.to_string().into_bytes();
-    let signature = sign(&manifest)?;
+    let (manifest, signature) = if original {
+        (
+            text,
+            Some(std::fs::read(bundle.join("manifest.sig")).map_err(|e| e.to_string())?),
+        )
+    } else {
+        let body = manifest.to_string().into_bytes();
+        let sig = sign(&body)?;
+        (body, sig)
+    };
     if let Some(signature) = &signature {
         sizes.push(("manifest.sig", signature.len() as u64));
     }
@@ -148,5 +157,22 @@ pub fn run(args: &[String]) -> Result<(), String> {
             last = now;
             println!("root.img: {} MiB sent", now >> 20);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn unchanged_version_keeps_signed_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = b"{ \"version\": \"0.1.1-beta.1\" }\n";
+        for name in FILES {
+            std::fs::write(dir.path().join(name), body).unwrap();
+        }
+        std::fs::write(dir.path().join("manifest.sig"), b"original").unwrap();
+        let release = load(dir.path(), None).unwrap();
+        assert_eq!(release.manifest, body);
+        assert_eq!(release.signature.unwrap(), b"original");
     }
 }
