@@ -180,7 +180,7 @@ pub(crate) fn stale(show: &Show, now: i64) -> bool {
 }
 
 pub(crate) fn episodes_stale(show: &Show, now: i64) -> bool {
-    episodes_due(show, now) || titles_owed(show, now)
+    episodes_due(show, now) || jikan_owed(show, now)
 }
 
 pub(crate) fn episodes_due(show: &Show, now: i64) -> bool {
@@ -191,8 +191,8 @@ pub(crate) fn episodes_due(show: &Show, now: i64) -> bool {
         || aired_since(show, show.episodes_at, EPISODES_GRACE, now)
 }
 
-pub(crate) fn titles_from_page(show: &Show) -> u32 {
-    if show.fillers_at == 0 || !show.jikan_checked {
+pub(crate) fn jikan_from_page(show: &Show) -> u32 {
+    if show.fillers_at == 0 || !show.jikan_details_checked {
         return 1;
     }
     show.episode_info.keys().max().map_or(1, |last| {
@@ -200,13 +200,13 @@ pub(crate) fn titles_from_page(show: &Show) -> u32 {
     })
 }
 
-pub(crate) fn titles_owed(show: &Show, now: i64) -> bool {
-    let named = |n| show.episode(n).is_some_and(|e| !e.title.is_empty());
+pub(crate) fn jikan_owed(show: &Show, now: i64) -> bool {
+    let incomplete = |e: &EpisodeInfo| e.title.is_empty() || e.synopsis.is_empty();
     let missing = match show.known_episodes() {
-        Some(count) => !(1..=count).all(named),
-        None => show.episode_info.values().any(|e| e.title.is_empty()),
+        Some(count) => (1..=count).any(|n| show.episode(n).is_none_or(incomplete)),
+        None => show.episode_info.values().any(incomplete),
     };
-    (missing && !show.jikan_checked || fillers_owed(show, now))
+    (missing && !show.jikan_details_checked || fillers_owed(show, now))
         && !show.is_movie()
         && show.mal_id().is_some()
         && now - show.jikan_tried >= TITLES_RETRY
@@ -242,19 +242,29 @@ fn room(episodes: &BTreeMap<u32, EpisodeInfo>, count: Option<u32>) -> impl Fn(u3
     move |number| count.map_or(open, |count| number <= count)
 }
 
-pub(crate) fn fill_titles(
+pub(crate) fn fill_jikan_text(
     episodes: &mut BTreeMap<u32, EpisodeInfo>,
-    titles: BTreeMap<u32, String>,
+    marks: BTreeMap<u32, crate::jikan::Mark>,
     count: Option<u32>,
 ) {
     let room = room(episodes, count);
-    for (number, title) in titles {
+    for (number, mark) in marks {
+        if mark.title.is_none() && mark.synopsis.is_none() {
+            continue;
+        }
         if !episodes.contains_key(&number) && !room(number) {
             continue;
         }
         let info = episodes.entry(number).or_default();
-        if info.title.is_empty() {
+        if info.title.is_empty()
+            && let Some(title) = mark.title
+        {
             info.title = title;
+        }
+        if info.synopsis.is_empty()
+            && let Some(synopsis) = mark.synopsis
+        {
+            info.synopsis = synopsis;
         }
     }
 }
@@ -305,7 +315,7 @@ pub(crate) fn carry_over(show: &mut Show, old: Show) {
     show.episodes_at = old.episodes_at;
     show.kitsu_checked = old.kitsu_checked;
     show.stills_checked = old.stills_checked;
-    show.jikan_checked = old.jikan_checked;
+    show.jikan_details_checked = old.jikan_details_checked;
     show.jikan_tried = old.jikan_tried;
     show.fillers_at = old.fillers_at;
     if show.mappings.is_empty() {

@@ -23,6 +23,8 @@ pub(super) struct EpisodeEntry {
     #[serde(default)]
     pub title_romanji: Option<String>,
     #[serde(default)]
+    pub synopsis: Option<String>,
+    #[serde(default)]
     pub filler: Option<bool>,
     #[serde(default)]
     pub recap: Option<bool>,

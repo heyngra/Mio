@@ -16,7 +16,7 @@ use crate::episodes::named;
 use crate::gate::Gate;
 use crate::http::Offline;
 use crate::matching::Candidate;
-use crate::model::Show;
+use crate::model::{Show, fix_quotes, plain_description};
 use crate::pace::{Pacer, Priority};
 pub use convert::aired_episode;
 use convert::{aired_days, candidate, characters, episode_at, extended, show, slots};
@@ -51,6 +51,7 @@ pub(crate) fn gives_up(error: &anyhow::Error) -> bool {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Mark {
     pub title: Option<String>,
+    pub synopsis: Option<String>,
     pub filler: bool,
     pub recap: bool,
 }
@@ -170,7 +171,7 @@ impl Jikan {
         Ok(out)
     }
 
-    pub fn episode_titles(&mut self, mal_id: i64, first_page: u32) -> Result<BTreeMap<u32, Mark>> {
+    pub fn episode_details(&mut self, mal_id: i64, first_page: u32) -> Result<BTreeMap<u32, Mark>> {
         let mut titles = BTreeMap::new();
         let first_page = first_page.max(1);
         for page in first_page..first_page + EPISODE_PAGES {
@@ -185,6 +186,11 @@ impl Jikan {
                     .find_map(|t| t.as_deref().and_then(named));
                 let mark = Mark {
                     title,
+                    synopsis: e
+                        .synopsis
+                        .as_deref()
+                        .map(|text| plain_description(&fix_quotes(text)))
+                        .filter(|text| !text.is_empty()),
                     filler: e.filler.unwrap_or(false),
                     recap: e.recap.unwrap_or(false),
                 };
@@ -480,7 +486,7 @@ mod tests {
             200,
             include_str!("../../testdata/jikan-episodes.json"),
         )]);
-        let titles = client(url).episode_titles(36999, 1).unwrap();
+        let titles = client(url).episode_details(36999, 1).unwrap();
         assert_eq!(
             titles
                 .into_iter()
@@ -518,12 +524,12 @@ mod tests {
             (
                 "/anime/21/episodes?page=1",
                 200,
-                r#"{"pagination":{"last_visible_page":2,"has_next_page":true},"data":[{"mal_id":1,"title":"I'm Luffy!","title_romanji":"Ore wa Luffy!","filler":false,"recap":false}]}"#,
+                r#"{"pagination":{"last_visible_page":2,"has_next_page":true},"data":[{"mal_id":1,"title":"I'm Luffy!","title_romanji":"Ore wa Luffy!","synopsis":"<p>The crew sets sail.</p> (Source: Example)","filler":false,"recap":false}]}"#,
             ),
             (
                 "/anime/21/episodes?page=2",
                 200,
-                r#"{"pagination":{"last_visible_page":2,"has_next_page":false},"data":[{"mal_id":101,"title":"Reverse Mountain","title_romanji":null,"filler":true,"recap":false}]}"#,
+                r#"{"pagination":{"last_visible_page":2,"has_next_page":false},"data":[{"mal_id":101,"title":"Reverse Mountain","title_romanji":null,"synopsis":"  ","filler":true,"recap":false}]}"#,
             ),
             (
                 "/anime/21/episodes?page=3",
@@ -531,9 +537,11 @@ mod tests {
                 r#"{"data":[{"mal_id":201,"title":"Never asked"}]}"#,
             ),
         ]);
-        let titles = client(url).episode_titles(21, 1).unwrap();
+        let titles = client(url).episode_details(21, 1).unwrap();
         assert_eq!(titles.keys().copied().collect::<Vec<_>>(), [1, 101]);
         assert_eq!(titles[&101].title.as_deref(), Some("Reverse Mountain"));
+        assert_eq!(titles[&1].synopsis.as_deref(), Some("The crew sets sail."));
+        assert_eq!(titles[&101].synopsis, None);
         assert!(titles[&101].filler && !titles[&1].filler);
     }
 
@@ -543,11 +551,11 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut jikan = client(format!("http://{}/v4", listener.local_addr().unwrap()));
         let started = Instant::now();
-        assert!(jikan.episode_titles(36999, 1).is_err());
+        assert!(jikan.episode_details(36999, 1).is_err());
         assert!(started.elapsed() < JIKAN_WAIT * 4);
         assert!(jikan.gate.jikan_resting());
         let again = Instant::now();
-        assert!(jikan.episode_titles(36999, 1).is_err());
+        assert!(jikan.episode_details(36999, 1).is_err());
         assert!(again.elapsed() < JIKAN_WAIT / 2);
     }
 

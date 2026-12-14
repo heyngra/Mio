@@ -725,17 +725,17 @@ impl Worker {
             }
         }
         for show in merged {
-            if let Some(mal) = show.mal_id().filter(|_| titles_owed(&show, now)) {
+            if let Some(mal) = show.mal_id().filter(|_| jikan_owed(&show, now)) {
                 let answer = self
                     .jikan
-                    .episode_titles(mal, cache::titles_from_page(&show));
-                self.take_titles(show, answer, now);
+                    .episode_details(mal, cache::jikan_from_page(&show));
+                self.take_jikan_details(show, answer, now);
             }
         }
         Ok(())
     }
 
-    fn take_titles(
+    fn take_jikan_details(
         &mut self,
         mut show: Show,
         answer: anyhow::Result<BTreeMap<u32, jikan::Mark>>,
@@ -746,17 +746,13 @@ impl Worker {
             Ok(marks) => {
                 let count = show.known_episodes();
                 cache::fill_marks(&mut show.episode_info, &marks, count);
-                let titles = marks
-                    .into_iter()
-                    .filter_map(|(n, m)| Some((n, m.title?)))
-                    .collect();
-                fill_titles(&mut show.episode_info, titles, count);
-                show.jikan_checked = true;
+                fill_jikan_text(&mut show.episode_info, marks, count);
+                show.jikan_details_checked = true;
                 show.fillers_at = now;
                 (self.deliver)(Event::Updated(Arc::new(show.clone())));
             }
             Err(e) => eprintln!(
-                "mio: no Jikan episode titles for AniList {}: {e:#}",
+                "mio: no Jikan episode details for AniList {}: {e:#}",
                 show.id
             ),
         }
@@ -778,8 +774,12 @@ impl Worker {
                 if !found.mappings.is_empty() {
                     show.mappings = found.mappings;
                 }
+                let mut prior_synopses = Vec::new();
                 for (number, info) in found.list {
                     let old = show.episode_info.remove(&number).unwrap_or_default();
+                    if info.synopsis.is_empty() && !old.synopsis.is_empty() {
+                        prior_synopses.push((number, old.synopsis));
+                    }
                     show.episode_info.insert(
                         number,
                         EpisodeInfo {
@@ -801,10 +801,17 @@ impl Worker {
                 }
                 let count = show.known_episodes();
                 fill_from_kitsu(&mut show.episode_info, found.kitsu, count);
+                for (number, synopsis) in prior_synopses {
+                    if let Some(info) = show.episode_info.get_mut(&number)
+                        && info.synopsis.is_empty()
+                    {
+                        info.synopsis = synopsis;
+                    }
+                }
                 show.episodes_at = now;
                 show.kitsu_checked = true;
                 show.stills_checked = true;
-                show.jikan_checked = false;
+                show.jikan_details_checked = false;
             }
             Err(e) if is_offline(&e) => return Err(Stop::Offline),
             Err(e) => {

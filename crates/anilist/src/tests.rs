@@ -157,18 +157,19 @@ fn jikan_titles_fill_a_show_ani_zip_and_kitsu_know_nothing_about() {
         panic!("the merge stopped");
     };
     assert!(show.episode_info.is_empty());
-    assert!(titles_owed(&show, now));
+    assert!(jikan_owed(&show, now));
     assert!(!episodes_due(&show, now));
     assert!(episodes_stale(&show, now));
     let titles = (1..=7).map(|n| {
         let mark = crate::jikan::Mark {
             title: Some(format!("Koyomi Reverse, Part {n}")),
+            synopsis: None,
             filler: n == 3,
             recap: false,
         };
         (n, mark)
     });
-    let show = worker.take_titles(show, Ok(titles.collect()), now);
+    let show = worker.take_jikan_details(show, Ok(titles.collect()), now);
     assert_eq!(show.episode_info.len(), 6);
     assert_eq!(show.episode(1).unwrap().title, "Koyomi Reverse, Part 1");
     assert_eq!(show.episode(6).unwrap().title, "Koyomi Reverse, Part 6");
@@ -178,6 +179,57 @@ fn jikan_titles_fill_a_show_ani_zip_and_kitsu_know_nothing_about() {
     let saved: Show = load(&*store, &show_blob(100815)).unwrap();
     assert_eq!(saved.episode_info, show.episode_info);
     assert!(!episodes_stale(&saved, now + TITLES_RETRY * 2));
+}
+
+#[test]
+fn jikan_fills_cached_synopsis_gaps_and_keeps_provider_precedence() {
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+    let (mut worker, events) = worker(store);
+    let now = now();
+    let mut show: Show = serde_json::from_value(serde_json::json!({
+        "id": 100815, "id_mal": 36999, "format": "TV", "status": "FINISHED",
+        "episodes": 3, "episodes_at": now, "fillers_at": now - TITLES_RETRY,
+        "jikan_checked": true, "jikan_tried": now,
+        "episode_info": {
+            "1": {"title": "Part One", "synopsis": "From ani.zip."},
+            "2": {"title": "Part Two"},
+            "3": {"title": "Part Three"}
+        }
+    }))
+    .unwrap();
+    assert!(episodes_stale(&show, now));
+    assert_eq!(jikan_from_page(&show), 1);
+    let marks = (1..=4)
+        .map(|n| {
+            let mark = crate::jikan::Mark {
+                synopsis: Some(format!("Jikan synopsis {n}.")),
+                ..Default::default()
+            };
+            (n, mark)
+        })
+        .collect();
+    show = worker.take_jikan_details(show, Ok(marks), now);
+    assert_eq!(show.episode(1).unwrap().synopsis, "From ani.zip.");
+    assert_eq!(show.episode(2).unwrap().synopsis, "Jikan synopsis 2.");
+    assert!(show.episode(4).is_none());
+    assert!(matches!(events.try_recv().unwrap(), Event::Updated(s)
+        if s.episode(2).unwrap().synopsis == "Jikan synopsis 2."));
+
+    let mut found = empty_anizip();
+    found.list = BTreeMap::from([(2, EpisodeInfo::default()), (3, EpisodeInfo::default())]);
+    found.kitsu = BTreeMap::from([(
+        3,
+        EpisodeInfo {
+            synopsis: "From Kitsu.".into(),
+            ..Default::default()
+        },
+    )]);
+    let show = worker
+        .merge_episodes(show, Ok(found), now + 1)
+        .ok()
+        .unwrap();
+    assert_eq!(show.episode(2).unwrap().synopsis, "Jikan synopsis 2.");
+    assert_eq!(show.episode(3).unwrap().synopsis, "From Kitsu.");
 }
 
 #[test]
@@ -205,12 +257,12 @@ fn a_silent_jikan_keeps_what_ani_zip_and_kitsu_gave_and_is_asked_again_later() {
         panic!("the merge stopped");
     };
     assert_eq!(show.episode(2).unwrap().title, "Koyomi Reverse Sono Ni");
-    let show = worker.take_titles(show, Err(anyhow::anyhow!("Jikan did not answer")), now);
+    let show = worker.take_jikan_details(show, Err(anyhow::anyhow!("Jikan did not answer")), now);
     assert!(events.try_recv().is_err());
     let saved: Show = load(&*store, &show_blob(100815)).unwrap();
     assert_eq!(saved.episode(1).unwrap().synopsis, "Koyomi meets himself.");
     assert_eq!(saved.episode(1).unwrap().image, "https://tvdb/1");
-    assert!(!saved.jikan_checked);
+    assert!(!saved.jikan_details_checked);
     assert!(!episodes_stale(&show, now + 60));
     assert!(episodes_stale(&saved, now + TITLES_RETRY));
     assert!(!episodes_due(&saved, now + TITLES_RETRY));
@@ -1044,14 +1096,14 @@ fn a_filler_recheck_starts_at_the_page_of_the_newest_episode() {
         episode_info: episodes(1150),
         ..Show::default()
     };
-    assert_eq!(titles_from_page(&show), 1);
+    assert_eq!(jikan_from_page(&show), 1);
     show.fillers_at = 100;
-    show.jikan_checked = true;
-    assert_eq!(titles_from_page(&show), 12);
+    show.jikan_details_checked = true;
+    assert_eq!(jikan_from_page(&show), 12);
     show.episode_info = episodes(100);
-    assert_eq!(titles_from_page(&show), 1);
+    assert_eq!(jikan_from_page(&show), 1);
     show.episode_info = episodes(101);
-    assert_eq!(titles_from_page(&show), 2);
+    assert_eq!(jikan_from_page(&show), 2);
 }
 
 #[test]

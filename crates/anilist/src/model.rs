@@ -81,7 +81,8 @@ pub struct Show {
     pub episodes_at: i64,
     pub kitsu_checked: bool,
     pub stills_checked: bool,
-    pub jikan_checked: bool,
+    pub jikan_details_checked: bool,
+    #[serde(rename = "jikan_details_tried")]
     pub jikan_tried: i64,
     pub fillers_at: i64,
     pub next_episode: Option<u32>,
@@ -319,22 +320,25 @@ impl Show {
             self.episodes_at = other.episodes_at;
             self.kitsu_checked = other.kitsu_checked;
             self.stills_checked = other.stills_checked;
-            self.jikan_checked = other.jikan_checked;
+            self.jikan_details_checked = other.jikan_details_checked;
         } else {
-            let titled = other
+            let described = other
                 .episode_info
                 .iter()
-                .filter(|(_, i)| !i.title.is_empty());
-            for (number, info) in titled {
+                .filter(|(_, i)| !i.title.is_empty() || !i.synopsis.is_empty());
+            for (number, info) in described {
                 let ours = self.episode_info.entry(*number).or_default();
                 if ours.title.is_empty() {
                     ours.title = info.title.clone();
+                }
+                if ours.synopsis.is_empty() {
+                    ours.synopsis = info.synopsis.clone();
                 }
             }
         }
         if other.jikan_tried > self.jikan_tried {
             self.jikan_tried = other.jikan_tried;
-            self.jikan_checked = other.jikan_checked;
+            self.jikan_details_checked = other.jikan_details_checked;
         }
         if other.fillers_at > self.fillers_at {
             self.fillers_at = other.fillers_at;
@@ -551,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn episode_titles_fetched_later_reach_a_fresher_copy() {
+    fn episode_details_fetched_later_reach_a_fresher_copy() {
         let shown = Show {
             id: 1,
             full: true,
@@ -572,17 +576,19 @@ mod tests {
         assert_eq!(merged.episodes_at, 25);
         assert_eq!(merged.fetched_at, 30);
 
-        let titles = Show {
+        let mut details = Show {
             jikan_tried: 40,
-            jikan_checked: true,
+            jikan_details_checked: true,
             episode_info: titled(&[(1, "Start"), (2, "Middle"), (3, "End")]),
             ..episodes.clone()
         };
-        let merged = merged.with_news(&titles).unwrap();
+        details.episode_info.get_mut(&2).unwrap().synopsis = "The middle.".into();
+        let merged = merged.with_news(&details).unwrap();
         assert_eq!(merged.episode(2).unwrap().title, "Middle");
+        assert_eq!(merged.episode(2).unwrap().synopsis, "The middle.");
         assert_eq!(merged.episode(3).unwrap().title, "End");
-        assert!(merged.jikan_checked);
-        assert!(merged.with_news(&titles).is_none());
+        assert!(merged.jikan_details_checked);
+        assert!(merged.with_news(&details).is_none());
     }
 
     #[test]
