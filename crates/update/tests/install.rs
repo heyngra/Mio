@@ -380,16 +380,21 @@ fn serve_feed(b: &Bundle, tag: &str) -> String {
         .map(|(k, v)| (format!("dl/{k}"), v.clone()))
         .collect();
     files.insert("releases/latest".into(), release_json(&base, b, tag));
+    let listed: serde_json::Value = serde_json::from_slice(&release_json(&base, b, tag)).unwrap();
+    files.insert(
+        "releases?per_page=30".into(),
+        serde_json::json!([listed]).to_string().into_bytes(),
+    );
     serve_on(listener, files, HashMap::new());
     base
 }
 
 #[test]
 fn the_feed_finds_the_latest_release_and_its_bundle() {
-    use mio_update::feed::{Feed, GitHub};
+    use mio_update::feed::{Channel, Feed, GitHub};
     let b = bundle(1 << 20, false, false);
     let base = serve_feed(&b, "v9.9.9");
-    let release = GitHub::new(Some(&base)).latest().unwrap();
+    let release = GitHub::new(Some(&base)).latest(Channel::Stable).unwrap();
     assert_eq!(release.version, "9.9.9");
     assert_eq!(release.published, "2026-11-12");
     assert_eq!(release.notes, "- Speed menu\n- SFTP shares");
@@ -400,6 +405,26 @@ fn the_feed_finds_the_latest_release_and_its_bundle() {
     );
     let manifest = mio_update::fetch_manifest(&release.base, None).unwrap();
     assert_eq!(manifest.version, "9.9.9");
+    let listed = GitHub::new(Some(&base)).latest(Channel::Beta).unwrap();
+    assert_eq!(
+        listed, release,
+        "the beta channel takes stable releases too"
+    );
+}
+
+#[test]
+fn a_pre_release_reaches_only_the_channels_that_take_it() {
+    use mio_update::feed::{Channel, Feed, GitHub};
+    let b = bundle(1 << 20, false, false);
+    let base = serve_feed(&b, "v9.9.9-beta.1");
+    let feed = GitHub::new(Some(&base));
+    assert_eq!(feed.latest(Channel::Beta).unwrap().version, "9.9.9-beta.1");
+    assert!(feed.latest(Channel::Stable).is_err());
+    let err = feed.latest(Channel::Candidate).unwrap_err();
+    assert_eq!(
+        mio_update::feed::reason(&err),
+        "The feed has no release candidate"
+    );
 }
 
 #[test]

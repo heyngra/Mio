@@ -84,12 +84,16 @@ impl App {
     }
 
     pub(super) fn setting_chosen(&mut self, item: Item, index: usize) {
+        let channel = self.prefs.update_channel;
         crate::settings::choose(item, index, &mut self.prefs);
         self.apply_prefs_to_player();
         self.apply_night_light(true);
         self.save_prefs();
         if item == Item::HiddenShows {
             self.rebuild_library();
+        }
+        if self.prefs.update_channel != channel {
+            self.update_channel_changed();
         }
         self.sync_settings();
     }

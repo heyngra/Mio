@@ -102,9 +102,19 @@ fn send_file(
         .unwrap_or("")
         .trim_start_matches('/');
     if let Some(feed) = feed {
-        match name {
+        match name.split('?').next().unwrap_or_default() {
             "releases/latest" => {
                 let json = feed.json(&format!("http://{host}"));
+                return reply(
+                    &mut stream,
+                    "200 OK",
+                    "Content-Type: application/json
+",
+                    json.as_bytes(),
+                );
+            }
+            "releases" => {
+                let json = format!("[{}]", feed.json(&format!("http://{host}")));
                 return reply(
                     &mut stream,
                     "200 OK",

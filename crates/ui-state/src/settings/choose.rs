@@ -3,6 +3,7 @@ use crate::nightlight::{Schedule, hours, hours_text};
 use crate::prefs::{COUNTDOWNS, OpenEpisode, Prefs, Smoothing, VOLUME_STEPS, countdown_text};
 use crate::tracks::{LANGUAGES, language};
 use crate::tune::{BOOSTS, SPEEDS, SubBack, boost_text, speed_text};
+use mio_update::feed::Channel;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Choices {
@@ -123,6 +124,14 @@ pub fn choices(item: Item, prefs: &Prefs) -> Option<Choices> {
             labels: BOOSTS.map(boost_text).to_vec(),
             current: BOOSTS.iter().position(|b| *b >= prefs.boost).unwrap_or(0),
         },
+        Item::UpdateChannel => Choices {
+            title: "Update channel",
+            labels: Channel::ALL.iter().map(|c| c.label().to_owned()).collect(),
+            current: Channel::ALL
+                .iter()
+                .position(|c| *c == prefs.update_channel)
+                .unwrap_or(0),
+        },
         _ => return None,
     })
 }
@@ -190,6 +199,11 @@ pub fn choose(item: Item, index: usize, prefs: &mut Prefs) {
                 prefs.night.end = m;
             }
         }
+        Item::UpdateChannel => {
+            if let Some(c) = Channel::ALL.get(index) {
+                prefs.update_channel = *c;
+            }
+        }
         _ => {}
     }
 }
@@ -214,6 +228,7 @@ mod tests {
             Item::NightSchedule,
             Item::NightFrom,
             Item::NightTo,
+            Item::UpdateChannel,
         ] {
             let offered = choices(item, &prefs).unwrap();
             let last = offered.labels.len() - 1;
@@ -225,6 +240,7 @@ mod tests {
         assert_eq!(prefs.countdown, None);
         assert_eq!(prefs.subtitle_language.as_deref(), Some("tr"));
         assert_eq!((prefs.volume_step, prefs.boost), (10, 300));
+        assert_eq!(prefs.update_channel, Channel::Beta);
     }
 
     #[test]

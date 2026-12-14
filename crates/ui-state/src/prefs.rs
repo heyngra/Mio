@@ -5,6 +5,7 @@ use crate::tune::{
 };
 use mio_anilist::TitleLanguage;
 use mio_store::Store;
+use mio_update::feed::{CHANNEL_SETTING, Channel};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Prefs {
@@ -49,6 +50,7 @@ pub struct Prefs {
     pub guess_chapters: bool,
     pub update_check: bool,
     pub update_download: bool,
+    pub update_channel: Channel,
     pub night: NightLight,
     pub clock_24h: bool,
 }
@@ -168,6 +170,7 @@ impl Default for Prefs {
             guess_chapters: false,
             update_check: true,
             update_download: true,
+            update_channel: Channel::Stable,
             night: NightLight::default(),
             clock_24h: true,
         }
@@ -358,6 +361,9 @@ impl Prefs {
             sub_back: get("sub_back")
                 .and_then(|v| SubBack::ALL.into_iter().find(|b| b.id() == v))
                 .unwrap_or(defaults.sub_back),
+            update_channel: get(CHANNEL_SETTING)
+                .and_then(|v| Channel::from_id(&v))
+                .unwrap_or(defaults.update_channel),
             ..prefs
         }
     }
@@ -391,6 +397,7 @@ impl Prefs {
         put("open_episode", self.open_episode.id().to_owned());
         put("frame_sync", self.smoothing.id().to_owned());
         put("files_sort", self.files_sort.id().to_owned());
+        put(CHANNEL_SETTING, self.update_channel.id().to_owned());
         put(
             "hidden_shows",
             serde_json::to_string(&self.hidden).unwrap_or_default(),

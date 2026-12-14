@@ -327,7 +327,7 @@ fn pad_callout(id: usize, index: usize, page: &PadPage) -> PadCallout {
 fn update_groups(view: &SettingsView) -> Vec<(&'static str, Vec<Item>)> {
     let mut stick = vec![Item::UpdateVersion];
     if view.updates.updatable {
-        stick.extend([Item::UpdateCheck, Item::UpdateDownload]);
+        stick.extend([Item::UpdateCheck, Item::UpdateDownload, Item::UpdateChannel]);
     }
     if view.updates.previous.is_some() {
         stick.push(Item::UpdatePrevious);
@@ -1037,6 +1037,11 @@ impl SettingsState {
                 "download",
                 "Download automatically",
                 view.prefs.update_download,
+            ),
+            Item::UpdateChannel => row.link(
+                "layers",
+                "Update channel",
+                view.prefs.update_channel.label(),
             ),
             Item::UpdatePrevious => PageRow {
                 icon: "history",

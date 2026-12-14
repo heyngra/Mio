@@ -355,6 +355,7 @@ mod tests {
                 Item::UpdateVersion,
                 Item::UpdateCheck,
                 Item::UpdateDownload,
+                Item::UpdateChannel,
                 Item::UpdateFeed,
             ]
         );
@@ -364,6 +365,8 @@ mod tests {
         assert_eq!(rows[0].title, "Mio version");
         assert_eq!(rows[0].value, "0.4.2");
         assert_eq!(rows[0].button, "Check now");
+        assert_eq!(rows[3].title, "Update channel");
+        assert_eq!(rows[3].value, "Stable");
         assert_eq!(
             state.activate(0, &mut prefs),
             Some(Outcome::Action(Action::Update(UpdateAction::Button(
@@ -372,6 +375,10 @@ mod tests {
         );
         assert_eq!(state.activate(3, &mut prefs), Some(Outcome::PrefsChanged));
         assert!(!prefs.update_check);
+        assert_eq!(
+            state.activate(5, &mut prefs),
+            Some(Outcome::Choose(Item::UpdateChannel))
+        );
 
         let single = UpdatesView {
             running: "0.4.2".into(),
@@ -399,7 +406,7 @@ mod tests {
             developer: true,
             ..view(&prefs, &[])
         });
-        state.nav.select(3);
+        state.nav.select(4);
         assert_eq!(state.items[state.nav.index()], Item::UpdateFeed);
         let found = UpdatesView {
             card: Card {
@@ -690,6 +697,7 @@ mod tests {
             guess_chapters: true,
             update_check: false,
             update_download: false,
+            update_channel: mio_update::feed::Channel::Candidate,
             night: crate::nightlight::NightLight {
                 on: true,
                 warmth: 70,
@@ -717,9 +725,11 @@ mod tests {
         assert_eq!(prefs.boost, crate::tune::BOOST_MAX);
         store.set_setting("upnext_countdown", "7").unwrap();
         store.set_setting("open_episode", "later").unwrap();
+        store.set_setting("update_channel", "nightly").unwrap();
         let prefs = Prefs::load(&store);
         assert_eq!(prefs.countdown, Prefs::default().countdown);
         assert_eq!(prefs.open_episode, crate::prefs::OpenEpisode::Resume);
+        assert_eq!(prefs.update_channel, mio_update::feed::Channel::Stable);
     }
 
     #[test]

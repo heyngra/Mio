@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use mio_update::feed::{Release, first_summary_lines, is_newer};
+use mio_update::feed::{Channel, Release, first_summary_lines, is_newer};
 use serde_json::json;
 
 pub const STAGE_SETTING: &str = "update_stage";
@@ -168,6 +168,28 @@ impl Updater {
         self.release = None;
         self.check = None;
         self.phase = Phase::Unchecked;
+        self.reconcile();
+    }
+
+    pub fn switch_channel(&mut self, channel: Channel) {
+        self.check = None;
+        if self
+            .stage
+            .as_ref()
+            .is_some_and(|s| !channel.takes(&s.release.version))
+        {
+            self.stage = None;
+        }
+        match &self.stage {
+            Some(stage) => {
+                self.release = Some(stage.release.clone());
+                self.phase = stage.phase();
+            }
+            None => {
+                self.release = None;
+                self.phase = Phase::Unchecked;
+            }
+        }
         self.reconcile();
     }
 
@@ -836,5 +858,38 @@ mod tests {
         };
         assert_eq!(Stage::from_setting(&stage.to_setting()), Some(stage));
         assert_eq!(Stage::from_setting("{}"), None);
+    }
+
+    #[test]
+    fn switching_channel_keeps_only_a_download_the_new_channel_takes() {
+        let mut up = Updater::restore("0.4.2".into(), Some(stage_of("0.5.0-beta.1", true)));
+        let stale = up.begin_check(Instant::now()).unwrap();
+        up.switch_channel(Channel::Beta);
+        assert_eq!(up.phase, Phase::Ready, "the beta stays ready on Beta");
+        assert!(!up.awaits(stale), "the old channel's answer is ignored");
+        up.switch_channel(Channel::Stable);
+        assert_eq!((up.stage.as_ref(), up.release.as_ref()), (None, None));
+        assert_eq!(up.phase, Phase::Unchecked);
+
+        let mut up = Updater::restore("0.4.2".into(), Some(stage_of("0.5.0", false)));
+        up.switch_channel(Channel::Candidate);
+        assert_eq!(
+            up.phase,
+            Phase::Paused,
+            "a stable download resumes on any channel"
+        );
+        up.set_boot(Boot::Settled, false);
+        up.begin_check(Instant::now());
+        assert!(up.checked(Ok(release_of("0.5.0")), true));
+    }
+
+    #[test]
+    fn a_newer_installed_beta_shows_only_its_version() {
+        let stable = release_of("0.4.2");
+        let view = card(&CardInput {
+            running: "0.5.0-beta.2",
+            ..input(&Phase::UpToDate, Some(&stable))
+        });
+        assert_eq!(view.sub, "0.5.0-beta.2");
     }
 }

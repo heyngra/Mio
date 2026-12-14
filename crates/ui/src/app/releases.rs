@@ -41,6 +41,7 @@ pub(super) struct Releases {
     updatable: bool,
     previous: Option<String>,
     slots_read: Option<Instant>,
+    switch_after_stop: bool,
 }
 
 fn unix_now() -> i64 {
@@ -65,6 +66,7 @@ impl App {
             .ok()
             .flatten()
             .and_then(|s| Stage::from_setting(&s))
+            .filter(|s| self.prefs.update_channel.takes(&s.release.version))
             .filter(|_| mio_update::has_slot_b());
         let r = &mut self.releases;
         r.updatable = mio_update::updatable();
@@ -159,6 +161,9 @@ impl App {
         let download = change(&mut self.releases.up);
         if had && self.releases.up.stage.is_none() {
             self.forget_stage();
+            if self.overlays.remove_toast(READY, Instant::now()) {
+                self.sync_overlays();
+            }
         }
         if download {
             self.start_download();
@@ -178,6 +183,7 @@ impl App {
 
     fn run_release_check(&mut self) {
         let feed = GitHub::new(self.feed_setting().as_deref());
+        let channel = self.prefs.update_channel;
         let r = &mut self.releases;
         if !r.updatable {
             return;
@@ -190,7 +196,7 @@ impl App {
                 with_app(move |app| app.check_overdue(id));
             });
         std::thread::spawn(move || {
-            let result = feed.latest().map_err(|e| reason(&e));
+            let result = feed.latest(channel).map_err(|e| reason(&e));
             post(move |app| app.release_checked(id, result));
         });
         self.refresh_releases();
@@ -375,6 +381,9 @@ impl App {
             up.reconcile();
             false
         });
+        if std::mem::take(&mut self.releases.switch_after_stop) {
+            self.switch_channel();
+        }
     }
 
     fn refresh_releases(&mut self) {
@@ -596,6 +605,24 @@ impl App {
         eprintln!("mio: cannot roll back: {why}");
         self.push_toast(Toast::new(Kind::Danger, "triangle-alert", "Cannot roll back").body(why));
         std::thread::spawn(super::updateui::post_slots);
+    }
+
+    pub(super) fn update_channel_changed(&mut self) {
+        if self.releases_downloading() {
+            self.releases.switch_after_stop = true;
+            self.releases.stop.store(true, Ordering::Relaxed);
+            return;
+        }
+        self.switch_channel();
+    }
+
+    fn switch_channel(&mut self) {
+        let channel = self.prefs.update_channel;
+        self.step(|up| {
+            up.switch_channel(channel);
+            false
+        });
+        self.check_release();
     }
 
     pub(super) fn update_feed_saved(&mut self, text: &str) {

@@ -54,6 +54,7 @@ impl Release {
             .collect();
         json!({
             "tag_name": format!("v{}", self.version),
+            "prerelease": self.version.contains('-'),
             "name": format!("Mio {}", self.version),
             "body": format!("- Local test release {}\n- Served by cargo x feed", self.version),
             "published_at": "2026-11-14T00:00:00Z",

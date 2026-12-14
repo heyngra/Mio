@@ -246,6 +246,14 @@ impl Overlays {
         self.toasts.iter().any(|s| s.toast.key == Some(key))
     }
 
+    pub fn remove_toast(&mut self, key: &str, now: Instant) -> bool {
+        let before = self.toasts.len() + self.notes.len();
+        self.toasts.retain(|s| s.toast.key != Some(key));
+        self.notes.retain(|n| n.toast.key != Some(key));
+        self.stamp(now);
+        before != self.toasts.len() + self.notes.len()
+    }
+
     pub fn visible(&self) -> impl Iterator<Item = &Shown> {
         self.toasts.iter().take(MAX_VISIBLE)
     }
@@ -510,6 +518,19 @@ mod tests {
         o.toast(info("Battery 14%").key("battery"), t0, false);
         assert_eq!(o.visible().count(), 1);
         assert_eq!(o.visible().next().unwrap().toast.title, "Battery 14%");
+    }
+
+    #[test]
+    fn removing_an_obsolete_action_also_removes_its_note() {
+        let now = Instant::now();
+        let mut o = Overlays::default();
+        o.toast(info("Ready").key("update").logged(), now, false);
+        o.toast(info("Battery").key("battery").logged(), now, false);
+        assert!(o.remove_toast("update", now));
+        assert!(!o.has_toast("update"));
+        assert!(o.has_toast("battery"));
+        assert_eq!(o.notes().len(), 1);
+        assert_eq!(o.notes()[0].toast.title, "Battery");
     }
 
     #[test]

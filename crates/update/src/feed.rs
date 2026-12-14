@@ -3,6 +3,8 @@ use serde::Deserialize;
 
 pub const FEED: &str = "https://api.github.com/repos/heyngra/Mio";
 pub const FEED_SETTING: &str = "update_feed";
+pub const CHANNEL_SETTING: &str = "update_channel";
+const LISTED: usize = 30;
 pub const BUNDLE: [&str; 5] = [
     "manifest.json",
     "manifest.sig",
@@ -20,8 +22,69 @@ pub struct Release {
     pub size: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub enum Channel {
+    #[default]
+    Stable,
+    Candidate,
+    Beta,
+}
+
+impl Channel {
+    pub const ALL: [Channel; 3] = [Channel::Stable, Channel::Candidate, Channel::Beta];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Channel::Stable => "stable",
+            Channel::Candidate => "rc",
+            Channel::Beta => "beta",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.id() == id.trim())
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Channel::Stable => "Stable",
+            Channel::Candidate => "Release candidate",
+            Channel::Beta => "Beta",
+        }
+    }
+
+    pub fn noun(self) -> &'static str {
+        match self {
+            Channel::Stable => "stable release",
+            Channel::Candidate => "release candidate",
+            Channel::Beta => "beta",
+        }
+    }
+
+    pub fn of(version: &str) -> Option<Self> {
+        let v = semver::Version::parse(version.trim().trim_start_matches(['v', 'V'])).ok()?;
+        Self::classify(&v)
+    }
+
+    fn classify(v: &semver::Version) -> Option<Self> {
+        if v.pre.is_empty() {
+            return Some(Self::Stable);
+        }
+        let first = v.pre.as_str().split('.').next()?;
+        match first.trim_end_matches(|c: char| c.is_ascii_digit()) {
+            s if s.eq_ignore_ascii_case("rc") => Some(Self::Candidate),
+            s if s.eq_ignore_ascii_case("beta") => Some(Self::Beta),
+            _ => None,
+        }
+    }
+
+    pub fn takes(self, version: &str) -> bool {
+        Self::of(version).is_some_and(|c| c <= self)
+    }
+}
+
 pub trait Feed {
-    fn latest(&self) -> Result<Release>;
+    fn latest(&self, channel: Channel) -> Result<Release>;
 }
 
 pub struct GitHub {
@@ -51,6 +114,10 @@ struct Asset {
 struct Latest {
     tag_name: String,
     #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
     body: Option<String>,
     #[serde(default)]
     published_at: Option<String>,
@@ -60,6 +127,43 @@ struct Latest {
 
 pub fn parse_release(json: &[u8]) -> Result<Release> {
     let latest: Latest = serde_json::from_slice(json).context("the release feed is not valid")?;
+    if latest.accepted_version(Channel::Stable).is_none() {
+        bail!("the feed has no stable release");
+    }
+    release_of(latest)
+}
+
+impl Latest {
+    fn accepted_version(&self, channel: Channel) -> Option<semver::Version> {
+        let version =
+            semver::Version::parse(self.tag_name.trim().trim_start_matches(['v', 'V'])).ok()?;
+        let kind = Channel::classify(&version)?;
+        (!self.draft && kind <= channel && !(self.prerelease && kind == Channel::Stable))
+            .then_some(version)
+    }
+}
+
+pub fn pick_release(json: &[u8], channel: Channel) -> Result<Release> {
+    let list: Vec<Latest> =
+        serde_json::from_slice(json).context("the release feed is not valid")?;
+    let mut taken: Vec<(semver::Version, Latest)> = list
+        .into_iter()
+        .filter_map(|r| Some((r.accepted_version(channel)?, r)))
+        .collect();
+    taken.sort_by(|a, b| b.0.cmp_precedence(&a.0));
+    let mut first_error = None;
+    for (_, latest) in taken {
+        match release_of(latest) {
+            Ok(release) => return Ok(release),
+            Err(e) => {
+                first_error.get_or_insert(e);
+            }
+        }
+    }
+    Err(first_error.unwrap_or_else(|| anyhow::anyhow!("the feed has no {}", channel.noun())))
+}
+
+fn release_of(latest: Latest) -> Result<Release> {
     let mut base = None;
     let mut size = 0;
     for name in BUNDLE {
@@ -101,19 +205,28 @@ pub fn parse_release(json: &[u8]) -> Result<Release> {
 }
 
 impl Feed for GitHub {
-    fn latest(&self) -> Result<Release> {
-        let url = format!("{}/releases/latest", self.base);
+    fn latest(&self, channel: Channel) -> Result<Release> {
+        if channel == Channel::Stable {
+            let body = self.fetch(&format!("{}/releases/latest", self.base))?;
+            return parse_release(&body);
+        }
+        let body = self.fetch(&format!("{}/releases?per_page={LISTED}", self.base))?;
+        pick_release(&body, channel)
+    }
+}
+
+impl GitHub {
+    fn fetch(&self, url: &str) -> Result<Vec<u8>> {
         let response = crate::quick_agent()
-            .get(&url)
+            .get(url)
             .header("Accept", "application/vnd.github+json")
             .call()
             .with_context(|| format!("cannot reach {url}"))?;
-        let body = crate::answered(response)
+        Ok(crate::answered(response)
             .with_context(|| format!("cannot reach {url}"))?
             .with_config()
-            .limit(1 << 20)
-            .read_to_vec()?;
-        parse_release(&body)
+            .limit(4 << 20)
+            .read_to_vec()?)
     }
 }
 
@@ -267,6 +380,114 @@ mod tests {
         assert!(!is_newer("nightly", DEV_VERSION));
         assert!(!is_newer("1.2", DEV_VERSION));
         assert!(!is_newer("1.2.3.4", DEV_VERSION));
+    }
+
+    #[test]
+    fn versions_fall_into_channels() {
+        assert_eq!(Channel::of("0.5.0"), Some(Channel::Stable));
+        assert_eq!(Channel::of("v0.5.0+build.3"), Some(Channel::Stable));
+        assert_eq!(Channel::of("0.5.0-rc.1"), Some(Channel::Candidate));
+        assert_eq!(Channel::of("0.5.0-RC2"), Some(Channel::Candidate));
+        assert_eq!(Channel::of("0.5.0-beta.2"), Some(Channel::Beta));
+        assert_eq!(Channel::of("0.5.0-alpha"), None);
+        assert_eq!(Channel::of("0.5.0-nightly.1"), None);
+        assert_eq!(Channel::of("0.5.0-rcustom"), None);
+        assert_eq!(Channel::of("nightly"), None);
+        assert!(Channel::Stable.takes("0.5.0"));
+        assert!(!Channel::Stable.takes("0.5.0-rc.1"));
+        assert!(Channel::Candidate.takes("0.5.0"));
+        assert!(Channel::Candidate.takes("0.5.0-rc.1"));
+        assert!(!Channel::Candidate.takes("0.5.0-beta.1"));
+        assert!(Channel::Beta.takes("0.5.0-beta.1"));
+        assert!(!Channel::Beta.takes("nightly"));
+        for c in Channel::ALL {
+            assert_eq!(Channel::from_id(c.id()), Some(c));
+        }
+        assert_eq!(Channel::from_id("nope"), None);
+    }
+
+    fn listed(tag: &str, draft: bool) -> serde_json::Value {
+        let base = format!("https://example.com/download/{tag}");
+        serde_json::json!({
+            "tag_name": tag,
+            "draft": draft,
+            "prerelease": tag.contains('-'),
+            "published_at": "2026-11-14T10:00:00Z",
+            "assets": BUNDLE.iter().map(|name| serde_json::json!({
+                "name": name,
+                "size": 10,
+                "browser_download_url": format!("{base}/{name}"),
+            })).collect::<Vec<_>>(),
+        })
+    }
+
+    #[test]
+    fn stable_rejects_drafts_and_mislabelled_previews() {
+        let mut preview = listed("v0.6.0", false);
+        preview["prerelease"] = true.into();
+        for item in [
+            preview,
+            listed("v0.6.0", true),
+            listed("v0.6.0-rc.1", false),
+        ] {
+            assert!(parse_release(item.to_string().as_bytes()).is_err());
+        }
+    }
+
+    #[test]
+    fn each_channel_picks_the_newest_release_it_takes() {
+        let list = serde_json::json!([
+            listed("v0.6.0", true),
+            listed("v0.5.1-beta.1", false),
+            listed("v0.5.0", false),
+            listed("v0.5.1-rc.1", false),
+            listed("v0.5.1-alpha.3", false),
+            listed("v0.4.2", false),
+            listed("nightly", false),
+        ])
+        .to_string();
+        let pick = |c| pick_release(list.as_bytes(), c).unwrap().version;
+        assert_eq!(pick(Channel::Stable), "0.5.0");
+        assert_eq!(pick(Channel::Candidate), "0.5.1-rc.1");
+        assert_eq!(
+            pick(Channel::Beta),
+            "0.5.1-rc.1",
+            "an rc outranks the betas before it"
+        );
+
+        let list = serde_json::json!([listed("v0.5.1-beta.2", false), listed("v0.5.0", false)])
+            .to_string();
+        assert_eq!(
+            pick_release(list.as_bytes(), Channel::Beta)
+                .unwrap()
+                .version,
+            "0.5.1-beta.2"
+        );
+        assert_eq!(
+            pick_release(list.as_bytes(), Channel::Candidate)
+                .unwrap()
+                .version,
+            "0.5.0"
+        );
+    }
+
+    #[test]
+    fn an_incomplete_release_is_skipped_and_an_empty_channel_says_so() {
+        let mut broken = listed("v0.5.1-rc.1", false);
+        broken["assets"] = serde_json::json!([]);
+        let list = serde_json::json!([broken, listed("v0.5.0", false)]).to_string();
+        assert_eq!(
+            pick_release(list.as_bytes(), Channel::Candidate)
+                .unwrap()
+                .version,
+            "0.5.0"
+        );
+        let list = serde_json::json!([listed("v0.5.1-beta.1", false)]).to_string();
+        let err = pick_release(list.as_bytes(), Channel::Candidate).unwrap_err();
+        assert_eq!(reason(&err), "The feed has no release candidate");
+        let list = serde_json::json!([broken]).to_string();
+        let err = pick_release(list.as_bytes(), Channel::Beta).unwrap_err();
+        assert!(err.to_string().contains("manifest.json"), "{err}");
     }
 
     #[test]

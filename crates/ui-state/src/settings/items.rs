@@ -162,6 +162,7 @@ pub enum Item {
     UpdateVersion,
     UpdateCheck,
     UpdateDownload,
+    UpdateChannel,
     UpdatePrevious,
     UpdateFeed,
 }

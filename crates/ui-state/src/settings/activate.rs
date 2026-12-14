@@ -93,7 +93,8 @@ impl SettingsState {
             | Item::VolumeBoost
             | Item::NightSchedule
             | Item::NightFrom
-            | Item::NightTo => Some(Outcome::Choose(item)),
+            | Item::NightTo
+            | Item::UpdateChannel => Some(Outcome::Choose(item)),
             Item::CheckUpdates => Some(Outcome::Action(Action::CheckExtensionUpdates)),
             Item::Update(button) => Some(Outcome::Action(Action::Update(UpdateAction::Button(
                 button,
