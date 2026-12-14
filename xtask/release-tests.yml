@@ -1,0 +1,15 @@
+name: Mio release checks
+on: workflow_dispatch
+jobs:
+  release-tests:
+    runs-on: mio-local
+    steps:
+      - name: Test release workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$MIO_ROOT"
+          test "$(git rev-parse HEAD)" = "$MIO_TEST_HEAD"
+          cargo test --workspace --exclude mio-preview --lib --bins --tests --locked
+          test "$(git rev-parse HEAD)" = "$MIO_TEST_HEAD"
+          printf '%s' "$MIO_TEST_HEAD" > "$MIO_RECEIPT"

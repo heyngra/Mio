@@ -150,7 +150,7 @@ fn fetch_small(base: &str, name: &str) -> Result<Vec<u8>> {
     .read_to_vec()?)
 }
 
-fn parse_manifest(body: &[u8]) -> Result<Manifest> {
+pub fn parse_manifest(body: &[u8]) -> Result<Manifest> {
     let mut manifest: Manifest =
         serde_json::from_slice(body).context("the manifest is not valid")?;
     manifest.check()?;

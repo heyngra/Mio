@@ -9,6 +9,7 @@ mod feed;
 mod flash;
 mod flasher;
 mod push;
+mod release;
 mod setup;
 mod slint_fork;
 
@@ -23,6 +24,11 @@ struct Task {
 }
 
 const TASKS: &[Task] = &[
+    Task {
+        name: "release",
+        help: "Prepare a stable, beta or RC release. Run cargo x release --help for version choices and dry runs.",
+        run: release::run,
+    },
     Task {
         name: "image",
         help: "Build the OS image -> dist/mio-<version>.img (flash this with Rufus). Reuses cage and the Debian tree when their inputs are unchanged; --full rebuilds them",
