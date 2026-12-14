@@ -326,12 +326,9 @@ fn connect_device(h: &Handle, d: &Proxy<'_>, address: String) {
                     return;
                 }
                 if let Some(&pause) = RETRY_WAITS.get(attempt) {
-                    wait(
-                        &h.cancel,
-                        pause,
-                        Duration::from_millis(200),
-                        || connected(d).then_some(()),
-                    );
+                    wait(&h.cancel, pause, Duration::from_millis(200), || {
+                        connected(d).then_some(())
+                    });
                 }
                 if h.cancel.is_cancelled() {
                     return;
