@@ -99,6 +99,13 @@ impl Sound {
             .map(|(_, v)| *v)
     }
 
+    pub(super) fn device_rank(&self, address: &str) -> usize {
+        self.order
+            .iter()
+            .position(|id| of_device(id, address))
+            .unwrap_or(usize::MAX)
+    }
+
     pub(super) fn set_device_volume(&mut self, address: &str, volume: u8) {
         let key = self.device_key(address);
         self.volumes.retain(|id, _| !of_device(id, address));

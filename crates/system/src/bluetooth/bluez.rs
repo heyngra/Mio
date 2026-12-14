@@ -309,8 +309,9 @@ pub fn wait_ready(cancel: &Cancel, timeout: Duration) -> bool {
 }
 
 fn connect_device(h: &Handle, d: &Proxy<'_>, address: String) {
+    const RETRY_WAITS: [Duration; 2] = [Duration::from_millis(400), Duration::from_secs(1)];
     for attempt in 0..3 {
-        if attempt > 0 && connected(d) {
+        if connected(d) {
             return;
         }
         match d.call::<_, _, ()>("Connect", &()) {
@@ -321,15 +322,17 @@ fn connect_device(h: &Handle, d: &Proxy<'_>, address: String) {
                     "mio: bluetooth: connecting {address} (try {}) failed: {text}",
                     attempt + 1
                 );
-                if text.contains("AlreadyConnected") {
+                if text.contains("AlreadyConnected") || connected(d) {
                     return;
                 }
-                wait(
-                    &h.cancel,
-                    Duration::from_secs(2),
-                    Duration::from_secs(2),
-                    || connected(d).then_some(()),
-                );
+                if let Some(&pause) = RETRY_WAITS.get(attempt) {
+                    wait(
+                        &h.cancel,
+                        pause,
+                        Duration::from_millis(200),
+                        || connected(d).then_some(()),
+                    );
+                }
                 if h.cancel.is_cancelled() {
                     return;
                 }
@@ -437,10 +440,10 @@ fn publish(
 ) {
     let mut last: Option<Snapshot> = None;
     while dirty.recv().is_ok() {
-        let latest = Instant::now() + Duration::from_millis(500);
+        let latest = Instant::now() + Duration::from_millis(200);
         loop {
             let quiet =
-                Duration::from_millis(150).min(latest.saturating_duration_since(Instant::now()));
+                Duration::from_millis(50).min(latest.saturating_duration_since(Instant::now()));
             match dirty.recv_timeout(quiet) {
                 Ok(()) if Instant::now() < latest => continue,
                 Ok(()) | Err(RecvTimeoutError::Timeout) => break,
@@ -524,6 +527,14 @@ impl Handle {
         });
     }
 
+    fn stop_discovery(&self) {
+        let Some(a) = self.adapter() else { return };
+        let mut active = self.discovering.lock().unwrap_or_else(|e| e.into_inner());
+        if active.take().is_some() || a.get_property::<bool>("Discovering").unwrap_or(false) {
+            let _: zbus::Result<()> = a.call("StopDiscovery", &());
+        }
+    }
+
     pub fn discover(&self, scan: Option<Scan>) {
         self.spawn(move |h| {
             let Some(a) = h.adapter() else { return };
@@ -531,7 +542,7 @@ impl Handle {
             if *active == scan {
                 return;
             }
-            if active.take().is_some() {
+            if active.take().is_some() || a.get_property::<bool>("Discovering").unwrap_or(false) {
                 let _: zbus::Result<()> = a.call("StopDiscovery", &());
             }
             let Some(scan) = scan else { return };
@@ -550,6 +561,7 @@ impl Handle {
 
     pub fn pair(&self, address: String) {
         self.spawn(move |h| {
+            h.stop_discovery();
             let Some(d) = h.device(&address) else {
                 (h.on_event)(Event::PairFailed(address));
                 return;
@@ -572,10 +584,9 @@ impl Handle {
                 return;
             }
             (h.on_event)(Event::Paired(address.clone()));
-            if !h.cancel.sleep(Duration::from_millis(1500)) {
-                return;
+            if !connected(&d) {
+                connect_device(h, &d, address);
             }
-            connect_device(h, &d, address);
         });
     }
 
@@ -590,20 +601,32 @@ impl Handle {
 
     pub fn connect(&self, address: String) {
         self.spawn(move |h| {
+            h.stop_discovery();
             let Some(d) = h.device(&address) else { return };
             let _ = d.set_property("Trusted", true);
             connect_device(h, &d, address);
         });
     }
 
-    pub fn reconnect(&self, address: String) {
+    pub fn reconnect_all(&self, addresses: Vec<String>) {
+        if addresses.is_empty() {
+            return;
+        }
         self.spawn(move |h| {
-            let Some(d) = h.device(&address) else { return };
-            if connected(&d) {
-                return;
-            }
-            if let Err(e) = d.call::<_, _, ()>("Connect", &()) {
-                eprintln!("mio: bluetooth: reconnecting {address} failed: {e}");
+            h.stop_discovery();
+            for address in addresses {
+                if h.cancel.is_cancelled() {
+                    return;
+                }
+                let Some(d) = h.device(&address) else {
+                    continue;
+                };
+                if connected(&d) {
+                    continue;
+                }
+                if let Err(e) = d.call::<_, _, ()>("Connect", &()) {
+                    eprintln!("mio: bluetooth: reconnecting {address} failed: {e}");
+                }
             }
         });
     }

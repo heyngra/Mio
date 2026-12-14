@@ -1234,11 +1234,16 @@ fn watch_routes() {
             let link = wired_up();
             if wired != Some(link) {
                 wired = Some(link);
-                post(move |app| app.net.wired = link);
+                post(move |app| {
+                    app.net.wired = link;
+                    app.sync_status();
+                    app.sync_sheet();
+                });
             }
             let now = routed();
             match (was, now) {
                 (Some(false), true) => post(App::network_up),
+                (Some(true), false) => post(App::refresh_net_status),
                 (None, true) => post(App::releases_online),
                 _ => {}
             }

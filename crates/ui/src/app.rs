@@ -1891,6 +1891,17 @@ impl App {
         self.flush_store();
     }
 
+    fn resumed(&mut self) {
+        self.net.wired = mio_system::wired_up();
+        self.night_light_resumed();
+        self.clock_tick();
+        self.refresh_net_status();
+        self.bt_resumed();
+        slint::Timer::single_shot(Duration::from_secs(2), || {
+            with_app(App::battery_changed);
+        });
+    }
+
     fn shutdown(&mut self) {
         self.save_progress(false);
         self.save_prefs();

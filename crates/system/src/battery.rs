@@ -19,6 +19,32 @@ pub fn battery() -> Option<Battery> {
     battery_in(Path::new("/sys/class/power_supply"))
 }
 
+pub fn watch_battery(on_change: impl Fn() + Send + 'static) -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        let socket = crate::netlink::Socket::open(libc::NETLINK_KOBJECT_UEVENT, 1)?;
+        std::thread::Builder::new()
+            .name("mio-battery".into())
+            .spawn(move || {
+                let mut buf = vec![0u8; 8192];
+                while let Ok(event) = socket.recv_event(&mut buf) {
+                    if event.is_none_or(|n| is_power_supply(&buf[..n])) {
+                        on_change();
+                    }
+                }
+            })?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = on_change;
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn is_power_supply(buf: &[u8]) -> bool {
+    buf.split(|&b| b == 0)
+        .any(|line| line == b"SUBSYSTEM=power_supply")
+}
+
 fn read_u64(dir: &Path, name: &str) -> Option<u64> {
     fs::read_to_string(dir.join(name)).ok()?.trim().parse().ok()
 }
@@ -218,5 +244,18 @@ mod tests {
         assert_eq!(battery.percent, 40);
         assert!(!battery.charging);
         assert_eq!(battery.flow.unwrap().rate, 8);
+    }
+
+    #[test]
+    fn power_supply_uevents_are_matched() {
+        assert!(is_power_supply(
+            b"change@/devices/LNXSYSTM:00/power_supply/BAT0\0ACTION=change\0SUBSYSTEM=power_supply\0"
+        ));
+        assert!(is_power_supply(
+            b"ACTION=change\0SUBSYSTEM=power_supply\0POWER_SUPPLY_NAME=AC\0"
+        ));
+        assert!(!is_power_supply(
+            b"ACTION=change\0SUBSYSTEM=block\0DEVNAME=sda\0"
+        ));
     }
 }

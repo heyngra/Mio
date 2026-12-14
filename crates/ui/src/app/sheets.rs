@@ -52,6 +52,7 @@ impl App {
         }
         if which == OverlayKind::Quick {
             self.read_battery();
+            self.sync_status();
         }
         self.sync_sheet();
     }

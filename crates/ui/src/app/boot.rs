@@ -261,7 +261,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         },
         || {
             let _ = slint::invoke_from_event_loop(|| {
-                with_app(App::night_light_resumed);
+                with_app(App::resumed);
             });
         },
     );

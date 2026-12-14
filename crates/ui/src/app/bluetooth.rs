@@ -152,20 +152,24 @@ impl App {
                     self.close_bt_device();
                 }
                 self.bt_reconnect();
-                self.save_bt_keys();
+                self.save_bt_keys(false);
                 self.bt_discovery();
             }
             Event::Paired(_) => {
                 self.close_passkey();
                 self.close_bt_entry();
-                self.save_bt_keys();
+                self.save_bt_keys(true);
+                self.bt_discovery();
             }
             Event::PairFailed(_) | Event::PasskeyDone => {
                 self.close_passkey();
                 self.close_bt_entry();
+                self.bt_discovery();
             }
             Event::PasskeyAsked(address) => self.passkey_asked(address),
-            Event::ConnectFailed(_) => {}
+            Event::ConnectFailed(_) => {
+                self.bt_discovery();
+            }
             Event::Passkey {
                 address,
                 code,
@@ -220,28 +224,36 @@ impl App {
         self.close_passkey();
     }
 
+    pub(super) fn bt_resumed(&mut self) {
+        self.btstate.reconnected = false;
+        self.bt_reconnect();
+    }
+
     fn bt_reconnect(&mut self) {
-        let s = &mut self.btstate;
-        if !s.snap.powered {
-            s.reconnected = false;
+        if !self.btstate.snap.powered {
+            self.btstate.reconnected = false;
             return;
         }
-        if s.reconnected {
+        if self.btstate.reconnected {
             return;
         }
-        s.reconnected = true;
-        let Some(bt) = &s.bt else { return };
-        for d in s
+        self.btstate.reconnected = true;
+        let Some(bt) = &self.btstate.bt else { return };
+        let mut addresses: Vec<String> = self
+            .btstate
             .snap
             .devices
             .iter()
             .filter(|d| d.audio && d.paired && !d.connected)
-        {
-            bt.reconnect(&d.address);
+            .map(|d| d.address.clone())
+            .collect();
+        addresses.sort_by_key(|a| self.sound.device_rank(a));
+        if !addresses.is_empty() {
+            bt.reconnect_all(addresses);
         }
     }
 
-    fn save_bt_keys(&mut self) {
+    fn save_bt_keys(&mut self, force: bool) {
         let Some(adapter) = self.btstate.snap.adapter.clone() else {
             return;
         };
@@ -251,6 +263,13 @@ impl App {
             .devices
             .iter()
             .filter(|d| d.paired)
+            .filter(|d| {
+                force
+                    || !self
+                        .btstate
+                        .saved
+                        .contains_key(&bluetooth::saved_key(&adapter, &d.address))
+            })
             .map(|d| d.address.clone())
             .collect();
         if paired.is_empty() {
@@ -292,7 +311,7 @@ impl App {
         if !self.pads_page_open() {
             self.btstate.pad_list = false;
         }
-        let want = if !self.btstate.snap.powered {
+        let want = if !self.btstate.snap.powered || self.btstate.links.busy() {
             None
         } else if self.btstate.pad_list {
             Some(Scan::Pads)
@@ -351,6 +370,7 @@ impl App {
         } else {
             bt.connect(&address);
             self.btstate.links.connect(&address);
+            self.bt_discovery();
         }
         self.sync_bt_ui();
     }
@@ -457,10 +477,11 @@ impl App {
 
     fn pair(&mut self, address: Option<String>) {
         let Some(address) = address else { return };
-        if self.btstate.links.pair(&address)
-            && let Some(bt) = &self.btstate.bt
-        {
-            bt.pair(&address);
+        if self.btstate.bt.is_some() && self.btstate.links.pair(&address) {
+            self.bt_discovery();
+            if let Some(bt) = &self.btstate.bt {
+                bt.pair(&address);
+            }
         }
     }
 
@@ -722,6 +743,7 @@ impl App {
                 } else {
                     bt.connect(&address);
                     self.btstate.links.connect(&address);
+                    self.bt_discovery();
                 }
                 self.sync_settings();
             }

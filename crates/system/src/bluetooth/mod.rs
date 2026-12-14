@@ -241,11 +241,11 @@ impl Bluetooth {
         let _ = address;
     }
 
-    pub fn reconnect(&self, address: &str) {
+    pub fn reconnect_all(&self, addresses: Vec<String>) {
         #[cfg(target_os = "linux")]
-        self.inner.reconnect(address.to_owned());
+        self.inner.reconnect_all(addresses);
         #[cfg(not(target_os = "linux"))]
-        let _ = address;
+        let _ = addresses;
     }
 
     pub fn disconnect(&self, address: &str) {

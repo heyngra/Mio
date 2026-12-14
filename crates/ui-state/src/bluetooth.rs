@@ -99,6 +99,10 @@ impl Pairing {
         self.connecting.as_deref() == Some(address)
     }
 
+    pub fn busy(&self) -> bool {
+        self.pairing.is_some() || self.connecting.is_some()
+    }
+
     pub fn pair_failed(&self, address: &str) -> bool {
         self.failed_pair.contains(address)
     }

@@ -103,6 +103,9 @@ impl App {
         self.sync_previews_power();
         self.sync_status();
         self.arm_clock();
+        if let Err(e) = mio_system::watch_battery(|| super::post(App::battery_changed)) {
+            eprintln!("mio: cannot watch the battery: {e}");
+        }
     }
 
     fn arm_clock(&self) {
@@ -120,15 +123,19 @@ impl App {
         self.energy.eta.update(self.energy.battery);
     }
 
-    fn clock_tick(&mut self) {
-        self.arm_clock();
-        if self.onboarding == Some(crate::onboarding::Step::Time)
-            && self.screen == Screen::Onboarding
-        {
-            self.sync_onboarding();
-        }
+    pub(super) fn battery_changed(&mut self) {
+        let before = self.energy.battery;
         self.read_battery();
+        if self.energy.battery == before {
+            return;
+        }
         self.sync_previews_power();
+        self.check_battery_stages();
+        self.sync_status();
+        self.sync_sheet();
+    }
+
+    fn check_battery_stages(&mut self) {
         if let Some(reading) = self.energy.battery {
             match self.energy.stages.next(reading) {
                 Some(BatteryStep::Warn) => {
@@ -164,6 +171,18 @@ impl App {
                 None => {}
             }
         }
+    }
+
+    pub(super) fn clock_tick(&mut self) {
+        self.arm_clock();
+        if self.onboarding == Some(crate::onboarding::Step::Time)
+            && self.screen == Screen::Onboarding
+        {
+            self.sync_onboarding();
+        }
+        self.read_battery();
+        self.sync_previews_power();
+        self.check_battery_stages();
         self.sync_status();
         self.sync_sheet();
         self.sync_timezone();
