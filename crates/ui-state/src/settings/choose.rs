@@ -209,10 +209,8 @@ pub fn choose(item: Item, index: usize, prefs: &mut Prefs) {
                 prefs.update_channel = *c;
             }
         }
-        Item::ScrollOrientation => {
-            if index < 2 {
-                prefs.natural_scroll = index == 0;
-            }
+        Item::ScrollOrientation if index < 2 => {
+            prefs.natural_scroll = index == 0;
         }
         _ => {}
     }

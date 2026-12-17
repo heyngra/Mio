@@ -29,11 +29,11 @@ pub use battery::{Battery, Flow, battery, watch_battery};
 pub use cancel::{Cancel, Waiter};
 pub use clock::{local_hm, millis_to_next_minute};
 pub use keyboard::{LAYOUTS, Layout, current_layout, request_layout};
-pub use touchpad::set_natural_scroll;
 #[cfg(target_os = "linux")]
 pub use net::RouteWatcher;
 pub use net::{ppp_up, routed, wired_iface, wired_present, wired_up};
 pub use power::{Inhibit, Inhibitor, Power, SleepLock, inhibit, power, watch_sleep};
+pub use touchpad::set_natural_scroll;
 
 pub use mio_store::devmode::Mode as DeveloperMode;
 
