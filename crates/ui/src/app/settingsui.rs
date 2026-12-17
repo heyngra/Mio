@@ -21,6 +21,9 @@ impl App {
         self.apply_prefs_to_player();
         self.apply_look();
         self.apply_night_light(true);
+        if let Err(e) = mio_system::set_natural_scroll(self.prefs.natural_scroll) {
+            eprintln!("mio: cannot apply touchpad natural scrolling: {e:#}");
+        }
         self.store.set_sharing(self.prefs.share_cache);
         self.save_prefs();
         if titles_changed {
@@ -88,6 +91,9 @@ impl App {
         crate::settings::choose(item, index, &mut self.prefs);
         self.apply_prefs_to_player();
         self.apply_night_light(true);
+        if let Err(e) = mio_system::set_natural_scroll(self.prefs.natural_scroll) {
+            eprintln!("mio: cannot apply touchpad natural scrolling: {e:#}");
+        }
         self.save_prefs();
         if item == Item::HiddenShows {
             self.rebuild_library();

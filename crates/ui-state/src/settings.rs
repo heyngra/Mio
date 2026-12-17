@@ -257,6 +257,20 @@ mod tests {
         let mut p = Prefs::default();
         assert_eq!(state.activate(1, &mut p), Some(Outcome::PrefsChanged));
         assert!(!p.touch_gestures);
+        let scroll = &page.groups[0].rows[2];
+        assert_eq!(
+            (
+                scroll.title.as_str(),
+                scroll.sub.as_str(),
+                scroll.value.as_str(),
+                scroll.chevron
+            ),
+            ("Scroll orientation", "", "Natural", true)
+        );
+        assert_eq!(
+            state.activate(2, &mut p),
+            Some(Outcome::Choose(Item::ScrollOrientation))
+        );
     }
 
     #[test]
@@ -670,6 +684,7 @@ mod tests {
             scale: Some(1.5),
             reduce_motion: true,
             touch_gestures: false,
+            natural_scroll: false,
             share_cache: true,
             mark_watched: 95,
             private_mode: true,
@@ -1343,6 +1358,7 @@ mod tests {
             [
                 Item::Keyboard,
                 Item::TouchGestures,
+                Item::ScrollOrientation,
                 Item::NoGamepad,
                 Item::PadScan
             ]
@@ -1370,6 +1386,7 @@ mod tests {
             [
                 Item::Keyboard,
                 Item::TouchGestures,
+                Item::ScrollOrientation,
                 Item::Gamepad(0),
                 Item::Gamepad(1),
                 Item::PadScan
@@ -1422,6 +1439,7 @@ mod tests {
             [
                 Item::Keyboard,
                 Item::TouchGestures,
+                Item::ScrollOrientation,
                 Item::NoGamepad,
                 Item::BtMissing
             ]
@@ -1466,6 +1484,7 @@ mod tests {
             [
                 Item::Keyboard,
                 Item::TouchGestures,
+                Item::ScrollOrientation,
                 Item::NoGamepad,
                 Item::BtRadio,
                 Item::PadPaired(0),
@@ -1476,7 +1495,7 @@ mod tests {
         let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
         assert_eq!(titles, ["", "Gamepads", "Bluetooth input", "Available"]);
         let group = &page.groups[2];
-        assert_eq!(group.switch, Some((3, true)));
+        assert_eq!(group.switch, Some((4, true)));
         let paired = &group.rows[0];
         assert_eq!(
             (
@@ -1489,19 +1508,19 @@ mod tests {
         assert_eq!(group.rows[1].title, "Searching for devices");
         assert_eq!(page.groups[3].rows[0].trailing_icon, "loader-circle");
         assert_eq!(
-            state.activate(3, &mut prefs),
+            state.activate(4, &mut prefs),
             Some(Outcome::Bluetooth(BtPick::Radio))
         );
         assert_eq!(
-            state.activate(4, &mut prefs),
+            state.activate(5, &mut prefs),
             Some(Outcome::Bluetooth(BtPick::Pad(0)))
         );
         assert_eq!(
-            state.activate(5, &mut prefs),
+            state.activate(6, &mut prefs),
             Some(Outcome::Bluetooth(BtPick::Scan))
         );
         assert_eq!(
-            state.activate(6, &mut prefs),
+            state.activate(7, &mut prefs),
             Some(Outcome::Bluetooth(BtPick::PadFound(0)))
         );
     }

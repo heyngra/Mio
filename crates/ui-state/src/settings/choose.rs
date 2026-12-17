@@ -132,6 +132,11 @@ pub fn choices(item: Item, prefs: &Prefs) -> Option<Choices> {
                 .position(|c| *c == prefs.update_channel)
                 .unwrap_or(0),
         },
+        Item::ScrollOrientation => Choices {
+            title: "Scroll orientation",
+            labels: vec!["Natural".into(), "Traditional".into()],
+            current: usize::from(!prefs.natural_scroll),
+        },
         _ => return None,
     })
 }
@@ -204,6 +209,11 @@ pub fn choose(item: Item, index: usize, prefs: &mut Prefs) {
                 prefs.update_channel = *c;
             }
         }
+        Item::ScrollOrientation => {
+            if index < 2 {
+                prefs.natural_scroll = index == 0;
+            }
+        }
         _ => {}
     }
 }
@@ -229,6 +239,7 @@ mod tests {
             Item::NightFrom,
             Item::NightTo,
             Item::UpdateChannel,
+            Item::ScrollOrientation,
         ] {
             let offered = choices(item, &prefs).unwrap();
             let last = offered.labels.len() - 1;

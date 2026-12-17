@@ -108,6 +108,7 @@ pub enum Item {
     Pppoe,
     Keyboard,
     TouchGestures,
+    ScrollOrientation,
     Gamepad(usize),
     NoGamepad,
     PadButton(usize),

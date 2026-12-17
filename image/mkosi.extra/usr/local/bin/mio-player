@@ -34,7 +34,7 @@ RUNTIME=/run/user/$uid
 mkdir -p "$RUN" "$RUNTIME" "$RUN/net" "$RUN/sftp"
 chown "$uid:$gid" "$RUNTIME" "$RUN/net" "$RUN/sftp"
 chmod 700 "$RUNTIME"
-for f in xkb-layout sleep-timer; do
+for f in xkb-layout sleep-timer natural-scroll; do
 	[ -e "$RUN/$f" ] || : >"$RUN/$f"
 	chown "$uid:$gid" "$RUN/$f"
 done

@@ -94,7 +94,8 @@ impl SettingsState {
             | Item::NightSchedule
             | Item::NightFrom
             | Item::NightTo
-            | Item::UpdateChannel => Some(Outcome::Choose(item)),
+            | Item::UpdateChannel
+            | Item::ScrollOrientation => Some(Outcome::Choose(item)),
             Item::CheckUpdates => Some(Outcome::Action(Action::CheckExtensionUpdates)),
             Item::Update(button) => Some(Outcome::Action(Action::Update(UpdateAction::Button(
                 button,

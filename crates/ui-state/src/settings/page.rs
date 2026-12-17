@@ -150,7 +150,10 @@ fn groups_of(state: &SettingsState, view: &SettingsView) -> Vec<(&'static str, V
             vec![("", rows)]
         }
         Category::Input => vec![
-            ("", vec![Item::Keyboard, Item::TouchGestures]),
+            (
+                "",
+                vec![Item::Keyboard, Item::TouchGestures, Item::ScrollOrientation],
+            ),
             (
                 "Gamepads",
                 if view.gamepads.is_empty() {
@@ -916,6 +919,15 @@ impl SettingsState {
                 switch: Some(view.prefs.touch_gestures),
                 ..row
             },
+            Item::ScrollOrientation => row.link(
+                "arrow-up-down",
+                "Scroll orientation",
+                if view.prefs.natural_scroll {
+                    "Natural"
+                } else {
+                    "Traditional"
+                },
+            ),
             Item::PadReset => PageRow {
                 icon: "rotate-ccw",
                 title: "Reset to default".into(),

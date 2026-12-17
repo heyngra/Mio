@@ -115,6 +115,9 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         with_app(App::user_active);
     });
     let prefs = Prefs::load(&*deps.store);
+    if let Err(e) = mio_system::set_natural_scroll(prefs.natural_scroll) {
+        eprintln!("mio: cannot apply touchpad natural scrolling: {e:#}");
+    }
     deps.store.set_sharing(prefs.share_cache);
     mio_core::resume::set_watched_percent(prefs.mark_watched);
     let (boost, evener) = (prefs.boost, prefs.evener);

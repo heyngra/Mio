@@ -1,0 +1,121 @@
+From 0d151263cf6ac15583f87fe7c6c43959160da898 Mon Sep 17 00:00:00 2001
+From: heyngra <heyngra.wspolpraca@gmail.com>
+Date: Thu, 17 Dec 2026 17:12:13 +0100
+Subject: [PATCH] seat: apply natural scrolling on libinput touchpads
+
+Read /run/mio/natural-scroll when attaching a libinput touchpad and reload all pointers on SIGUSR2 so the scroll direction changes live without restarting cage.
+---
+ cage.c |  5 +++++
+ seat.c | 46 ++++++++++++++++++++++++++++++++++++++++++++++
+ seat.h |  1 +
+ 3 files changed, 52 insertions(+)
+
+diff --git a/cage.c b/cage.c
+index 815520d..72787b2 100644
+--- a/cage.c
++++ b/cage.c
+@@ -218,6 +218,9 @@ handle_signal(int signal, void *data)
+ 	case SIGUSR1:
+ 		seat_reload_keymap(server->seat);
+ 		return 0;
++	case SIGUSR2:
++		seat_reload_pointer_config(server->seat);
++		return 0;
+ 	default:
+ 		return 0;
+ 	}
+@@ -316,6 +319,7 @@ main(int argc, char *argv[])
+ 	struct wl_event_source *sigint_source = wl_event_loop_add_signal(event_loop, SIGINT, handle_signal, &server);
+ 	struct wl_event_source *sigterm_source = wl_event_loop_add_signal(event_loop, SIGTERM, handle_signal, &server);
+ 	struct wl_event_source *sigusr1_source = wl_event_loop_add_signal(event_loop, SIGUSR1, handle_signal, &server);
++	struct wl_event_source *sigusr2_source = wl_event_loop_add_signal(event_loop, SIGUSR2, handle_signal, &server);
+ 
+ 	server.backend = wlr_backend_autocreate(event_loop, &server.session);
+ 	if (!server.backend) {
+@@ -622,6 +626,7 @@ end:
+ 	wl_event_source_remove(sigint_source);
+ 	wl_event_source_remove(sigterm_source);
+ 	wl_event_source_remove(sigusr1_source);
++	wl_event_source_remove(sigusr2_source);
+ 	if (sigchld_source) {
+ 		wl_event_source_remove(sigchld_source);
+ 	}
+diff --git a/seat.c b/seat.c
+index a1d8c39..4cd7f63 100644
+--- a/seat.c
++++ b/seat.c
+@@ -247,6 +247,51 @@ handle_pointer_destroy(struct wl_listener *listener, void *data)
+ 	update_capabilities(seat);
+ }
+ 
++#define CG_NATURAL_SCROLL_FILE "/run/mio/natural-scroll"
++
++static bool
++read_natural_scroll(void)
++{
++	FILE *f = fopen(CG_NATURAL_SCROLL_FILE, "r");
++	if (!f) {
++		return true;
++	}
++	char buf[8] = {0};
++	size_t n = fread(buf, 1, sizeof(buf) - 1, f);
++	fclose(f);
++	if (n == 0) {
++		return true;
++	}
++	return buf[0] != '0';
++}
++
++static void
++apply_natural_scroll(struct wlr_input_device *device, bool enabled)
++{
++	if (!wlr_input_device_is_libinput(device)) {
++		return;
++	}
++	struct libinput_device *handle = wlr_libinput_get_device_handle(device);
++	if (!handle || libinput_device_config_tap_get_finger_count(handle) <= 0) {
++		return;
++	}
++	if (libinput_device_config_scroll_has_natural_scroll(handle)) {
++		libinput_device_config_scroll_set_natural_scroll_enabled(handle, enabled ? 1 : 0);
++		wlr_log(WLR_INFO, "Pointer %s: natural scrolling %s", device->name,
++			enabled ? "enabled" : "disabled");
++	}
++}
++
++void
++seat_reload_pointer_config(struct cg_seat *seat)
++{
++	bool enabled = read_natural_scroll();
++	struct cg_pointer *pointer;
++	wl_list_for_each (pointer, &seat->pointers, link) {
++		apply_natural_scroll(&pointer->pointer->base, enabled);
++	}
++}
++
+ static void
+ enable_tap_to_click(struct wlr_input_device *device)
+ {
+@@ -273,6 +318,7 @@ handle_new_pointer(struct cg_seat *seat, struct wlr_pointer *wlr_pointer)
+ 	pointer->pointer = wlr_pointer;
+ 	wlr_cursor_attach_input_device(seat->cursor, &wlr_pointer->base);
+ 	enable_tap_to_click(&wlr_pointer->base);
++	apply_natural_scroll(&wlr_pointer->base, read_natural_scroll());
+ 
+ 	wl_list_insert(&seat->pointers, &pointer->link);
+ 	pointer->destroy.notify = handle_pointer_destroy;
+diff --git a/seat.h b/seat.h
+index 37e6dbe..f5557a5 100644
+--- a/seat.h
++++ b/seat.h
+@@ -97,6 +97,7 @@ void seat_map_touch_devices(struct cg_seat *seat);
+ struct cg_seat *seat_create(struct cg_server *server, struct wlr_backend *backend);
+ void seat_destroy(struct cg_seat *seat);
+ void seat_reload_keymap(struct cg_seat *seat);
++void seat_reload_pointer_config(struct cg_seat *seat);
+ struct cg_view *seat_get_focus(struct cg_seat *seat);
+ void seat_set_focus(struct cg_seat *seat, struct cg_view *view);
+ void seat_center_cursor(struct cg_seat *seat);
+-- 
+2.55.0.windows.3
+
