@@ -3,9 +3,16 @@ say() { echo "MIO: $*"; }
 fail_data() { : >/run/mio/data-failed; say "DATA none ($*)"; exit 0; }
 
 MNT=/run/mio/stick
+VENTOY_INFO=/run/mio/ventoy
+VENTOY_HOST=/run/mio/ventoy-host
+VENTOY_LOOP=/run/mio/ventoy-loop
+VENTOY_SETUP=/run/mio/ventoy-setup
+VENTOY_DATA_REL=ventoy/mio-data.dat
 MIB=2048
 DATA_MIN_MIB=16
 DATA_MAX_MIB=4096
+VENTOY_DATA_INIT_MIB=64
+VENTOY_DATA_MAX_MIB=2048
 DATA_FULL_PCT=75
 FS_TYPE_LINUX=0FC63DAF-8483-4772-8E79-3D69D8477DE4
 FS_TYPE_ROOT=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709
@@ -28,8 +35,282 @@ data_is_marked() {
 	printf '%s' "$marker" | cmp -s -n "${#marker}" -i 1024:0 "$1" -
 }
 
+format_data() (
+	seed=$(mktemp -d /run/mio/seed.XXXXXX) || exit 1
+	trap 'rm -rf "$seed"' EXIT
+	mkdir -m 700 "$seed/mio" &&
+		dd if=/dev/urandom of="$seed/mio/install-salt" bs=32 count=1 iflag=fullblock status=none &&
+		mkfs.ext4 -q -F -L mio-data -m 0 -E lazy_itable_init=1,lazy_journal_init=1 -d "$seed" "$1"
+)
+
+hand_to_session() (
+	id mio >/dev/null 2>&1 || return 0
+	[ ! -L "$MNT/mio" ] && mkdir -p "$MNT/mio" && cd -P "$MNT/mio" || return 1
+	[ "$(pwd -P)" = "$MNT/mio" ] && chmod 700 . || return 1
+	find . ! -user mio -exec chown -h mio:mio {} +
+)
+
+fs_full() {
+	dumpe2fs -h "$1" 2>/dev/null | awk -v pct="$DATA_FULL_PCT" '
+		/^Block count:/ { n = $3 } /^Free blocks:/ { f = $3 }
+		END { exit !(n > 0 && (n - f) * 100 >= n * pct) }'
+}
+
+fs_bytes() {
+	dumpe2fs -h "$1" 2>/dev/null | awk '/^Block count:/ { n = $3 } /^Block size:/ { b = $3 } END { printf "%.0f\n", n * b }'
+}
+
+ventoy_val() {
+	sed -n "s/^$1=//p" "$VENTOY_INFO" 2>/dev/null | head -n1
+}
+
+ventoy_mount_host() {
+	v_dev=$1 v_type=$2 v_mode=$3
+	mkdir -p "$VENTOY_HOST"
+	case "$v_type" in
+	exfat)
+		mount -t exfat -o "${v_mode},noatime,nodev,nosuid,noexec,iocharset=utf8" "$v_dev" "$VENTOY_HOST" 2>/dev/null && return 0
+		;;
+	ntfs3)
+		mount -t ntfs3 -o "${v_mode},noatime,nodev,nosuid,noexec,iocharset=utf8" "$v_dev" "$VENTOY_HOST" 2>/dev/null && return 0
+		command -v ntfs-3g >/dev/null 2>&1 && ntfs-3g -o "${v_mode},noatime,nodev,nosuid,noexec" "$v_dev" "$VENTOY_HOST" 2>/dev/null && return 0
+		;;
+	vfat)
+		mount -t vfat -o "${v_mode},noatime,nodev,nosuid,noexec,iocharset=utf8" "$v_dev" "$VENTOY_HOST" 2>/dev/null && return 0
+		;;
+	ext4 | xfs | udf)
+		mount -t "$v_type" -o "${v_mode},noatime,nodev,nosuid,noexec" "$v_dev" "$VENTOY_HOST" 2>/dev/null && return 0
+		;;
+	esac
+	mount -o "${v_mode},noatime,nodev,nosuid,noexec" "$v_dev" "$VENTOY_HOST" 2>/dev/null
+}
+
+ventoy_cleanup_host() {
+	if [ -n "${v_loop:-}" ]; then
+		losetup -d "$v_loop" 2>/dev/null || true
+		rm -f "$VENTOY_LOOP"
+	fi
+	if mountpoint -q "$VENTOY_HOST" 2>/dev/null; then
+		umount "$VENTOY_HOST" 2>/dev/null || umount -l "$VENTOY_HOST" 2>/dev/null || true
+	fi
+}
+
+ventoy_grow_file() {
+	v_file=$1 v_ldev=$2
+	fs_full "$v_ldev" || return 0
+	v_have_bytes=$(stat -c %s "$v_file" 2>/dev/null) || return 0
+	v_have_mib=$((v_have_bytes / 1048576))
+	[ "$v_have_mib" -lt "$VENTOY_DATA_MAX_MIB" ] || return 0
+	v_avail_kb=$(df -Pk "$VENTOY_HOST" 2>/dev/null | awk 'NR == 2 { print $4 }')
+	[ -n "$v_avail_kb" ] || return 0
+	v_avail_mib=$((v_avail_kb / 1024))
+	v_want_mib=$((v_have_mib * 2))
+	[ "$v_want_mib" -gt "$VENTOY_DATA_MAX_MIB" ] && v_want_mib=$VENTOY_DATA_MAX_MIB
+	v_add_mib=$((v_want_mib - v_have_mib))
+	if [ $((v_avail_mib - 64)) -lt "$v_add_mib" ]; then
+		return 0
+	fi
+	say "DATA growing $VENTOY_DATA_REL from $v_have_mib to $v_want_mib MiB"
+	if dd if=/dev/zero of="$v_file" bs=1M seek="$v_have_mib" count="$v_add_mib" conv=notrunc status=none 2>/dev/null; then
+		sync
+		losetup -c "$v_ldev" 2>/dev/null || true
+	fi
+}
+
+ventoy_run() {
+	v_create=$1
+	v_part=$(ventoy_val PART)
+	v_type=$(ventoy_val PART_TYPE)
+	v_seq=$(ventoy_val DISKSEQ)
+	if [ -z "$v_part" ] || [ ! -b "/dev/$v_part" ]; then
+		say "DATA none (Ventoy partition is not connected)"
+		[ "$v_create" = 1 ] && return 1
+		exit 0
+	fi
+	if [ -n "$v_seq" ] && ! grep -qx "DISKSEQ=$v_seq" "/sys/class/block/$v_part/uevent" 2>/dev/null; then
+		say "DATA none (Ventoy partition changed)"
+		[ "$v_create" = 1 ] && return 1
+		exit 0
+	fi
+	if [ "$(cat /run/mio/boot-mode 2>/dev/null)" != ram ]; then
+		say "DATA none (Ventoy booted without RAM copy)"
+		[ "$v_create" = 1 ] && return 1
+		exit 0
+	fi
+	if mountpoint -q "$MNT" 2>/dev/null; then
+		rm -f "$VENTOY_SETUP"
+		return 0
+	fi
+	v_dev="/dev/$v_part"
+	v_loop=
+	if [ "$v_create" = 0 ]; then
+		if ! ventoy_mount_host "$v_dev" "$v_type" ro; then
+			say "DATA none (cannot read Ventoy partition $v_dev)"
+			exit 0
+		fi
+		v_has=0
+		[ -f "$VENTOY_HOST/$VENTOY_DATA_REL" ] && [ ! -L "$VENTOY_HOST/$VENTOY_DATA_REL" ] && v_has=1
+		umount "$VENTOY_HOST" 2>/dev/null || true
+		if [ "$v_has" = 0 ]; then
+			: >"$VENTOY_SETUP"
+			say "DATA ventoy (waiting for permission to create /$VENTOY_DATA_REL on $v_dev)"
+			exit 0
+		fi
+	fi
+
+	if [ "$v_create" = 1 ]; then
+		findmnt -rn -o TARGET "$v_dev" 2>/dev/null | while IFS= read -r mp; do
+			case "$mp" in
+			/run/mio/mnt/*) umount "$mp" 2>/dev/null || umount -l "$mp" 2>/dev/null || true ;;
+			esac
+		done
+	fi
+
+	if ! ventoy_mount_host "$v_dev" "$v_type" rw; then
+		if [ "$v_create" = 1 ]; then
+			echo "cannot mount Ventoy partition $v_dev read-write" >&2
+			return 1
+		fi
+		fail_data "cannot mount Ventoy partition $v_dev read-write"
+	fi
+
+	v_file="$VENTOY_HOST/$VENTOY_DATA_REL"
+	v_created=0
+	if [ ! -e "$v_file" ]; then
+		if [ "$v_create" = 0 ]; then
+			ventoy_cleanup_host
+			: >"$VENTOY_SETUP"
+			exit 0
+		fi
+		v_dir=$(dirname "$v_file")
+		if [ -L "$v_dir" ] || ! mkdir -p "$v_dir"; then
+			ventoy_cleanup_host
+			echo "cannot create /ventoy folder on Ventoy USB" >&2
+			return 1
+		fi
+		v_avail_kb=$(df -Pk "$VENTOY_HOST" 2>/dev/null | awk 'NR == 2 { print $4 }')
+		v_avail_mib=$(( ${v_avail_kb:-0} / 1024 ))
+		if [ "$v_avail_mib" -lt $((DATA_MIN_MIB + 16)) ]; then
+			ventoy_cleanup_host
+			echo "not enough free space on the Ventoy USB (need at least $((DATA_MIN_MIB + 16)) MiB)" >&2
+			return 1
+		fi
+		v_size_mib=$VENTOY_DATA_INIT_MIB
+		if [ $((v_avail_mib - 16)) -lt "$v_size_mib" ]; then
+			v_size_mib=$((v_avail_mib - 16))
+		fi
+		say "DATA creating /$VENTOY_DATA_REL ($v_size_mib MiB) on $v_dev"
+		if ! dd if=/dev/zero of="$v_file" bs=1M count="$v_size_mib" status=none 2>/run/mio/dd.log; then
+			rm -f "$v_file"
+			ventoy_cleanup_host
+			echo "cannot allocate /$VENTOY_DATA_REL on the Ventoy USB" >&2
+			return 1
+		fi
+		sync
+		v_created=1
+	elif [ -L "$v_file" ] || [ ! -f "$v_file" ]; then
+		ventoy_cleanup_host
+		if [ "$v_create" = 1 ]; then
+			echo "/$VENTOY_DATA_REL is not a regular file" >&2
+			return 1
+		fi
+		fail_data "/$VENTOY_DATA_REL is not a regular file"
+	fi
+
+	v_loop=$(losetup -f --show "$v_file" 2>/dev/null)
+	if [ -z "$v_loop" ] || [ ! -b "$v_loop" ]; then
+		ventoy_cleanup_host
+		if [ "$v_create" = 1 ]; then
+			echo "cannot attach /$VENTOY_DATA_REL as a loop device" >&2
+			return 1
+		fi
+		fail_data "cannot attach /$VENTOY_DATA_REL as a loop device"
+	fi
+
+	if [ "$v_created" = 1 ]; then
+		if ! format_data "$v_loop" >/run/mio/mkfs.log 2>&1; then
+			rm -f "$v_file"
+			ventoy_cleanup_host
+			echo "cannot format /$VENTOY_DATA_REL: $(tail -n1 /run/mio/mkfs.log 2>/dev/null)" >&2
+			return 1
+		fi
+	else
+		fs=
+		probe=0
+		fs=$(blkid -p -o value -s TYPE "$v_loop" 2>/dev/null) || probe=$?
+		case "$probe:$fs" in
+		0:ext4)
+			check=0
+			e2fsck -p "$v_loop" >/run/mio/fsck.log 2>&1 || check=$?
+			if [ "$check" -gt 1 ]; then
+				ventoy_cleanup_host
+				if [ "$v_create" = 1 ]; then
+					echo "filesystem check failed on /$VENTOY_DATA_REL" >&2
+					return 1
+				fi
+				fail_data "filesystem check failed: $(tail -n1 /run/mio/fsck.log)"
+			fi
+			;;
+		*)
+			ventoy_cleanup_host
+			if [ "$v_create" = 1 ]; then
+				echo "/$VENTOY_DATA_REL does not contain a readable ext4 filesystem" >&2
+				return 1
+			fi
+			fail_data "cannot identify an ext4 filesystem in /$VENTOY_DATA_REL"
+			;;
+		esac
+		ventoy_grow_file "$v_file" "$v_loop"
+	fi
+
+	if mount -o rw,noatime,nodev,nosuid,noexec,errors=remount-ro,commit=5 "$v_loop" "$MNT"; then
+		printf '%s\n' "$v_loop" >"$VENTOY_LOOP"
+		if uuid=$(blkid -p -o value -s UUID "$v_loop") && [ -n "$uuid" ]; then
+			printf '%s\n' "$uuid" >/run/mio/data-uuid
+		fi
+		part=$(blockdev --getsize64 "$v_loop")
+		fsb=$(fs_bytes "$v_loop")
+		if [ -n "$fsb" ] && [ $((part - fsb)) -ge 1048576 ]; then
+			resize2fs "$v_loop" >/run/mio/resize.log 2>&1 && say "DATA grown to $((part / 1048576)) MiB" || true
+		fi
+		if ! hand_to_session; then
+			umount "$MNT" 2>/dev/null || true
+			ventoy_cleanup_host
+			if [ "$v_create" = 1 ]; then
+				echo "cannot prepare the saved profile directory" >&2
+				return 1
+			fi
+			fail_data "cannot prepare the saved profile directory"
+		fi
+		rm -f "$VENTOY_SETUP" /run/mio/data-failed
+		say "DATA mounted $v_loop (ventoy /$VENTOY_DATA_REL) at $MNT ($(df -h --output=avail "$MNT" | tail -n1 | tr -d ' ') free)"
+		return 0
+	else
+		ventoy_cleanup_host
+		if [ "$v_create" = 1 ]; then
+			echo "could not mount /$VENTOY_DATA_REL" >&2
+			return 1
+		fi
+		fail_data "could not mount $v_loop"
+	fi
+}
+
 mkdir -p "$MNT"
-rm -f /run/mio/data-failed /run/mio/data-uuid
+if [ "${1:-}" = "--ventoy-create" ]; then
+	if [ ! -r "$VENTOY_INFO" ]; then
+		echo "not booted from Ventoy" >&2
+		exit 1
+	fi
+	ventoy_run 1
+	exit $?
+fi
+
+rm -f /run/mio/data-failed /run/mio/data-uuid "$VENTOY_SETUP"
+
+if [ -r "$VENTOY_INFO" ]; then
+	ventoy_run 0
+	exit $?
+fi
 
 root=
 if read -r name seq </run/mio/root 2>/dev/null && [ -n "$seq" ] \
@@ -96,16 +377,6 @@ reserve_root() {
 	else
 		say "DATA no room for a second root slot, updates will replace the system in place"
 	fi
-}
-
-fs_full() {
-	dumpe2fs -h "$1" 2>/dev/null | awk -v pct="$DATA_FULL_PCT" '
-		/^Block count:/ { n = $3 } /^Free blocks:/ { f = $3 }
-		END { exit !(n > 0 && (n - f) * 100 >= n * pct) }'
-}
-
-fs_bytes() {
-	dumpe2fs -h "$1" 2>/dev/null | awk '/^Block count:/ { n = $3 } /^Block size:/ { b = $3 } END { printf "%.0f\n", n * b }'
 }
 
 set_span() {
@@ -245,15 +516,7 @@ if [ "$created" = 0 ]; then
 	esac
 fi
 
-format_data() (
-	seed=$(mktemp -d /run/mio/seed.XXXXXX) || exit 1
-	trap 'rm -rf "$seed"' EXIT
-	mkdir -m 700 "$seed/mio" &&
-		dd if=/dev/urandom of="$seed/mio/install-salt" bs=32 count=1 iflag=fullblock status=none &&
-		mkfs.ext4 -q -F -L mio-data -m 0 -E lazy_itable_init=1,lazy_journal_init=1 -d "$seed" "$data"
-)
-
-if [ "$created" = 1 ] && ! format_data >/run/mio/mkfs.log 2>&1; then
+if [ "$created" = 1 ] && ! format_data "$data" >/run/mio/mkfs.log 2>&1; then
 	fail_data "mkfs failed: $(tail -n1 /run/mio/mkfs.log)"
 fi
 
@@ -262,13 +525,6 @@ if [ "$root_attempted" = 0 ] && [ -z "$(onstick root-b)" ]; then
 fi
 
 grow_data
-
-hand_to_session() (
-	id mio >/dev/null 2>&1 || return 0
-	[ ! -L "$MNT/mio" ] && mkdir -p "$MNT/mio" && cd -P "$MNT/mio" || return 1
-	[ "$(pwd -P)" = "$MNT/mio" ] && chmod 700 . || return 1
-	find . ! -user mio -exec chown -h mio:mio {} +
-)
 
 if mount -o rw,noatime,nodev,nosuid,noexec,errors=remount-ro,commit=5 "$data" "$MNT"; then
 	if uuid=$(blkid -p -o value -s UUID "$data") && [ -n "$uuid" ]; then

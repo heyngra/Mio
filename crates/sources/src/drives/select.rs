@@ -24,9 +24,39 @@ pub(super) fn is_stick_data(dev: &BlockDev, data_uuid: Option<&str>) -> bool {
         .is_some_and(|(actual, expected)| actual.eq_ignore_ascii_case(expected))
 }
 
+fn ventoy_disk() -> Option<(String, String)> {
+    let text = std::fs::read_to_string("/run/mio/ventoy").ok()?;
+    let mut disk = None;
+    let mut part = None;
+    for line in text.lines() {
+        if let Some((k, v)) = line.split_once('=') {
+            match k.trim() {
+                "DISK" => disk = Some(v.trim().to_owned()),
+                "PART" => part = Some(v.trim().to_owned()),
+                _ => {}
+            }
+        }
+    }
+    Some((disk?, part?))
+}
+
 fn is_app_partition(dev: &BlockDev, boot_disk: Option<&str>, data_uuid: Option<&str>) -> bool {
     if is_stick_data(dev, data_uuid) || dev.mountpoints.iter().any(|m| m == IMG_MOUNT) {
         return true;
+    }
+    if let Some((vdisk, vpart)) = ventoy_disk()
+        && vdisk == dev.disk
+    {
+        if dev
+            .label
+            .as_deref()
+            .is_some_and(|l| l.eq_ignore_ascii_case("VTOYEFI"))
+        {
+            return true;
+        }
+        if dev.name == vpart && Path::new("/run/mio/ventoy-setup").exists() {
+            return true;
+        }
     }
     if boot_disk != Some(dev.disk.as_str()) {
         return false;

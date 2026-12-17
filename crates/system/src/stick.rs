@@ -5,6 +5,64 @@ use std::sync::atomic::AtomicBool;
 use anyhow::Result;
 
 pub const STICK_MOUNT: &str = "/run/mio/stick";
+pub const VENTOY_INFO: &str = "/run/mio/ventoy";
+pub const VENTOY_SETUP_FLAG: &str = "/run/mio/ventoy-setup";
+#[cfg(target_os = "linux")]
+const VENTOY_HOST: &str = "/run/mio/ventoy-host";
+#[cfg(target_os = "linux")]
+const VENTOY_LOOP: &str = "/run/mio/ventoy-loop";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VentoyInfo {
+    pub disk: String,
+    pub partition: String,
+    pub diskseq: Option<String>,
+}
+
+pub fn parse_ventoy_info(text: &str) -> Option<VentoyInfo> {
+    let mut disk = None;
+    let mut partition = None;
+    let mut diskseq = None;
+    for line in text.lines() {
+        if let Some((k, v)) = line.split_once('=') {
+            let v = v.trim();
+            if v.is_empty() {
+                continue;
+            }
+            match k.trim() {
+                "DISK" => disk = Some(v.to_owned()),
+                "PART" => partition = Some(v.to_owned()),
+                "DISKSEQ" => diskseq = Some(v.to_owned()),
+                _ => {}
+            }
+        }
+    }
+    Some(VentoyInfo {
+        disk: disk?,
+        partition: partition?,
+        diskseq,
+    })
+}
+
+pub fn ventoy_info() -> Option<VentoyInfo> {
+    let text = std::fs::read_to_string(VENTOY_INFO).ok()?;
+    parse_ventoy_info(&text)
+}
+
+pub fn is_ventoy() -> bool {
+    Path::new(VENTOY_INFO).exists()
+}
+
+pub fn ventoy_needs_setup() -> bool {
+    Path::new(VENTOY_SETUP_FLAG).exists()
+}
+
+pub fn setup_ventoy_data() -> Result<()> {
+    if mio_helper::remote() {
+        return mio_helper::call(crate::privileged::VENTOY_SETUP, &());
+    }
+    setup_ventoy_data_here()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Stick {
@@ -89,9 +147,9 @@ pub fn remount(name: &str, mount: &Path, salt: &[u8]) -> Result<Stick> {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::{ReturnWatcher, remount_here, watch_return_at};
+pub use linux::{ReturnWatcher, remount_here, setup_ventoy_data_here, watch_return_at};
 #[cfg(not(target_os = "linux"))]
-pub use other::{ReturnWatcher, remount_here, watch_return_at};
+pub use other::{ReturnWatcher, remount_here, setup_ventoy_data_here, watch_return_at};
 
 pub fn short_of_ram(boot_mode: &str, cmdline: &str) -> bool {
     boot_mode.trim() == "usb" && !cmdline.split_whitespace().any(|arg| arg == "mio.nocopy")
@@ -235,13 +293,25 @@ mod linux {
         pub fn find(mount: &Path) -> Option<Self> {
             let mounts = mio_util::mountinfo::read();
             let source = mio_util::mountinfo::source_of(&mounts, mount.to_str()?)?;
-            let partition = Path::new(source).file_name()?.to_str()?.to_owned();
-            let disk = disk_of(&partition)?;
+            let raw_part = Path::new(source).file_name()?.to_str()?.to_owned();
             let id = fs::read(mount.join("mio/install-salt")).ok();
-            let diskseq = disk_seq(&partition);
+            if raw_part.starts_with("loop")
+                && let Some(v) = ventoy_info()
+            {
+                let diskseq = v.diskseq.or_else(|| disk_seq(&v.partition));
+                return Some(Self {
+                    mount: mount.to_path_buf(),
+                    partition: v.partition,
+                    disk: v.disk,
+                    id,
+                    diskseq,
+                });
+            }
+            let disk = disk_of(&raw_part)?;
+            let diskseq = disk_seq(&raw_part);
             Some(Self {
                 mount: mount.to_path_buf(),
-                partition,
+                partition: raw_part,
                 disk,
                 id,
                 diskseq,
@@ -249,6 +319,21 @@ mod linux {
         }
 
         pub fn boot() -> Option<Self> {
+            if let Some(v) = ventoy_info()
+                && is_present_in(
+                    Path::new("/sys/class/block"),
+                    &v.partition,
+                    v.diskseq.as_deref(),
+                )
+            {
+                return Some(Self {
+                    mount: PathBuf::new(),
+                    partition: v.partition,
+                    disk: v.disk,
+                    id: None,
+                    diskseq: v.diskseq,
+                });
+            }
             let root = boot_root()?;
             let partition = root.file_name()?.to_str()?.to_owned();
             let disk = disk_of(&partition)?;
@@ -366,13 +451,71 @@ mod linux {
             if !out.status.success() {
                 bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
             }
+            teardown_ventoy_backing(false)?;
             Ok(())
         }
 
         pub fn cleanup_here(&self) {
             let _op = STICK_OP.lock().unwrap_or_else(|e| e.into_inner());
             force_unmount(&self.mount);
+            let _ = teardown_ventoy_backing(true);
         }
+    }
+
+    fn teardown_ventoy_backing(force: bool) -> Result<()> {
+        if let Ok(loop_dev) = fs::read_to_string(VENTOY_LOOP) {
+            let loop_dev = loop_dev.trim();
+            if !loop_dev.is_empty() {
+                let _ = Command::new("losetup").args(["-d", loop_dev]).output();
+            }
+            let _ = fs::remove_file(VENTOY_LOOP);
+        }
+        let host = Path::new(VENTOY_HOST);
+        let mounted =
+            mio_util::mountinfo::source_of(&mio_util::mountinfo::read(), VENTOY_HOST).is_some();
+        if mounted {
+            if force {
+                force_unmount(host);
+            } else {
+                unsafe { libc::sync() };
+                let out = Command::new("umount")
+                    .arg(host)
+                    .output()
+                    .context("unmounting Ventoy partition")?;
+                if !out.status.success() {
+                    bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn setup_ventoy_data_here() -> Result<()> {
+        let _op = STICK_OP.lock().unwrap_or_else(|e| e.into_inner());
+        if !is_ventoy() {
+            bail!("not booted from Ventoy");
+        }
+        let out = Command::new("/usr/local/bin/mio-data")
+            .arg("--ventoy-create")
+            .output()
+            .context("running mio-data --ventoy-create")?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            let msg = if err.is_empty() {
+                String::from_utf8_lossy(&out.stdout).trim().to_owned()
+            } else {
+                err
+            };
+            bail!(
+                "{}",
+                if msg.is_empty() {
+                    "could not set up saved data on the Ventoy stick".to_owned()
+                } else {
+                    msg
+                }
+            );
+        }
+        Ok(())
     }
 
     fn force_unmount(mount: &Path) {
@@ -662,6 +805,10 @@ mod other {
         bail!("the data stick only exists on the Mio image")
     }
 
+    pub fn setup_ventoy_data_here() -> Result<()> {
+        bail!("Ventoy data setup only exists on the Mio image")
+    }
+
     pub fn watch_return_at(
         _mount: PathBuf,
         _salt: Vec<u8>,
@@ -785,5 +932,17 @@ mod tests {
         assert_eq!(boot_root_partlabel(Some("b")), "root-b");
         assert_eq!(boot_root_partlabel(Some("")), "root-a");
         assert_eq!(boot_root_partlabel(Some("../etc")), "root-a");
+    }
+
+    #[test]
+    fn parses_ventoy_handoff_file() {
+        let info = parse_ventoy_info(
+            "DISK=sda\nPART=sda1\nPART_ID=1\nPART_TYPE=exfat\nDISKSEQ=5\nIMG_PATH=/mio.img\n",
+        )
+        .unwrap();
+        assert_eq!(info.disk, "sda");
+        assert_eq!(info.partition, "sda1");
+        assert_eq!(info.diskseq.as_deref(), Some("5"));
+        assert!(parse_ventoy_info("DISK=sda\n").is_none());
     }
 }

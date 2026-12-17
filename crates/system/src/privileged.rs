@@ -25,6 +25,7 @@ pub const BT_READ: &str = "bluetooth.read";
 pub const STICK_EJECT: &str = "stick.eject";
 pub const STICK_CLEANUP: &str = "stick.cleanup";
 pub const STICK_REMOUNT: &str = "stick.remount";
+pub const VENTOY_SETUP: &str = "ventoy.setup";
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct WifiProfile {
@@ -162,6 +163,10 @@ pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<
             let stick = stick::remount_here(&r.name, &r.mount, &salt)?;
             remember_stick_salt();
             mio_helper::reply(stick)
+        }),
+        VENTOY_SETUP => stick::setup_ventoy_data_here().and_then(|()| {
+            remember_stick_salt();
+            mio_helper::reply(())
         }),
         _ => return None,
     })
