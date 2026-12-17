@@ -2,6 +2,7 @@
 pub enum DataState {
     Desktop,
     Stick,
+    Ventoy,
     NoRoom,
     Full,
     Removed,
@@ -21,6 +22,7 @@ impl DataState {
     pub fn notice(self) -> &'static str {
         match self {
             DataState::Desktop | DataState::Stick => "",
+            DataState::Ventoy => "Running from Ventoy without saving.",
             DataState::NoRoom => "No room on the stick. Nothing is saved.",
             DataState::Full => "The stick is full. Nothing new is saved.",
             DataState::Removed => "Stick removed. Nothing is saved.",
@@ -32,6 +34,7 @@ impl DataState {
     pub(super) fn summary(self) -> &'static str {
         match self {
             DataState::Desktop | DataState::Stick => "",
+            DataState::Ventoy => "Not saved (Ventoy)",
             DataState::NoRoom => "Not saved (no room on the stick)",
             DataState::Full => "Not saved (the stick is full)",
             DataState::Removed => "Not saved (stick removed)",

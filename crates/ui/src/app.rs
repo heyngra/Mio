@@ -1838,6 +1838,7 @@ impl App {
             | Action::ResumeHere
             | Action::StartOver
             | Action::EjectStick
+            | Action::VentoySetup
             | Action::PauseOnDisconnect
             | Action::DeveloperMode
             | Action::DeveloperModeOn

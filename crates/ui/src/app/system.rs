@@ -243,8 +243,10 @@ impl App {
         {
             eprintln!("mio: cannot watch the stick: {e:#}");
         }
-        if matches!(self.data, DataState::NoRoom | DataState::Failed)
-            && let Some(boot) = Stick::boot()
+        if matches!(
+            self.data,
+            DataState::NoRoom | DataState::Failed | DataState::Ventoy
+        ) && let Some(boot) = Stick::boot()
             && let Err(e) = boot.watch(|| post(App::boot_stick_removed))
         {
             eprintln!("mio: cannot watch the boot stick: {e:#}");
@@ -302,6 +304,64 @@ impl App {
         let saved = self.store.setting(onboarding::STEP).ok().flatten();
         if let Some(step) = onboarding::start_step(onboarded, saved.as_deref()) {
             self.begin_onboarding(step);
+        }
+        if self.data == DataState::Ventoy {
+            self.overlays.push_modal(
+                Modal::new(
+                    Kind::Info,
+                    "usb",
+                    "Save data on this Ventoy USB?",
+                    "Allow",
+                    Some(Action::VentoySetup),
+                )
+                .body(
+                    "Mio can create a 64 MiB file (/ventoy/mio-data.dat) on your Ventoy stick \
+                     to save settings, Wi-Fi, and watch history. Your partition table and other \
+                     files are not touched.",
+                )
+                .secondary("Not now", None)
+                .key("ventoy-setup"),
+            );
+            self.sync_overlays();
+        }
+    }
+
+    fn setup_ventoy_storage(&mut self) {
+        self.overlays.push_modal(
+            Modal::new(
+                Kind::Info,
+                "loader-circle",
+                "Setting up Ventoy storage...",
+                "Please wait",
+                None,
+            )
+            .body("Creating /ventoy/mio-data.dat on your USB stick.")
+            .key("ventoy-busy"),
+        );
+        self.sync_overlays();
+        std::thread::spawn(|| {
+            let result = mio_system::stick::setup_ventoy_data();
+            post(move |app| app.ventoy_setup_finished(result));
+        });
+    }
+
+    fn ventoy_setup_finished(&mut self, result: anyhow::Result<()>) {
+        self.overlays.close_modal("ventoy-busy");
+        match result {
+            Ok(()) => {
+                eprintln!("mio: Ventoy storage is ready, restarting to use it");
+                mio_sources::drives::close_all();
+                std::process::exit(129);
+            }
+            Err(e) => {
+                self.sync_overlays();
+                eprintln!("mio: cannot set up Ventoy storage: {e:#}");
+                self.push_toast(
+                    Toast::new(Kind::Warn, "usb", "Could not set up storage")
+                        .body(e.to_string())
+                        .logged(),
+                );
+            }
         }
     }
 
@@ -876,9 +936,13 @@ impl App {
     }
 
     pub(super) fn boot_stick_removed(&mut self) {
-        if !matches!(self.data, DataState::NoRoom | DataState::Failed) {
+        if !matches!(
+            self.data,
+            DataState::NoRoom | DataState::Failed | DataState::Ventoy
+        ) {
             return;
         }
+        self.overlays.close_modal("ventoy-setup");
         self.data = DataState::Removed;
         self.rebuild_settings();
         self.show_screen();
@@ -1208,6 +1272,7 @@ impl App {
             Action::SelectLayout(code) => self.select_layout(code),
             Action::OpenTimezone => self.open_timezones(),
             Action::EjectStick => self.eject_stick(),
+            Action::VentoySetup => self.setup_ventoy_storage(),
             Action::SelectOutput(id) => self.choose_output(&id),
             Action::PauseOnDisconnect => self.toggle_pause_on_disconnect(),
             Action::DeveloperMode => self.toggle_developer_mode(),

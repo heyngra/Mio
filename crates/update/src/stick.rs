@@ -51,6 +51,9 @@ fn booted_into_ram() -> bool {
 }
 
 pub fn updatable() -> bool {
+    if Path::new("/run/mio/ventoy").exists() {
+        return false;
+    }
     has_slot_b() || (by_label("root-a").is_some() && booted_into_ram())
 }
 

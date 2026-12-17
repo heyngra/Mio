@@ -77,6 +77,7 @@ pub enum Action {
     StartOver,
     SelectLayout(&'static str),
     EjectStick,
+    VentoySetup,
     SelectOutput(String),
     PauseOnDisconnect,
     DeveloperMode,

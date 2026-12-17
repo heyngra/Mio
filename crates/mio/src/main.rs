@@ -56,6 +56,9 @@ fn open_stick_store(mount: &Path) -> Opened {
     if Path::new("/run/mio/data-failed").exists() {
         return ram(DataState::Failed);
     }
+    if mio_system::stick::ventoy_needs_setup() {
+        return ram(DataState::Ventoy);
+    }
     let Some(mut stick) = Stick::find(mount) else {
         if Stick::boot().is_none() {
             eprintln!("mio: the stick is gone, so nothing is saved");
