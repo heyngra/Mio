@@ -60,17 +60,19 @@ fn bundle_done(manifest: &Manifest, p: Progress) -> u64 {
 
 impl App {
     pub(super) fn init_releases(&mut self) {
+        let running = feed::running_version();
         let stage = self
             .store
             .setting(STAGE_SETTING)
             .ok()
             .flatten()
             .and_then(|s| Stage::from_setting(&s))
+            .filter(|_| !feed::is_dev(&running))
             .filter(|s| self.prefs.update_channel.takes(&s.release.version))
             .filter(|_| mio_update::has_slot_b());
         let r = &mut self.releases;
         r.updatable = mio_update::updatable();
-        r.up = Updater::restore(feed::running_version(), stage);
+        r.up = Updater::restore(running, stage);
         if let Some(stage) = &r.up.stage {
             r.shown = if stage.ready {
                 stage.total
@@ -635,7 +637,10 @@ impl App {
             self.store.set_setting(FEED_SETTING, text)
         };
         if !self.releases_downloading() {
-            self.releases.up.forget_release();
+            self.step(|up| {
+                up.forget_release();
+                false
+            });
             self.check_release();
         }
     }
