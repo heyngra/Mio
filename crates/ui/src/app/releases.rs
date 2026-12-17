@@ -95,19 +95,21 @@ impl App {
             return;
         }
         self.releases.checked_online = true;
-        if self.prefs.update_check {
+        if self.releases.up.checks_on_its_own(self.prefs.update_check) {
             self.check_release();
         }
     }
 
     fn daily_release_check(&mut self) {
-        if self.prefs.update_check {
+        if self.releases.up.checks_on_its_own(self.prefs.update_check) {
             self.check_release();
         }
     }
 
     fn retry_release_check(&mut self) {
-        if self.prefs.update_check && !self.releases_downloading() {
+        if self.releases.up.checks_on_its_own(self.prefs.update_check)
+            && !self.releases_downloading()
+        {
             self.run_release_check();
         }
     }

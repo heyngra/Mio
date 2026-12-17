@@ -270,6 +270,10 @@ pub fn reason(error: &anyhow::Error) -> String {
 
 pub const DEV_VERSION: &str = "0.0.0";
 
+pub fn is_dev(version: &str) -> bool {
+    version.trim().trim_start_matches(['v', 'V']) == DEV_VERSION
+}
+
 pub fn version_in(os_release: &str) -> Option<String> {
     os_release.lines().find_map(|line| {
         let value = line.strip_prefix("IMAGE_VERSION=")?;
@@ -596,5 +600,15 @@ mod tests {
             first_lines(notes, 3),
             ["Speed menu", "SFTP shares", "Gamepad"]
         );
+    }
+
+    #[test]
+    fn only_zero_version_is_a_dev_image() {
+        assert!(is_dev(DEV_VERSION));
+        assert!(is_dev("v0.0.0"));
+        assert!(is_dev(" 0.0.0 "));
+        assert!(!is_dev("0.0.1"));
+        assert!(!is_dev("0.5.0-beta.1"));
+        assert!(!is_dev(""));
     }
 }

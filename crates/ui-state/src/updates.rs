@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use mio_update::feed::{Channel, Release, is_newer, release_summary};
+use mio_update::feed::{Channel, Release, is_dev, is_newer, release_summary};
 use serde_json::json;
 
 pub const STAGE_SETTING: &str = "update_stage";
@@ -129,8 +129,18 @@ impl Updater {
         self.phase == Phase::Downloading || (self.stage.is_some() && self.offered())
     }
 
+    pub fn is_dev(&self) -> bool {
+        is_dev(&self.running)
+    }
+
+    pub fn checks_on_its_own(&self, auto: bool) -> bool {
+        auto && !self.is_dev()
+    }
+
     fn downloads_on_its_own(&self, auto: bool) -> bool {
-        auto && self.may_download() && matches!(self.phase, Phase::Found | Phase::Paused)
+        auto && !self.is_dev()
+            && self.may_download()
+            && matches!(self.phase, Phase::Found | Phase::Paused)
     }
 
     pub fn begin_check(&mut self, now: Instant) -> Option<u64> {
@@ -487,7 +497,11 @@ pub fn card(input: &CardInput) -> Card {
     let fraction = (input.done as f64 / input.total.max(1) as f64) as f32;
     match (input.phase, input.release) {
         (Phase::Found, Some(r)) => Card {
-            main: if input.auto_download { "" } else { "Download" },
+            main: if input.auto_download && !is_dev(input.running) {
+                ""
+            } else {
+                "Download"
+            },
             main_icon: "download",
             main_primary: true,
             ..new(r)
@@ -909,5 +923,32 @@ mod tests {
             ..input(&Phase::UpToDate, Some(&stable))
         });
         assert_eq!(view.sub, "0.5.0-beta.2");
+    }
+
+    #[test]
+    fn a_dev_image_waits_for_manual_check_and_download() {
+        let mut up = Updater::restore(DEV_VERSION.into(), None);
+        assert!(up.is_dev());
+        assert!(!up.checks_on_its_own(true));
+        assert!(!up.set_boot(Boot::Settled, true));
+        assert!(!up.checked(Ok(release_of("0.5.0")), true));
+        assert_eq!(up.phase, Phase::Found);
+        assert!(up.may_download(), "manual download is still allowed");
+
+        let r = release();
+        let found = card(&CardInput {
+            running: DEV_VERSION,
+            auto_download: true,
+            ..input(&Phase::Found, Some(&r))
+        });
+        assert_eq!(found.main, "Download");
+        assert_eq!(found.buttons(), [Button::Main, Button::Notes]);
+
+        let mut released = Updater::restore("0.4.2".into(), None);
+        assert!(!released.is_dev());
+        assert!(released.checks_on_its_own(true));
+        assert!(!released.checks_on_its_own(false));
+        released.set_boot(Boot::Settled, true);
+        assert!(released.checked(Ok(release_of("0.5.0")), true));
     }
 }
