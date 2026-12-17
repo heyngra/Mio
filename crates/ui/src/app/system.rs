@@ -1,3 +1,4 @@
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use mio_system::stick::Stick;
@@ -252,19 +253,23 @@ impl App {
             eprintln!("mio: cannot watch for drives: {e:#}");
         }
         let back = |back| post(move |app| app.stick_returned(back));
+        let attached = self.stick_attached.clone();
         let watched = match &self.stick {
-            Some(stick) => stick.watch_return(back),
+            Some(stick) => stick.watch_return(attached, back).map(Some),
             None if matches!(self.data, DataState::Removed | DataState::NoRoom) => {
                 mio_system::stick::watch_return_at(
                     mio_system::stick::STICK_MOUNT.into(),
                     Vec::new(),
+                    attached,
                     back,
                 )
+                .map(Some)
             }
-            None => Ok(()),
+            None => Ok(None),
         };
-        if let Err(e) = watched {
-            eprintln!("mio: cannot watch for the stick coming back: {e:#}");
+        match watched {
+            Ok(watcher) => self.stick_return = watcher,
+            Err(e) => eprintln!("mio: cannot watch for the stick coming back: {e:#}"),
         }
         if mio_system::stick::running_from_stick() {
             let body = if mio_system::stick::ram_copy_failed() {
@@ -837,14 +842,37 @@ impl App {
             return;
         }
         self.data = DataState::Removed;
+        self.stick_attached.store(false, Ordering::Release);
         self.sync_status();
         self.store.detach();
         if let Some(stick) = self.stick.clone() {
-            std::thread::spawn(move || stick.cleanup());
+            let watcher = self.stick_return.clone();
+            std::thread::spawn(move || {
+                stick.cleanup();
+                if let Some(watcher) = watcher {
+                    watcher.recheck();
+                }
+            });
         }
         self.rebuild_settings();
         self.show_screen();
         self.announce_stick_removed();
+    }
+
+    pub(super) fn reconcile_stick_on_resume(&mut self) {
+        if self.data.on_stick() && self.stick.as_ref().is_some_and(|stick| !stick.is_present()) {
+            self.stick_removed();
+            return;
+        }
+        self.recheck_stick_return();
+    }
+
+    pub(super) fn recheck_stick_return(&mut self) {
+        if matches!(self.data, DataState::Removed | DataState::NoRoom)
+            && let Some(watcher) = &self.stick_return
+        {
+            watcher.recheck();
+        }
     }
 
     pub(super) fn boot_stick_removed(&mut self) {
@@ -880,6 +908,7 @@ impl App {
         }
         self.stick = Some(back);
         self.data = DataState::Stick;
+        self.stick_attached.store(true, Ordering::Release);
         self.store.reattach();
         if !self.store.is_persistent() {
             return;
@@ -957,6 +986,7 @@ impl App {
         match result {
             Ok(()) => {
                 self.data = DataState::Ejected;
+                self.stick_attached.store(false, Ordering::Release);
                 self.notice.clear();
                 self.rebuild_settings();
                 if let Some(toast) = super::shell::data_toast(self.data) {

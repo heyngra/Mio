@@ -1,4 +1,6 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use anyhow::Result;
 
@@ -10,6 +12,8 @@ pub struct Stick {
     pub partition: String,
     pub disk: String,
     pub id: Option<Vec<u8>>,
+    #[serde(default)]
+    pub diskseq: Option<String>,
 }
 
 pub fn data_partition_added(message: &[u8]) -> Option<String> {
@@ -85,9 +89,9 @@ pub fn remount(name: &str, mount: &Path, salt: &[u8]) -> Result<Stick> {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::{remount_here, watch_return_at};
+pub use linux::{ReturnWatcher, remount_here, watch_return_at};
 #[cfg(not(target_os = "linux"))]
-pub use other::{remount_here, watch_return_at};
+pub use other::{ReturnWatcher, remount_here, watch_return_at};
 
 pub fn short_of_ram(boot_mode: &str, cmdline: &str) -> bool {
     boot_mode.trim() == "usb" && !cmdline.split_whitespace().any(|arg| arg == "mio.nocopy")
@@ -106,6 +110,55 @@ pub fn running_from_stick() -> bool {
 #[cfg(any(target_os = "linux", test))]
 fn filesystem_ready(code: Option<i32>) -> bool {
     matches!(code, Some(0 | 1))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn uevent_field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines()
+        .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+        .filter(|v| !v.is_empty())
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn disk_seq_in(sys: &Path, partition: &str) -> Option<String> {
+    let uevent = std::fs::read_to_string(sys.join(partition).join("uevent")).ok()?;
+    uevent_field(&uevent, "DISKSEQ").map(str::to_owned)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn is_present_in(sys: &Path, partition: &str, expected_seq: Option<&str>) -> bool {
+    let block = sys.join(partition);
+    if !block.exists() {
+        return false;
+    }
+    match expected_seq {
+        Some(expected) => disk_seq_in(sys, partition).as_deref() == Some(expected),
+        None => true,
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn listed_data_partitions_in(sys: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(sys) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let uevent = std::fs::read(entry.path().join("uevent")).ok()?;
+            let mut message = b"ACTION=add\0SUBSYSTEM=block\0".to_vec();
+            message.extend(uevent.iter().map(|&b| if b == b'\n' { 0 } else { b }));
+            data_partition_added(&message)
+        })
+        .collect()
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn boot_root_partlabel(slot: Option<&str>) -> String {
+    let slot = slot
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .unwrap_or("a");
+    format!("root-{slot}")
 }
 
 pub fn drive_plugged(message: &[u8]) -> bool {
@@ -137,12 +190,46 @@ pub fn drive_plugged(message: &[u8]) -> bool {
 #[cfg(target_os = "linux")]
 mod linux {
     use std::fs;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::process::Command;
+    use std::sync::Mutex;
+    use std::sync::atomic::Ordering;
 
     use anyhow::{Context, Result, bail};
 
     use super::*;
     use crate::netlink::Socket;
+
+    static STICK_OP: Mutex<()> = Mutex::new(());
+
+    #[derive(Clone)]
+    pub struct ReturnWatcher {
+        wake: Arc<OwnedFd>,
+    }
+
+    impl ReturnWatcher {
+        pub fn recheck(&self) {
+            let byte = 1u8;
+            let _ = unsafe { libc::write(self.wake.as_raw_fd(), (&raw const byte).cast(), 1) };
+        }
+    }
+
+    fn wake_pipe() -> Result<(OwnedFd, OwnedFd)> {
+        let mut fds = [-1; 2];
+        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 {
+            return Err(std::io::Error::last_os_error()).context("creating stick wake pipe");
+        }
+        Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
+    }
+
+    fn drain_pipe(fd: &OwnedFd) {
+        let mut buf = [0u8; 64];
+        while unsafe { libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) } > 0 {}
+    }
+
+    fn disk_seq(partition: &str) -> Option<String> {
+        disk_seq_in(Path::new("/sys/class/block"), partition)
+    }
 
     impl Stick {
         pub fn find(mount: &Path) -> Option<Self> {
@@ -151,11 +238,13 @@ mod linux {
             let partition = Path::new(source).file_name()?.to_str()?.to_owned();
             let disk = disk_of(&partition)?;
             let id = fs::read(mount.join("mio/install-salt")).ok();
+            let diskseq = disk_seq(&partition);
             Some(Self {
                 mount: mount.to_path_buf(),
                 partition,
                 disk,
                 id,
+                diskseq,
             })
         }
 
@@ -163,27 +252,37 @@ mod linux {
             let root = boot_root()?;
             let partition = root.file_name()?.to_str()?.to_owned();
             let disk = disk_of(&partition)?;
+            let diskseq = disk_seq(&partition);
             Some(Self {
                 mount: PathBuf::new(),
                 partition,
                 disk,
                 id: None,
+                diskseq,
             })
         }
 
-        pub fn watch_return(&self, on_back: impl Fn(Stick) + Send + 'static) -> Result<()> {
+        pub fn watch_return(
+            &self,
+            attached: Arc<AtomicBool>,
+            on_back: impl Fn(Stick) + Send + 'static,
+        ) -> Result<ReturnWatcher> {
             let Some(salt) = self.id.clone() else {
                 bail!("the stick has no install salt");
             };
-            watch_return_at(self.mount.clone(), salt, on_back)
+            watch_return_at(self.mount.clone(), salt, attached, on_back)
         }
 
         pub fn is_present(&self) -> bool {
-            Path::new("/sys/class/block").join(&self.partition).exists()
+            is_present_in(
+                Path::new("/sys/class/block"),
+                &self.partition,
+                self.diskseq.as_deref(),
+            )
         }
 
         pub fn watch(&self, on_removed: impl FnOnce() + Send + 'static) -> Result<()> {
-            let socket = open_uevents()?;
+            let mut socket = open_uevents()?;
             let stick = self.clone();
             std::thread::Builder::new()
                 .name("mio-stick".into())
@@ -192,11 +291,29 @@ mod linux {
                     let mut buf = vec![0u8; 8192];
                     let mut gone = !stick.is_present();
                     while !gone {
-                        let Ok(event) = socket.recv_event(&mut buf) else {
-                            break;
-                        };
-                        gone = event.is_some_and(|n| is_removal(&buf[..n], &names))
-                            || !stick.is_present();
+                        match socket.recv_event(&mut buf) {
+                            Ok(event) => {
+                                gone = event.is_some_and(|n| is_removal(&buf[..n], &names))
+                                    || !stick.is_present();
+                            }
+                            Err(e) => {
+                                eprintln!("mio: stick event watcher error: {e}; reopening");
+                                if !stick.is_present() {
+                                    gone = true;
+                                    break;
+                                }
+                                std::thread::sleep(std::time::Duration::from_secs(1));
+                                match open_uevents() {
+                                    Ok(reopened) => socket = reopened,
+                                    Err(reopen_err) => {
+                                        eprintln!(
+                                            "mio: cannot reopen stick watcher: {reopen_err:#}"
+                                        );
+                                    }
+                                }
+                                gone = !stick.is_present();
+                            }
+                        }
                     }
                     if gone {
                         on_removed();
@@ -206,14 +323,33 @@ mod linux {
         }
 
         pub fn watch_drives(on_change: impl Fn() + Send + 'static) -> Result<()> {
-            let socket = open_uevents()?;
+            let mut socket = open_uevents()?;
             std::thread::Builder::new()
                 .name("mio-drives".into())
                 .spawn(move || {
                     let mut buf = vec![0u8; 8192];
-                    while let Ok(event) = socket.recv_event(&mut buf) {
-                        if event.is_none_or(|n| drive_plugged(&buf[..n])) {
-                            on_change();
+                    loop {
+                        match socket.recv_event(&mut buf) {
+                            Ok(event) => {
+                                if event.is_none_or(|n| drive_plugged(&buf[..n])) {
+                                    on_change();
+                                }
+                            }
+                            Err(e) => {
+                                eprintln!("mio: drive event watcher error: {e}; reopening");
+                                std::thread::sleep(std::time::Duration::from_secs(1));
+                                match open_uevents() {
+                                    Ok(reopened) => {
+                                        socket = reopened;
+                                        on_change();
+                                    }
+                                    Err(reopen_err) => {
+                                        eprintln!(
+                                            "mio: cannot reopen drive watcher: {reopen_err:#}"
+                                        );
+                                    }
+                                }
+                            }
                         }
                     }
                 })?;
@@ -221,6 +357,7 @@ mod linux {
         }
 
         pub fn eject_here(&self) -> Result<()> {
+            let _op = STICK_OP.lock().unwrap_or_else(|e| e.into_inner());
             unsafe { libc::sync() };
             let out = Command::new("umount")
                 .arg(&self.mount)
@@ -233,29 +370,45 @@ mod linux {
         }
 
         pub fn cleanup_here(&self) {
-            let _ = Command::new("umount")
-                .args(["-l", "-f"])
-                .arg(&self.mount)
-                .output();
+            let _op = STICK_OP.lock().unwrap_or_else(|e| e.into_inner());
+            force_unmount(&self.mount);
         }
+    }
+
+    fn force_unmount(mount: &Path) {
+        let _ = Command::new("umount")
+            .args(["-l", "-f"])
+            .arg(mount)
+            .output();
     }
 
     pub fn watch_return_at(
         mount: PathBuf,
         salt: Vec<u8>,
+        attached: Arc<AtomicBool>,
         on_back: impl Fn(Stick) + Send + 'static,
-    ) -> Result<()> {
-        let socket = open_uevents()?;
+    ) -> Result<ReturnWatcher> {
+        let mut socket = open_uevents()?;
+        let (wake_read, wake_write) = wake_pipe()?;
+        let watcher = ReturnWatcher {
+            wake: Arc::new(wake_write),
+        };
         std::thread::Builder::new()
             .name("mio-stick-return".into())
             .spawn(move || {
                 let take_back = |name: String| {
-                    match Stick::find(&mount) {
-                        Some(current) if current.is_present() => return,
-                        Some(stale) => stale.cleanup(),
-                        None => {}
+                    if attached.load(Ordering::Acquire)
+                        && Stick::find(&mount).is_some_and(|current| current.is_present())
+                    {
+                        return;
+                    }
+                    if let Some(stale) = Stick::find(&mount) {
+                        stale.cleanup();
                     }
                     for attempt in 0..3 {
+                        if attached.load(Ordering::Acquire) {
+                            break;
+                        }
                         if attempt > 0 {
                             std::thread::sleep(std::time::Duration::from_secs(5));
                             if !Path::new("/sys/class/block").join(&name).exists() {
@@ -264,40 +417,82 @@ mod linux {
                         }
                         match remount(&name, &mount, &salt) {
                             Ok(stick) => {
+                                eprintln!("mio: remounted the stick from /dev/{name}");
                                 on_back(stick);
                                 break;
                             }
-                            Err(e) => eprintln!("mio: cannot mount the stick again: {e:#}"),
+                            Err(e) => eprintln!("mio: cannot mount the stick again ({name}): {e:#}"),
                         }
                     }
                 };
-                if let Some(name) = listed_data_partition() {
-                    take_back(name);
-                }
-                let mut buf = vec![0u8; 8192];
-                while let Ok(event) = socket.recv_event(&mut buf) {
-                    let name = match event {
-                        Some(n) => data_partition_added(&buf[..n]),
-                        None => listed_data_partition(),
-                    };
-                    if let Some(name) = name {
+                let check_listed = || {
+                    for name in listed_data_partitions_in(Path::new("/sys/class/block")) {
+                        if attached.load(Ordering::Acquire) {
+                            break;
+                        }
                         take_back(name);
+                    }
+                };
+                check_listed();
+                let mut buf = vec![0u8; 8192];
+                loop {
+                    let mut fds = [
+                        libc::pollfd {
+                            fd: socket.as_raw_fd(),
+                            events: libc::POLLIN,
+                            revents: 0,
+                        },
+                        libc::pollfd {
+                            fd: wake_read.as_raw_fd(),
+                            events: libc::POLLIN,
+                            revents: 0,
+                        },
+                    ];
+                    let rc = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) };
+                    if rc < 0 {
+                        if std::io::Error::last_os_error().kind()
+                            == std::io::ErrorKind::Interrupted
+                        {
+                            continue;
+                        }
+                        std::thread::sleep(std::time::Duration::from_secs(1));
+                        continue;
+                    }
+                    if fds[1].revents & libc::POLLIN != 0 {
+                        drain_pipe(&wake_read);
+                        check_listed();
+                    }
+                    if fds[1].revents & libc::POLLHUP != 0 {
+                        break;
+                    }
+                    if fds[0].revents & (libc::POLLIN | libc::POLLERR | libc::POLLHUP) != 0 {
+                        match socket.recv_event(&mut buf) {
+                            Ok(Some(n)) => {
+                                if let Some(name) = data_partition_added(&buf[..n]) {
+                                    take_back(name);
+                                }
+                            }
+                            Ok(None) => check_listed(),
+                            Err(e) => {
+                                eprintln!("mio: stick return watcher error: {e}; reopening");
+                                std::thread::sleep(std::time::Duration::from_secs(1));
+                                match open_uevents() {
+                                    Ok(reopened) => {
+                                        socket = reopened;
+                                        check_listed();
+                                    }
+                                    Err(reopen_err) => {
+                                        eprintln!(
+                                            "mio: cannot reopen stick return watcher: {reopen_err:#}"
+                                        );
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             })?;
-        Ok(())
-    }
-
-    fn listed_data_partition() -> Option<String> {
-        std::fs::read_dir("/sys/class/block")
-            .ok()?
-            .flatten()
-            .find_map(|entry| {
-                let uevent = std::fs::read(entry.path().join("uevent")).ok()?;
-                let mut message = b"ACTION=add\0SUBSYSTEM=block\0".to_vec();
-                message.extend(uevent.iter().map(|&b| if b == b'\n' { 0 } else { b }));
-                data_partition_added(&message)
-            })
+        Ok(watcher)
     }
 
     fn open_uevents() -> Result<Socket> {
@@ -305,6 +500,7 @@ mod linux {
     }
 
     pub fn remount_here(name: &str, mount: &Path, salt: &[u8]) -> Result<Stick> {
+        let _op = STICK_OP.lock().unwrap_or_else(|e| e.into_inner());
         if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric()) {
             bail!("{name} is not a partition name");
         }
@@ -324,6 +520,17 @@ mod linux {
         if !uevent.lines().any(|line| line == "PARTNAME=data") {
             bail!("{name} is not the stick's data partition");
         }
+        if let Some(mount_str) = mount.to_str()
+            && mio_util::mountinfo::source_of(&mio_util::mountinfo::read(), mount_str).is_some()
+        {
+            let unmounted = Command::new("umount")
+                .arg(mount)
+                .status()
+                .is_ok_and(|s| s.success());
+            if !unmounted {
+                force_unmount(mount);
+            }
+        }
         fs::create_dir_all(mount)?;
         run_mount(&device, mount, "ro,noload,nodev,nosuid,noexec")?;
         let id = fs::read(mount.join("mio/install-salt")).ok();
@@ -332,6 +539,7 @@ mod linux {
             .status()
             .is_ok_and(|s| s.success());
         if !unmounted {
+            force_unmount(mount);
             bail!("cannot unmount the read-only check of {name}");
         }
         if id.as_deref() != Some(salt) {
@@ -350,11 +558,13 @@ mod linux {
             mount,
             "rw,noatime,nodev,nosuid,noexec,errors=remount-ro,commit=5",
         )?;
+        let diskseq = disk_seq(name);
         Ok(Stick {
             mount: mount.to_path_buf(),
             partition: name.to_owned(),
             disk,
             id,
+            diskseq,
         })
     }
 
@@ -385,7 +595,12 @@ mod linux {
                 fs::canonicalize(Path::new("/dev/disk/by-partuuid").join(uuid.to_ascii_lowercase()))
                     .ok()
             }
-            None => fs::canonicalize("/dev/disk/by-partlabel/root-a").ok(),
+            None => {
+                let label = boot_root_partlabel(mio_util::cmdline::value("mio.slot").as_deref());
+                fs::canonicalize(Path::new("/dev/disk/by-partlabel").join(label))
+                    .ok()
+                    .or_else(|| fs::canonicalize("/dev/disk/by-partlabel/root-a").ok())
+            }
         }
     }
 
@@ -399,6 +614,13 @@ mod other {
     use anyhow::{Result, bail};
 
     use super::*;
+
+    #[derive(Clone)]
+    pub struct ReturnWatcher;
+
+    impl ReturnWatcher {
+        pub fn recheck(&self) {}
+    }
 
     impl Stick {
         pub fn find(_mount: &Path) -> Option<Self> {
@@ -417,7 +639,11 @@ mod other {
             bail!("the data stick only exists on the Mio image")
         }
 
-        pub fn watch_return(&self, _on_back: impl Fn(Stick) + Send + 'static) -> Result<()> {
+        pub fn watch_return(
+            &self,
+            _attached: Arc<AtomicBool>,
+            _on_back: impl Fn(Stick) + Send + 'static,
+        ) -> Result<ReturnWatcher> {
             bail!("the data stick only exists on the Mio image")
         }
 
@@ -439,8 +665,9 @@ mod other {
     pub fn watch_return_at(
         _mount: PathBuf,
         _salt: Vec<u8>,
+        _attached: Arc<AtomicBool>,
         _on_back: impl Fn(Stick) + Send + 'static,
-    ) -> Result<()> {
+    ) -> Result<ReturnWatcher> {
         bail!("the data stick only exists on the Mio image")
     }
 }
@@ -514,5 +741,49 @@ mod tests {
         assert!(!is_removal(usb, &names));
         assert!(!is_removal(b"", &names));
         assert!(!is_removal(&[0xff, 0xfe, 0, 0xff], &names));
+    }
+
+    #[test]
+    fn presence_rejects_a_reused_device_name_with_a_new_diskseq() {
+        let dir = std::env::temp_dir().join(format!("mio-stick-seq-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sda3")).unwrap();
+        std::fs::write(
+            dir.join("sda3/uevent"),
+            "DEVNAME=sda3\nDEVTYPE=partition\nPARTNAME=data\nDISKSEQ=7\n",
+        )
+        .unwrap();
+        assert!(is_present_in(&dir, "sda3", Some("7")));
+        assert!(!is_present_in(&dir, "sda3", Some("3")));
+        assert!(is_present_in(&dir, "sda3", None));
+        assert!(!is_present_in(&dir, "sdb3", Some("7")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn listed_data_partitions_returns_every_candidate() {
+        let dir = std::env::temp_dir().join(format!("mio-stick-list-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (name, uevent) in [
+            ("sda3", "DEVNAME=sda3\nDEVTYPE=partition\nPARTNAME=data\n"),
+            ("sdb2", "DEVNAME=sdb2\nDEVTYPE=partition\nPARTNAME=root-a\n"),
+            ("sdc3", "DEVNAME=sdc3\nDEVTYPE=partition\nPARTNAME=data\n"),
+        ] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+            std::fs::write(dir.join(name).join("uevent"), uevent).unwrap();
+        }
+        let mut found = listed_data_partitions_in(&dir);
+        found.sort();
+        assert_eq!(found, ["sda3", "sdc3"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn boot_root_label_follows_the_active_slot() {
+        assert_eq!(boot_root_partlabel(None), "root-a");
+        assert_eq!(boot_root_partlabel(Some("a")), "root-a");
+        assert_eq!(boot_root_partlabel(Some("b")), "root-b");
+        assert_eq!(boot_root_partlabel(Some("")), "root-a");
+        assert_eq!(boot_root_partlabel(Some("../etc")), "root-a");
     }
 }

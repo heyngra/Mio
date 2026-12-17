@@ -63,3 +63,9 @@ impl Socket {
         }
     }
 }
+
+impl AsRawFd for Socket {
+    fn as_raw_fd(&self) -> std::os::fd::RawFd {
+        self.fd.as_raw_fd()
+    }
+}

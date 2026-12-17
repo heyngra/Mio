@@ -498,6 +498,8 @@ pub struct App {
     video_sync_fixed: bool,
     prefs_timer: Timer,
     stick: Option<Stick>,
+    stick_attached: Arc<std::sync::atomic::AtomicBool>,
+    stick_return: Option<mio_system::stick::ReturnWatcher>,
     data: DataState,
     unbound: bool,
     sound: sound::Sound,
@@ -1900,8 +1902,13 @@ impl App {
         self.clock_tick();
         self.refresh_net_status();
         self.bt_resumed();
+        self.reconcile_stick_on_resume();
+        self.drives_changed();
         slint::Timer::single_shot(Duration::from_secs(2), || {
-            with_app(App::battery_changed);
+            with_app(|app| {
+                app.battery_changed();
+                app.recheck_stick_return();
+            });
         });
     }
 

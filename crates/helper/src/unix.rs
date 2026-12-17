@@ -218,7 +218,11 @@ pub fn read_frame(
             None => None,
         };
         reader.get_ref().set_read_timeout(timeout)?;
-        let data = reader.fill_buf()?;
+        let data = match reader.fill_buf() {
+            Ok(data) => data,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
         if data.is_empty() {
             return if frame.is_empty() {
                 Ok(None)

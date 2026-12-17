@@ -217,6 +217,8 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         video_sync_fixed: deps.video_sync_fixed,
         prefs_timer: Timer::default(),
         stick: deps.stick,
+        stick_attached: Arc::new(AtomicBool::new(deps.data.on_stick())),
+        stick_return: None,
         data: deps.data,
         unbound: deps.unbound,
         sound: sound::Sound::default(),
