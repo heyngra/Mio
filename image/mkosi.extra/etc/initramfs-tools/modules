@@ -1,10 +1,16 @@
 loop
 squashfs
 overlay
+efivarfs
 vfat
+exfat
+ntfs3
 ext4
+xfs
+udf
 nls_cp437
 nls_ascii
+nls_utf8
 usb_storage
 uas
 xhci_pci

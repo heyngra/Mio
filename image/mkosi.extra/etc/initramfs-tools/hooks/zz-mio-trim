@@ -7,6 +7,12 @@ esac
 
 . /usr/share/initramfs-tools/hook-functions
 apply_add_modules || exit 1
+rm -f "${DESTDIR}/bin/losetup" "${DESTDIR}/sbin/losetup" "${DESTDIR}/usr/bin/losetup" "${DESTDIR}/usr/sbin/losetup"
+if [ -x /usr/sbin/losetup ]; then
+	copy_exec /usr/sbin/losetup /usr/sbin/losetup
+elif [ -x /sbin/losetup ]; then
+	copy_exec /sbin/losetup /sbin/losetup
+fi
 
 for moddir in "${DESTDIR}"/usr/lib/modules/*/kernel "${DESTDIR}"/lib/modules/*/kernel; do
 	[ -d "$moddir" ] || continue

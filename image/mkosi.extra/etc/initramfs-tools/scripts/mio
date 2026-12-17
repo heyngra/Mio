@@ -281,6 +281,190 @@ mio_resume()
 	mio_fatal damaged "mio: root-a does not read back the finished update"
 }
 
+mio_ventoy_read()
+{
+	modprobe efivarfs 2>/dev/null
+	if [ -d /sys/firmware/efi/efivars ] && ! grep -q " /sys/firmware/efi/efivars " /proc/mounts 2>/dev/null; then
+		mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
+	fi
+	v_src=
+	v_skip=0
+	v_efi=/sys/firmware/efi/efivars/VentoyOsParam-77772020-2e77-6576-6e74-6f792e6e6574
+	v_acpi=/sys/firmware/acpi/tables/VTOY
+	if [ -r "$v_efi" ]; then
+		v_src="$v_efi"
+		v_skip=4
+	elif [ -r "$v_acpi" ]; then
+		if [ "$(dd if="$v_acpi" bs=1 count=4 2>/dev/null)" = VTOY ]; then
+			v_src="$v_acpi"
+			v_skip=36
+		fi
+	fi
+	[ -n "$v_src" ] || return 1
+	dd if="$v_src" of="$work/vtoy.bin" bs=1 skip="$v_skip" count=512 2>/dev/null || return 1
+	[ "$(wc -c <"$work/vtoy.bin" 2>/dev/null | tr -d '[:space:]')" = 512 ] || return 1
+	v_magic=$(dd if="$work/vtoy.bin" bs=1 count=16 2>/dev/null | od -An -v -tx1 | tr -d ' \t\n')
+	[ "$v_magic" = 20207777772e76656e746f792e6e6574 ] || return 1
+	v_sum=0
+	for v_b in $(od -An -v -tu1 "$work/vtoy.bin"); do
+		v_sum=$((v_sum + v_b))
+	done
+	[ $((v_sum & 255)) -eq 0 ] || return 1
+	vtoy_guid=$(dd if="$work/vtoy.bin" bs=1 skip=17 count=16 2>/dev/null | od -An -v -tx1 | tr -d ' \t\n')
+	set -- $(dd if="$work/vtoy.bin" bs=1 skip=41 count=4 2>/dev/null | od -An -v -tu1)
+	[ $# -eq 4 ] || return 1
+	vtoy_part_id=$(($1 + ($2 << 8)))
+	vtoy_part_type=$(($3 + ($4 << 8)))
+	[ "$vtoy_part_id" -ge 1 ] || return 1
+	case "$vtoy_part_type" in
+	0) vtoy_fs=exfat ;;
+	1) vtoy_fs=ntfs3 ;;
+	2) vtoy_fs=ext4 ;;
+	3) vtoy_fs=xfs ;;
+	4) vtoy_fs=udf ;;
+	5) vtoy_fs=vfat ;;
+	*) vtoy_fs= ;;
+	esac
+	vtoy_img_path=$(dd if="$work/vtoy.bin" bs=1 skip=45 count=384 2>/dev/null | tr '\0' '\n' | head -n 1)
+	case "$vtoy_img_path" in
+	/*) ;;
+	*) return 1 ;;
+	esac
+	case "$vtoy_img_path" in
+	*/../* | */.. | *"
+"*) return 1 ;;
+	esac
+	vtoy_sig=$(dd if="$work/vtoy.bin" bs=1 skip=481 count=4 2>/dev/null | od -An -v -tx1 | tr -d ' \t\n')
+	rm -f "$work/vtoy.bin"
+	return 0
+}
+
+mio_ventoy_find_disk()
+{
+	vtoy_disk=
+	for v_blk in /sys/class/block/*; do
+		[ -e "$v_blk/partition" ] && continue
+		v_name=${v_blk##*/}
+		case "$v_name" in
+		loop* | ram* | zram* | dm-* | nbd* | sr* | fd*) continue ;;
+		esac
+		[ -b "/dev/$v_name" ] || continue
+		if [ "$vtoy_guid" != 00000000000000000000000000000000 ]; then
+			v_got=$(dd if="/dev/$v_name" bs=1 skip=384 count=16 2>/dev/null | od -An -v -tx1 | tr -d ' \t\n')
+			if [ "$v_got" = "$vtoy_guid" ]; then
+				vtoy_disk="$v_name"
+				return 0
+			fi
+		elif [ "$vtoy_sig" != 00000000 ]; then
+			v_got=$(dd if="/dev/$v_name" bs=1 skip=440 count=4 2>/dev/null | od -An -v -tx1 | tr -d ' \t\n')
+			if [ "$v_got" = "$vtoy_sig" ]; then
+				vtoy_disk="$v_name"
+				return 0
+			fi
+		fi
+	done
+	return 1
+}
+
+mio_ventoy_find_part()
+{
+	vtoy_part=
+	for v_p in /sys/class/block/"$1"/*/partition; do
+		[ -r "$v_p" ] || continue
+		if [ "$(cat "$v_p" 2>/dev/null)" = "$2" ]; then
+			v_pn=${v_p%/partition}
+			v_pn=${v_pn##*/}
+			if [ -b "/dev/$v_pn" ]; then
+				vtoy_part="$v_pn"
+				return 0
+			fi
+		fi
+	done
+	return 1
+}
+
+mio_ventoy_setup()
+{
+	mio_say "Ventoy boot detected ($vtoy_img_path on partition $vtoy_part_id)"
+	mio_message find
+	v_at=0
+	v_told=0
+	while :; do
+		if mio_ventoy_find_disk && mio_ventoy_find_part "$vtoy_disk" "$vtoy_part_id"; then
+			break
+		fi
+		[ "$v_at" -ge 90 ] && mio_fatal missing "mio: Ventoy USB stick did not appear. Is the USB stick plugged in?"
+		if [ "$v_at" -ge 8 ] && [ "$v_told" = 0 ]; then
+			mio_message plug
+			v_told=1
+		fi
+		udevadm settle --timeout=1 2>/dev/null
+		sleep 1
+		v_at=$((v_at + 1))
+	done
+	mio_message find
+	for m in exfat ntfs3 ext4 vfat xfs udf nls_utf8 nls_cp437 nls_ascii; do
+		modprobe "$m" 2>/dev/null
+	done
+	mkdir -p "$work/ventoy-part"
+	v_mounted=0
+	if [ -n "$vtoy_fs" ] && mount -t "$vtoy_fs" -o ro "/dev/$vtoy_part" "$work/ventoy-part" 2>/dev/null; then
+		v_mounted=1
+	elif mount -o ro "/dev/$vtoy_part" "$work/ventoy-part" 2>/dev/null; then
+		v_mounted=1
+	fi
+	[ "$v_mounted" = 1 ] || mio_fatal failed "mio: cannot mount Ventoy partition /dev/$vtoy_part"
+	vtoy_img="$work/ventoy-part$vtoy_img_path"
+	if [ -L "$vtoy_img" ] || [ ! -f "$vtoy_img" ]; then
+		umount "$work/ventoy-part" 2>/dev/null
+		mio_fatal missing "mio: Ventoy image $vtoy_img_path was not found on /dev/$vtoy_part"
+	fi
+	vtoy_loop=$(losetup -fP --show --read-only "$vtoy_img" 2>/dev/null)
+	if [ -z "$vtoy_loop" ] || [ ! -b "$vtoy_loop" ]; then
+		umount "$work/ventoy-part" 2>/dev/null
+		mio_fatal failed "mio: cannot attach Ventoy image $vtoy_img_path as a loop device"
+	fi
+	v_lname=${vtoy_loop##*/}
+	v_root=
+	v_try=0
+	while [ "$v_try" -lt 25 ]; do
+		udevadm settle --timeout=1 2>/dev/null
+		for v_ev in /sys/class/block/"$v_lname"/*/uevent; do
+			[ -r "$v_ev" ] || continue
+			if grep -qx "PARTNAME=root-$slot" "$v_ev" 2>/dev/null || grep -qx "PARTNAME=root-a" "$v_ev" 2>/dev/null; then
+				v_root=/dev/$(sed -n 's/^DEVNAME=//p' "$v_ev")
+				[ -b "$v_root" ] && break
+				v_root=
+			fi
+		done
+		[ -n "$v_root" ] && break
+		if [ -b "${vtoy_loop}p2" ]; then
+			v_root="${vtoy_loop}p2"
+			break
+		fi
+		sleep 0.2 2>/dev/null || sleep 1
+		v_try=$((v_try + 1))
+	done
+	if [ -z "$v_root" ] || [ ! -b "$v_root" ]; then
+		losetup -d "$vtoy_loop" 2>/dev/null
+		umount "$work/ventoy-part" 2>/dev/null
+		mio_fatal damaged "mio: Ventoy image $vtoy_img_path has no root partition"
+	fi
+	dev="$v_root"
+	v_pseq=$(sed -n 's/^DISKSEQ=//p' "/sys/class/block/$vtoy_part/uevent" 2>/dev/null)
+	{
+		printf 'DISK=%s\n' "$vtoy_disk"
+		printf 'PART=%s\n' "$vtoy_part"
+		printf 'PART_ID=%s\n' "$vtoy_part_id"
+		printf 'PART_TYPE=%s\n' "${vtoy_fs:-auto}"
+		printf 'DISK_GUID=%s\n' "$vtoy_guid"
+		printf 'DISK_SIG=%s\n' "$vtoy_sig"
+		printf 'DISKSEQ=%s\n' "$v_pseq"
+		printf 'IMG_PATH=%s\n' "$vtoy_img_path"
+	} >"$work/ventoy"
+	mio_say "Ventoy root partition is $dev (from /dev/$vtoy_part$vtoy_img_path)"
+}
+
 mountroot()
 {
 	. /scripts/functions
@@ -290,6 +474,8 @@ mountroot()
 	nocopy=0
 	mio_splash=0
 	mio_checked=
+	ventoy=0
+	vtoy_loop=
 	for x in $(cat /proc/cmdline); do
 		case "$x" in
 		splash) [ -x /bin/plymouth ] || [ -x /usr/bin/plymouth ] || [ -x /sbin/plymouth ] && mio_splash=1 ;;
@@ -303,22 +489,28 @@ mountroot()
 		modprobe "$m" 2>/dev/null
 	done
 
-	want_dev="${rootdev:-/dev/disk/by-partlabel/root-$slot}"
-	dev="$want_dev"
-	mio_say "waiting for $dev"
-	mio_message find
-	mio_wait_stick "$want_dev" 8 || mio_fatal missing "mio: root partition $want_dev did not appear. Is the USB stick plugged in?"
-	mio_message find
-	udevadm settle --timeout=3 2>/dev/null
-	if mio_twins "${rootdev:+${rootdev##*/}}"; then
-		mio_fatal twin "mio: more than one disk has the partition $want_dev. Unplug the other Mio stick."
-	fi
-	dev=$(readlink -f "$want_dev")
-
 	work=/run/mio
 	mkdir -p "$work"
-	echo "${dev##*/} $(sed -n 's/^DISKSEQ=//p' "/sys/class/block/${dev##*/}/uevent")" >"$work/root"
-	mio_resume
+
+	want_dev="${rootdev:-/dev/disk/by-partlabel/root-$slot}"
+	if mio_ventoy_read; then
+		ventoy=1
+		mio_ventoy_setup
+	else
+		dev="$want_dev"
+		mio_say "waiting for $dev"
+		mio_message find
+		mio_wait_stick "$want_dev" 8 || mio_fatal missing "mio: root partition $want_dev did not appear. Is the USB stick plugged in?"
+		mio_message find
+		udevadm settle --timeout=3 2>/dev/null
+		if mio_twins "${rootdev:+${rootdev##*/}}"; then
+			mio_fatal twin "mio: more than one disk has the partition $want_dev. Unplug the other Mio stick."
+		fi
+		dev=$(readlink -f "$want_dev")
+
+		echo "${dev##*/} $(sed -n 's/^DISKSEQ=//p' "/sys/class/block/${dev##*/}/uevent")" >"$work/root"
+		mio_resume
+	fi
 
 	bytes=$(mio_squashfs_size "$dev") || mio_fatal damaged "mio: $dev does not start with a squashfs image"
 	mio_say "root image is $((bytes / 1048576)) MiB"
@@ -357,7 +549,15 @@ mountroot()
 			mio_say "copy attempt $try failed: got $copied of $want bytes"
 			rm -f "$src"
 			magic=
-			if [ ! -b "$dev" ]; then
+			if [ "$ventoy" = 1 ] && [ ! -b "/dev/$vtoy_part" ]; then
+				mio_say "the Ventoy stick is gone, waiting for it"
+				[ -n "$vtoy_loop" ] && losetup -d "$vtoy_loop" 2>/dev/null
+				vtoy_loop=
+				umount -l "$work/ventoy-part" 2>/dev/null
+				mio_ventoy_setup
+				mio_message copy
+				continue
+			elif [ "$ventoy" = 0 ] && [ ! -b "$dev" ]; then
 				mio_say "the stick is gone, waiting for it"
 				mio_wait_stick "$want_dev" 0 || mio_fatal missing "mio: the USB stick was removed during the copy"
 				udevadm settle --timeout=3 2>/dev/null
@@ -371,6 +571,12 @@ mountroot()
 		done
 		if [ "$copied" -eq "$want" ] && [ "$magic" = hsqs ] && mount -t squashfs -o ro,loop "$src" "$work/ro"; then
 			mio_say "root image is in RAM ($copied bytes)"
+			if [ "$ventoy" = 1 ]; then
+				[ -n "$vtoy_loop" ] && losetup -d "$vtoy_loop" 2>/dev/null
+				vtoy_loop=
+				umount "$work/ventoy-part" 2>/dev/null
+				rmdir "$work/ventoy-part" 2>/dev/null || true
+			fi
 		else
 			mio_say "WARNING: could not use the RAM copy ($copied of $want bytes): running from the stick, do not remove it"
 			mio_diagnose "$dev" "$bytes" "$want"
