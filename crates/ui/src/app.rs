@@ -48,7 +48,6 @@ mod devquery;
 #[cfg(feature = "dev-tree")]
 mod devtree;
 mod eapui;
-mod pppoeui;
 mod editui;
 mod extensionsui;
 mod field;
@@ -70,6 +69,7 @@ mod onboardingui;
 mod picker;
 mod playback;
 mod playerui;
+mod pppoeui;
 mod preview;
 mod releases;
 mod scan;

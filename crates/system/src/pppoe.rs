@@ -332,7 +332,11 @@ mod linux {
                 ],
                 "Could not create VLAN interface",
             )?;
-            if let Err(e) = run_checked("ip", &["link", "set", &name, "up"], "Could not bring VLAN interface up") {
+            if let Err(e) = run_checked(
+                "ip",
+                &["link", "set", &name, "up"],
+                "Could not bring VLAN interface up",
+            ) {
                 let _ = run_quiet("ip", &["link", "del", &name]);
                 return Err(e);
             }
@@ -346,7 +350,9 @@ mod linux {
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
             .context("Could not set PPPoE directory permissions")?;
         let opts = options_path();
-        if let Err(e) = crate::wifi::write_private(&opts, config.options_text(&dial_iface).as_bytes()) {
+        if let Err(e) =
+            crate::wifi::write_private(&opts, config.options_text(&dial_iface).as_bytes())
+        {
             if let Some(v) = &vlan_iface {
                 let _ = run_quiet("ip", &["link", "del", v]);
             }
@@ -381,7 +387,9 @@ mod linux {
                 .spawn(move || {
                     for line in BufReader::new(stderr).lines().map_while(Result::ok) {
                         if let Some(msg) = friendly_error(&line) {
-                            let mut err = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                            let mut err = slot
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
                             *err = Some(msg.to_string());
                         }
                     }
