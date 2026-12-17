@@ -37,6 +37,7 @@ import { AddTorrentModal } from "overlays/add-torrent.slint";
 import { AddRepositoryModal } from "overlays/add-repository.slint";
 import { NetworkShareModal } from "overlays/network-share.slint";
 import { WifiEnterpriseModal } from "overlays/wifi-enterprise.slint";
+import { PppoeModal } from "overlays/pppoe.slint";
 import { UnlockDriveModal } from "overlays/unlock-drive.slint";
 import { BtPasskeyModal } from "overlays/bt-passkey.slint";
 import { AllowHostsModal, HostLine } from "overlays/allow-hosts.slint";
@@ -106,7 +107,7 @@ export component AppWindow inherits Window {
     in property <string> osk-layout: "us";
     private property <bool> hints-shown: Pad.active && Pad.hints.length > 0;
     private property <bool> layered: root.modal-open || Overlay.open != OverlayKind.none || CardMenu.open || Picker.open || Notes.open || LibraryMenu.open || StatusFacet.open || EditSheet.open || ListMenu.open || FixMatch.open;
-    out property <bool> sheet-keyboard: FixMatch.open ? FixMatch.osk : EditSheet.open ? EditSheet.osk : (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust) || (Overlay.open == OverlayKind.wifi-enterprise && Overlay.eap-osk) || (Overlay.open == OverlayKind.unlock-drive && Overlay.unlock-osk) || (Overlay.open == OverlayKind.bt-passkey && Overlay.btkey-osk);
+    out property <bool> sheet-keyboard: FixMatch.open ? FixMatch.osk : EditSheet.open ? EditSheet.osk : (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust) || (Overlay.open == OverlayKind.wifi-enterprise && Overlay.eap-osk) || (Overlay.open == OverlayKind.pppoe && Overlay.pppoe-osk) || (Overlay.open == OverlayKind.unlock-drive && Overlay.unlock-osk) || (Overlay.open == OverlayKind.bt-passkey && Overlay.btkey-osk);
 
     callback key(string, bool, bool) -> bool;
     callback row-clicked(int);
@@ -597,6 +598,10 @@ export component AppWindow inherits Window {
                 width: parent.width;
                 height: parent.height;
             }
+            if Overlay.open == OverlayKind.pppoe: PppoeModal {
+                width: parent.width;
+                height: parent.height;
+            }
             if Overlay.open == OverlayKind.network-share: NetworkShareModal {
                 width: parent.width;
                 height: parent.height;
@@ -739,7 +744,7 @@ export component AppWindow inherits Window {
                 height: parent.height;
             }
             if root.sheet-keyboard: Osk {
-                go-label: FixMatch.open || EditSheet.open ? @tr("Done") : Overlay.open == OverlayKind.repository ? Overlay.repo-action : Overlay.open == OverlayKind.network-share || Overlay.open == OverlayKind.wifi-enterprise ? @tr("Connect") : Overlay.open == OverlayKind.unlock-drive ? @tr("Unlock") : Overlay.open == OverlayKind.bt-passkey ? @tr("Pair") : @tr("Done");
+                go-label: FixMatch.open || EditSheet.open ? @tr("Done") : Overlay.open == OverlayKind.repository ? Overlay.repo-action : Overlay.open == OverlayKind.network-share || Overlay.open == OverlayKind.wifi-enterprise || Overlay.open == OverlayKind.pppoe ? @tr("Connect") : Overlay.open == OverlayKind.unlock-drive ? @tr("Unlock") : Overlay.open == OverlayKind.bt-passkey ? @tr("Pair") : @tr("Done");
                 layout: root.osk-layout;
                 y: parent.height - self.height;
                 width: parent.width;

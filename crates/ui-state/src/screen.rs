@@ -100,6 +100,7 @@ pub enum Action {
     ForgetDevice,
     RescanWifi,
     JoinHiddenNetwork,
+    OpenPppoe,
     OpenLicences,
     ClearCache,
     ForgetNetwork,

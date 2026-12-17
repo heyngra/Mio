@@ -120,6 +120,26 @@ export global Overlay {
     callback eap-cancel();
     callback eap-connect();
 
+    in property <string> pppoe-subtitle;
+    in property <string> pppoe-username;
+    in property <string> pppoe-password;
+    in property <string> pppoe-service;
+    in property <string> pppoe-vlan;
+    in property <bool> pppoe-remember;
+    in property <bool> pppoe-has-saved;
+    in property <bool> pppoe-connected;
+    in property <bool> pppoe-will-disconnect;
+    in property <string> pppoe-action-label;
+    in property <string> pppoe-error;
+    in property <bool> pppoe-busy;
+    in property <bool> pppoe-ready;
+    in property <bool> pppoe-osk;
+    callback pppoe-tapped(int);
+    callback pppoe-remember-chip();
+    callback pppoe-forget-chip();
+    callback pppoe-cancel();
+    callback pppoe-connect();
+
     in property <string> unlock-title;
     in property <string> unlock-detail;
     in property <bool> unlock-recovery;

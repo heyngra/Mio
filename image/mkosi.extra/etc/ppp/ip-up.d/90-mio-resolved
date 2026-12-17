@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+iface="${PPP_IFACE:-${1:-}}"
+[ -n "$iface" ] || exit 0
+
+set --
+[ -n "${DNS1:-}" ] && set -- "$@" "$DNS1"
+[ -n "${DNS2:-}" ] && set -- "$@" "$DNS2"
+
+if [ "$#" -gt 0 ]; then
+	resolvectl dns "$iface" "$@" 2>/dev/null || true
+	resolvectl domain "$iface" '~.' 2>/dev/null || true
+	resolvectl default-route "$iface" yes 2>/dev/null || true
+fi

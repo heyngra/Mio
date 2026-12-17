@@ -4,6 +4,7 @@ use super::bitlockerui;
 use super::cardmenu;
 use super::choiceui;
 use super::eapui;
+use super::pppoeui;
 use super::editui;
 use super::extensionsui;
 use super::findui;
@@ -34,6 +35,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     hostsui::wire(ui);
     sharesui::wire(ui);
     eapui::wire(ui);
+    pppoeui::wire(ui);
     bitlockerui::wire(ui);
     super::bluetooth::entry::wire(ui);
     sheets::wire(ui);

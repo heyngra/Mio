@@ -17,6 +17,7 @@ mod net;
 mod netlink;
 pub mod pad;
 mod power;
+pub mod pppoe;
 pub mod privileged;
 pub mod stick;
 pub mod timezone;
@@ -29,7 +30,7 @@ pub use clock::{local_hm, millis_to_next_minute};
 pub use keyboard::{LAYOUTS, Layout, current_layout, request_layout};
 #[cfg(target_os = "linux")]
 pub use net::RouteWatcher;
-pub use net::{routed, wired_present, wired_up};
+pub use net::{ppp_up, routed, wired_iface, wired_present, wired_up};
 pub use power::{Inhibit, Inhibitor, Power, SleepLock, inhibit, power, watch_sleep};
 
 pub use mio_store::devmode::Mode as DeveloperMode;

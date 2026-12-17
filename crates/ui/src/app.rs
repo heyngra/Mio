@@ -48,6 +48,7 @@ mod devquery;
 #[cfg(feature = "dev-tree")]
 mod devtree;
 mod eapui;
+mod pppoeui;
 mod editui;
 mod extensionsui;
 mod field;
@@ -520,6 +521,7 @@ pub struct App {
     ext: extensionsui::ExtState,
     shares: sharesui::SharesUi,
     eap: eapui::EapUi,
+    pppoe: pppoeui::PppoeUi,
     bitlocker: bitlockerui::BitlockerUi,
     aliases: Arc<mio_store::AliasStore>,
     accounts: accountsui::AccountsState,
@@ -1852,6 +1854,7 @@ impl App {
             | Action::ForgetDevice
             | Action::RescanWifi
             | Action::JoinHiddenNetwork
+            | Action::OpenPppoe
             | Action::OpenLicences
             | Action::ClearCache
             | Action::ForgetNetwork

@@ -210,6 +210,7 @@ impl App {
         }
         let saved = self.restore_wifi_profiles();
         self.auto_join(saved);
+        self.init_pppoe();
         watch_routes();
         self.init_releases();
         self.check_boot();
@@ -1104,7 +1105,7 @@ impl App {
     }
 
     pub(super) fn wifi_needed(&self) -> bool {
-        cfg!(target_os = "linux") && !self.net.wired
+        cfg!(target_os = "linux") && !(self.pppoe.status.connected || (self.net.wired && routed()))
     }
 
     pub(super) fn remember_step(&self, step: Option<Step>) {
@@ -1202,6 +1203,7 @@ impl App {
             Action::ConfirmRemoteControl => self.set_control(true, true),
             Action::ForgetDevice => self.forget_device(),
             Action::JoinHiddenNetwork => self.join_hidden(),
+            Action::OpenPppoe => self.open_pppoe_form(),
             Action::Vpn(action) => self.vpn_action(action),
             Action::OpenLicences => {
                 self.settings.open_licences();
@@ -1242,8 +1244,14 @@ fn watch_routes() {
             }
             let now = routed();
             match (was, now) {
-                (Some(false), true) => post(App::network_up),
-                (Some(true), false) => post(App::refresh_net_status),
+                (Some(false), true) => post(|app| {
+                    app.refresh_pppoe_status();
+                    app.network_up();
+                }),
+                (Some(true), false) => post(|app| {
+                    app.refresh_pppoe_status();
+                    app.refresh_net_status();
+                }),
                 (None, true) => post(App::releases_online),
                 _ => {}
             }

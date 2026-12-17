@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::bluetooth;
 use crate::power::{self, Inhibit, Power};
+use crate::pppoe;
 use crate::stick::{self, STICK_MOUNT, Stick};
 use crate::wifi;
 
@@ -16,6 +17,9 @@ pub const DEVELOPER_MODE: &str = "system.developer_mode";
 pub const WIFI_SAVE: &str = "wifi.save";
 pub const WIFI_FORGET: &str = "wifi.forget";
 pub const WIFI_SAVE_EAP: &str = "wifi.save_eap";
+pub const PPPOE_CONNECT: &str = "pppoe.connect";
+pub const PPPOE_DISCONNECT: &str = "pppoe.disconnect";
+pub const PPPOE_STATUS: &str = "pppoe.status";
 pub const BT_RESTORE: &str = "bluetooth.restore";
 pub const BT_READ: &str = "bluetooth.read";
 pub const STICK_EJECT: &str = "stick.eject";
@@ -128,6 +132,11 @@ pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<
             wifi::forget_profile_here(&ssid);
             mio_helper::reply(())
         }),
+        PPPOE_CONNECT => mio_helper::args(args)
+            .and_then(|cfg: pppoe::Config| pppoe::connect_here(&cfg))
+            .and_then(mio_helper::reply),
+        PPPOE_DISCONNECT => pppoe::disconnect_here().and_then(mio_helper::reply),
+        PPPOE_STATUS => mio_helper::reply(pppoe::status_here()),
         BT_READ => mio_helper::args(args).and_then(|(adapter, devices): (String, Vec<String>)| {
             if !address(&adapter) || !devices.iter().all(|d| address(d)) {
                 bail!("not a Bluetooth address");

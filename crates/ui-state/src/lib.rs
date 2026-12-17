@@ -24,6 +24,7 @@ pub mod overlays;
 pub mod pad;
 pub mod pad_art;
 pub mod padmap;
+pub mod pppoe_form;
 pub mod prefs;
 pub mod rematch;
 pub mod rows;

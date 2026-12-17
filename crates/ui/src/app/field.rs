@@ -68,6 +68,7 @@ impl App {
                     OverlayKind::AddTorrent => self.add_field(),
                     OverlayKind::NetworkShare => self.share_field(),
                     OverlayKind::WifiEnterprise => self.eap_field(),
+                    OverlayKind::Pppoe => self.pppoe_field(),
                     OverlayKind::UnlockDrive => self.unlock_field(),
                     OverlayKind::BtPasskey => self.bt_entry_field(),
                     _ => None,

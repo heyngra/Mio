@@ -193,7 +193,7 @@ impl App {
         Status {
             volume: self.prefs.volume,
             muted: self.prefs.muted,
-            link: if self.net.wired {
+            link: if self.pppoe.status.connected || (self.net.wired && mio_system::routed()) {
                 Link::Wired
             } else if offline {
                 Link::Offline

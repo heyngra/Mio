@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+iface="${PPP_IFACE:-${1:-}}"
+[ -n "$iface" ] || exit 0
+
+resolvectl revert "$iface" 2>/dev/null || true

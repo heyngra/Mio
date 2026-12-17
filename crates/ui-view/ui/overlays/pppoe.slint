@@ -1,0 +1,327 @@
+import { Overlay } from "state.slint";
+import { Theme } from "../theme.slint";
+import { DialogCard, Scrim } from "../components/dialog.slint";
+import { Button } from "../components/button.slint";
+import { Chip } from "../components/chip.slint";
+import { Icon } from "../components/icon.slint";
+import { FocusRing } from "../components/focus-ring.slint";
+import { Icons } from "../icons.slint";
+
+component PppoeField inherits Rectangle {
+    in property <string> label;
+    in property <string> text;
+    in property <string> placeholder;
+    in property <image> icon;
+    in property <bool> focused;
+    in property <bool> secret;
+    callback tapped();
+
+    Text {
+        x: 4px;
+        y: 0px;
+        width: parent.width - 8px;
+        height: 17.6px;
+        text: root.label;
+        color: Theme.dim;
+        font-size: Theme.font-small;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    box := Rectangle {
+        x: 0px;
+        y: 25.6px;
+        width: parent.width;
+        height: 56px;
+        border-radius: 12px;
+        background: root.focused ? Theme.surface : Theme.surface-2;
+        border-width: root.focused ? 2px : 1px;
+        border-color: root.focused ? Theme.accent : Theme.line;
+        private property <length> lead: root.icon.width > 0 ? 18px + 20px + 12px : 18px;
+        if root.icon.width > 0: Icon {
+            x: 18px;
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            tint: Theme.dim;
+            size: 20px;
+        }
+        value := Text {
+            x: box.lead;
+            y: 0px;
+            width: parent.width - box.lead - 18px - 4px;
+            height: parent.height;
+            text: root.text != "" ? root.text : root.placeholder;
+            color: root.text != "" ? Theme.text : Theme.faint;
+            font-size: Theme.font;
+            letter-spacing: root.secret && root.text != "" ? 2px : 0px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if root.focused: Rectangle {
+            x: box.lead + (root.text != "" ? min(value.preferred-width, value.width) + 2px : 0px);
+            y: (parent.height - self.height) / 2;
+            width: 2px;
+            height: 24px;
+            background: Theme.accent;
+        }
+        TouchArea {
+            accessible-role: text-input;
+            accessible-label: root.label;
+            accessible-value: root.secret ? "" : root.text;
+            clicked => {
+                root.tapped();
+            }
+        }
+    }
+}
+
+export component PppoeModal inherits Rectangle {
+    in property <string> subtitle: Overlay.pppoe-subtitle;
+    in property <string> username: Overlay.pppoe-username;
+    in property <string> password: Overlay.pppoe-password;
+    in property <string> service: Overlay.pppoe-service;
+    in property <string> vlan: Overlay.pppoe-vlan;
+    in property <bool> remember: Overlay.pppoe-remember;
+    in property <bool> has-saved: Overlay.pppoe-has-saved;
+    in property <bool> connected: Overlay.pppoe-connected;
+    in property <bool> will-disconnect: Overlay.pppoe-will-disconnect;
+    in property <string> action-label: Overlay.pppoe-action-label;
+    in property <string> error: Overlay.pppoe-error;
+    in property <bool> busy: Overlay.pppoe-busy;
+    in property <bool> ready: Overlay.pppoe-ready;
+    in property <bool> osk: Overlay.pppoe-osk;
+    in property <int> focused: Overlay.focused;
+
+    private property <bool> compact: root.height < 580px;
+    private property <length> pad: root.compact ? 16px : 32.8px;
+    private property <length> row-step: 97.6px;
+    private property <length> header-h: root.subtitle != "" ? 58px : 34px;
+    private property <length> rows-y: root.pad + root.header-h + (root.compact ? 14px : 22px);
+    private property <length> chips-y: 2 * root.row-step + 4px;
+    private property <length> error-y: root.chips-y + 40px + 16px;
+    private property <length> body-end: root.error != "" ? root.error-y + 44px : root.chips-y + 40px;
+    private property <length> buttons-y: root.rows-y + root.body-end + 28px;
+    private property <length> card-h: root.buttons-y + 52px + root.pad;
+    private property <length> shown-h: min(root.card-h, root.height - (root.osk ? Theme.osk-h : 0px) - (root.compact ? 16px : 32px));
+    private property <bool> has-footer: !root.osk || root.shown-h >= 240px;
+    private property <length> body-h: max(0px, root.shown-h - root.rows-y - (root.has-footer ? 52px + root.pad + (root.compact ? 12px : 28px) : 8px));
+    private property <length> focus-top: root.focused <= 1 ? 0px : root.focused <= 3 ? root.row-step : root.chips-y;
+    private property <length> focus-h: root.focused <= 3 ? 81.6px : 44px;
+    private property <image> no-icon;
+
+    function reveal() {
+        if (root.focused < 0 || root.focused > 5) {
+            return;
+        }
+        let top = root.focus-top;
+        let bottom = top + root.focus-h;
+        if (top < -body.content-y) {
+            body.content-y = -top;
+        } else if (bottom > -body.content-y + body.height) {
+            body.content-y = -(bottom - body.height);
+        }
+    }
+    changed focused => {
+        root.reveal();
+    }
+    changed body-h => {
+        root.reveal();
+    }
+
+    Scrim {
+        dismiss => {
+            Overlay.pppoe-cancel();
+        }
+    }
+    DialogCard {
+        x: (parent.width - self.width) / 2;
+        y: (root.height - (root.osk ? Theme.osk-h : 0px) - root.shown-h) / 2;
+        width: min(680px, parent.width - 32px);
+        height: root.shown-h;
+
+        Text {
+            x: root.pad;
+            y: root.pad;
+            width: parent.width - 2 * root.pad;
+            height: 32.4px;
+            text: @tr("PPPoE");
+            color: Theme.text;
+            font-size: 24px;
+            font-weight: 700;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if root.subtitle != "": Text {
+            x: root.pad;
+            y: root.pad + 36px;
+            width: parent.width - 2 * root.pad;
+            height: 22px;
+            text: root.subtitle;
+            color: root.connected ? Theme.ok : Theme.dim;
+            font-size: Theme.font;
+            font-weight: root.connected ? 600 : 400;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+
+        body := Flickable {
+            x: 0px;
+            y: root.rows-y;
+            width: parent.width;
+            height: root.body-h;
+            interactive: root.body-h < self.content-height;
+            content-height: root.body-end;
+
+            HorizontalLayout {
+                x: root.pad;
+                y: 0px;
+                width: parent.width - 2 * root.pad;
+                height: 81.6px;
+                spacing: 16px;
+                PppoeField {
+                    horizontal-stretch: 1;
+                    label: @tr("Username");
+                    text: root.username;
+                    placeholder: "name@isp.example";
+                    icon: Icons.user-round;
+                    focused: root.focused == 0;
+                    tapped => {
+                        Overlay.pppoe-tapped(0);
+                    }
+                }
+                PppoeField {
+                    horizontal-stretch: 1;
+                    label: @tr("Password");
+                    text: root.password;
+                    placeholder: @tr("ISP password");
+                    icon: Icons.lock;
+                    secret: true;
+                    focused: root.focused == 1;
+                    tapped => {
+                        Overlay.pppoe-tapped(1);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                x: root.pad;
+                y: root.row-step;
+                width: parent.width - 2 * root.pad;
+                height: 81.6px;
+                spacing: 16px;
+                PppoeField {
+                    horizontal-stretch: 2;
+                    label: @tr("Service name");
+                    text: root.service;
+                    placeholder: @tr("Optional");
+                    icon: Icons.globe;
+                    focused: root.focused == 2;
+                    tapped => {
+                        Overlay.pppoe-tapped(2);
+                    }
+                }
+                PppoeField {
+                    horizontal-stretch: 1;
+                    label: @tr("VLAN ID");
+                    text: root.vlan;
+                    placeholder: @tr("Optional (1–4094)");
+                    icon: root.no-icon;
+                    focused: root.focused == 3;
+                    tapped => {
+                        Overlay.pppoe-tapped(3);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                x: root.pad;
+                y: root.chips-y;
+                width: parent.width - 2 * root.pad;
+                height: 40px;
+                spacing: 12.8px;
+                alignment: start;
+                Chip {
+                    text: @tr("Remember on this stick");
+                    icon: Icons.usb;
+                    icon-size: 16px;
+                    on: root.remember;
+                    FocusRing {
+                        active: root.focused == 4;
+                        radius: 10px;
+                    }
+                    clicked => {
+                        Overlay.pppoe-remember-chip();
+                    }
+                }
+                if root.has-saved: Chip {
+                    text: @tr("Forget");
+                    icon: Icons.trash-2;
+                    icon-size: 16px;
+                    on: false;
+                    FocusRing {
+                        active: root.focused == 5;
+                        radius: 10px;
+                    }
+                    clicked => {
+                        Overlay.pppoe-forget-chip();
+                    }
+                }
+            }
+
+            if root.error != "": HorizontalLayout {
+                x: root.pad + 2px;
+                y: root.error-y;
+                width: parent.width - 2 * root.pad;
+                height: 44px;
+                spacing: 8px;
+                alignment: start;
+                Rectangle {
+                    width: 20px;
+                    Icon {
+                        y: 1px;
+                        source: Icons.triangle-alert;
+                        tint: Theme.danger;
+                        size: 20px;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.error;
+                    color: Theme.danger;
+                    font-size: Theme.font;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    vertical-alignment: top;
+                }
+            }
+        }
+
+        if root.has-footer: HorizontalLayout {
+            x: root.pad;
+            y: root.shown-h - 52px - root.pad;
+            width: parent.width - 2 * root.pad;
+            height: 52px;
+            spacing: 12px;
+            alignment: end;
+            Button {
+                text: @tr("Cancel");
+                kind: "ghost";
+                focused: root.focused == 6;
+                clicked => {
+                    Overlay.pppoe-cancel();
+                }
+            }
+            Button {
+                text: root.action-label != "" ? root.action-label : @tr("Connect");
+                icon: root.busy ? Icons.loader : root.no-icon;
+                icon-spin: root.busy;
+                kind: root.will-disconnect ? "danger" : "primary";
+                enabled: root.ready || root.busy;
+                focused: root.focused == 7;
+                clicked => {
+                    Overlay.pppoe-connect();
+                }
+            }
+        }
+    }
+}

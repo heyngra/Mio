@@ -1,0 +1,81 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { NetworkScreen } from "../../../crates/ui-view/ui/settings/network.slint";
+import { PppoeModal } from "../../../crates/ui-view/ui/overlays/pppoe.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: RailItem.settings;
+        torrents: 0;
+    }
+
+    NetworkScreen {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        wifi-switch: 2;
+        groups: [
+            { title: "", rows: [
+                { id: 0, title: "HomeNet", icon: Icons.wifi, sub: "Saved", trailing-icon: Icons.lock, divider: true },
+                { id: 1, title: "Join hidden network", icon: Icons.plus, chevron: true, divider: false }
+            ] },
+            { title: "VPN", rows: [
+                { id: 2, title: "Import configuration", icon: Icons.file-plus, chevron: true, divider: false }
+            ] },
+            { title: "Ethernet", rows: [
+                { id: 3, title: "Wired", icon: Icons.cable, sub: "Connected", divider: true },
+                { id: 4, title: "PPPoE", icon: Icons.globe, sub: "Direct ISP login", chevron: true, divider: false }
+            ] },
+        ];
+    }
+
+    PppoeModal {
+        x: 0px;
+        y: 0px;
+        width: 1536px;
+        height: 864px;
+        subtitle: "Direct Ethernet authentication with your ISP";
+        username: "heyn@fiber.isp.net";
+        password: "••••••••••••";
+        service: "";
+        vlan: "35";
+        remember: true;
+        has-saved: false;
+        connected: false;
+        will-disconnect: false;
+        action-label: "Connect";
+        ready: true;
+        focused: 0;
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi-off,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

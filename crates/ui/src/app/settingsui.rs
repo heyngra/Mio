@@ -386,6 +386,7 @@ impl App {
         let dev_paired: Vec<String> = self.devlink.paired.iter().map(|p| p.name.clone()).collect();
         let updates = self.updates_view();
         let vpn = self.vpn_view();
+        let pppoe = self.pppoe_view();
         let gamepads = self.gamepad_rows();
         let pad_page = self.pad_page();
         let view = SettingsView {
@@ -420,6 +421,7 @@ impl App {
             system: &self.system_info.1,
             updates: &updates,
             vpn: &vpn,
+            pppoe: &pppoe,
             gamepads: &gamepads,
             pads: &pads,
             pad_page: pad_page.as_ref(),

@@ -118,7 +118,7 @@ fn groups_of(state: &SettingsState, view: &SettingsView) -> Vec<(&'static str, V
             (
                 "Ethernet",
                 if state.has_ethernet {
-                    vec![Item::Wired]
+                    vec![Item::Wired, Item::Pppoe]
                 } else {
                     Vec::new()
                 },
@@ -861,7 +861,9 @@ impl SettingsState {
             Item::Wired => PageRow {
                 icon: "cable",
                 title: "Wired".into(),
-                sub: if view.wired {
+                sub: if view.pppoe.connected {
+                    "Connected via PPPoE"
+                } else if view.wired {
                     "Connected"
                 } else {
                     "Cable not connected"
@@ -869,6 +871,35 @@ impl SettingsState {
                 .into(),
                 ..row
             },
+            Item::Pppoe => {
+                let p = view.pppoe;
+                let sub = if p.busy {
+                    "Connecting...".into()
+                } else if p.connected {
+                    match &p.ipv4 {
+                        Some(ip) => format!("Connected · {ip}"),
+                        None => "Connected".into(),
+                    }
+                } else if let Some(user) = &p.username {
+                    format!("Saved · {user}")
+                } else {
+                    "Direct ISP login".into()
+                };
+                PageRow {
+                    icon: "globe",
+                    accent: p.connected,
+                    title: "PPPoE".into(),
+                    sub,
+                    tag: if p.connected {
+                        "Connected".into()
+                    } else {
+                        String::new()
+                    },
+                    tag_kind: if p.connected { "ok" } else { "normal" },
+                    chevron: true,
+                    ..row
+                }
+            }
             Item::Keyboard => row.link("keyboard", "Keyboard layout", view.layout),
             Item::Gamepad(i) => PageRow {
                 icon: "gamepad-2",

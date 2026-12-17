@@ -9,8 +9,59 @@ pub fn wired_present() -> bool {
     any_wired(Path::new("/sys/class/net"), false)
 }
 
+pub fn wired_iface() -> Option<String> {
+    wired_iface_in(Path::new("/sys/class/net"))
+}
+
+pub fn ppp_up() -> bool {
+    ppp_up_in(Path::new("/sys/class/net"))
+}
+
+fn ppp_up_in(root: &Path) -> bool {
+    let dir = root.join(crate::pppoe::IFACE);
+    if !dir.exists() {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    if ipv4_of(crate::pppoe::IFACE).is_some() {
+        return true;
+    }
+    fs::read_to_string(dir.join("operstate")).is_ok_and(|s| s.trim() == "up")
+}
+
 fn wired_up_in(root: &Path) -> bool {
     any_wired(root, true)
+}
+
+fn is_wired_entry(dir: &Path, name: &str) -> bool {
+    fs::read_to_string(dir.join("type")).is_ok_and(|t| t.trim() == "1")
+        && dir.join("device").exists()
+        && !dir.join("wireless").exists()
+        && !dir.join("phy80211").exists()
+        && !name.starts_with("lo")
+        && !name.starts_with("veth")
+        && !name.starts_with("docker")
+}
+
+fn wired_iface_in(root: &Path) -> Option<String> {
+    let entries = fs::read_dir(root).ok()?;
+    let mut up = Vec::new();
+    let mut down = Vec::new();
+    for entry in entries.filter_map(Result::ok) {
+        let dir = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !is_wired_entry(&dir, &name) {
+            continue;
+        }
+        if fs::read_to_string(dir.join("operstate")).is_ok_and(|s| s.trim() == "up") {
+            up.push(name);
+        } else {
+            down.push(name);
+        }
+    }
+    up.sort();
+    down.sort();
+    up.into_iter().chain(down).next()
 }
 
 fn any_wired(root: &Path, need_link: bool) -> bool {
@@ -20,14 +71,7 @@ fn any_wired(root: &Path, need_link: bool) -> bool {
     entries.filter_map(|e| e.ok()).any(|entry| {
         let dir = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
-        let wired = fs::read_to_string(dir.join("type")).is_ok_and(|t| t.trim() == "1")
-            && dir.join("device").exists()
-            && !dir.join("wireless").exists()
-            && !dir.join("phy80211").exists()
-            && !name.starts_with("lo")
-            && !name.starts_with("veth")
-            && !name.starts_with("docker");
-        wired
+        is_wired_entry(&dir, &name)
             && (!need_link
                 || fs::read_to_string(dir.join("operstate")).is_ok_and(|s| s.trim() == "up"))
     })

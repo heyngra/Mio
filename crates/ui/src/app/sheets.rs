@@ -76,6 +76,9 @@ impl App {
         if self.sheet() == OverlayKind::WifiEnterprise {
             self.eap_form_closed();
         }
+        if self.sheet() == OverlayKind::Pppoe {
+            self.pppoe_form_closed();
+        }
         if self.sheet() == OverlayKind::UnlockDrive {
             self.unlock_form_closed();
         }
@@ -97,6 +100,7 @@ impl App {
             OverlayKind::Repository => self.extension_osk_typed(text),
             OverlayKind::NetworkShare => self.share_osk_typed(text),
             OverlayKind::WifiEnterprise => self.eap_osk_typed(text),
+            OverlayKind::Pppoe => self.pppoe_osk_typed(text),
             OverlayKind::UnlockDrive => self.unlock_osk_typed(text),
             OverlayKind::BtPasskey => self.bt_entry_osk_typed(text),
             _ => {}
@@ -109,6 +113,7 @@ impl App {
             OverlayKind::Repository => self.extension_osk_close(),
             OverlayKind::NetworkShare => self.share_osk_close(),
             OverlayKind::WifiEnterprise => self.eap_osk_close(),
+            OverlayKind::Pppoe => self.pppoe_osk_close(),
             OverlayKind::UnlockDrive => self.unlock_osk_close(),
             OverlayKind::BtPasskey => self.bt_entry_osk_close(),
             _ => {}
@@ -189,6 +194,7 @@ impl App {
                 .unwrap_or(-1),
             OverlayKind::BtPasskey => self.bt_entry_focus(),
             OverlayKind::AllowHosts => self.hosts_ask_focus(),
+            OverlayKind::Pppoe => self.pppoe_focus(),
             _ => -1,
         }
     }
@@ -203,7 +209,9 @@ impl App {
         let status = self.status_info();
         let g = ui.global::<Overlay>();
         let tiles = if self.has_wifi_tile() {
-            let (sub, on) = if self.net.wired {
+            let (sub, on) = if self.pppoe.status.connected {
+                ("PPPoE".to_string(), true)
+            } else if self.net.wired && mio_system::routed() {
                 ("Wired".to_string(), true)
             } else if self.net.status.label().is_empty() {
                 ("Not connected".to_string(), false)
@@ -379,6 +387,9 @@ impl App {
         }
         if open == OverlayKind::WifiEnterprise {
             return self.input_eap_form(input);
+        }
+        if open == OverlayKind::Pppoe {
+            return self.input_pppoe_form(input);
         }
         if open == OverlayKind::UnlockDrive {
             return self.input_unlock_form(input);
