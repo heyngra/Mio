@@ -13,7 +13,7 @@ export component WifiStep inherits OnboardingFrame {
     callback skip-clicked();
     callback next-clicked();
     step: 1;
-    panel-height: 215.7px + min(root.rows.length, 4) * 64px;
+    panel-height: 189.7px + note-label.height + min(root.rows.length, 4) * 64px;
     Text {
         text: "Wi-Fi";
         color: Theme.text;
@@ -32,17 +32,14 @@ export component WifiStep inherits OnboardingFrame {
             root.row-picked(i);
         }
     }
-    Rectangle {
-        height: 26px;
-        if root.note != "": Text {
-            width: parent.width;
-            height: parent.height;
-            text: root.note;
-            color: Theme.dim;
-            font-size: Theme.font-small;
-            overflow: elide;
-            vertical-alignment: center;
-        }
+    note-label := Text {
+        height: clamp(self.preferred-height, 26px, 120px);
+        text: root.note;
+        color: Theme.dim;
+        font-size: Theme.font-small;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: center;
     }
     StepNav {
         back: root.can-back;

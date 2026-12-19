@@ -372,8 +372,9 @@ impl App {
         if self.net.off {
             return;
         }
-        std::thread::spawn(|| {
-            let (status, link) = match Wifi::open() {
+        let cancel = self.net.background.clone();
+        std::thread::spawn(move || {
+            let (status, link) = match Wifi::open_until(&cancel) {
                 Ok(w) => match w.connected_ssid() {
                     Ok(Some(ssid)) => (NetStatus::Connected(ssid), w.link().unwrap_or_default()),
                     _ => (NetStatus::NotConnected, Link::default()),
@@ -381,7 +382,7 @@ impl App {
                 Err(_) => (NetStatus::NoWifi, Link::default()),
             };
             post(move |app| {
-                if app.net.status != status || app.net.link != link {
+                if !cancel.is_cancelled() && (app.net.status != status || app.net.link != link) {
                     app.net.status = status;
                     app.net.link = link;
                     app.sync_status();
@@ -568,11 +569,12 @@ impl App {
         }
         self.net.refreshing = true;
         let client = self.net.client.clone();
+        let cancel = self.net.background.clone();
         std::thread::spawn(move || {
             let result = (|| -> anyhow::Result<(Wifi, Vec<Network>)> {
                 let client = match client {
                     Some(c) => c,
-                    None => Wifi::open()?,
+                    None => Wifi::open_until(&cancel)?,
                 };
                 if let Err(e) = client.scan() {
                     eprintln!("mio: wifi: {e:#}");
@@ -580,7 +582,14 @@ impl App {
                 let networks = client.networks()?;
                 Ok((client, networks))
             })();
-            post(move |app| app.wifi_refreshed(result.map_err(|e| format!("{e:#}"))));
+            post(move |app| {
+                if cancel.is_cancelled() {
+                    app.net.refreshing = false;
+                    app.wifi_refresh();
+                } else {
+                    app.wifi_refreshed(result.map_err(|e| format!("{e:#}")));
+                }
+            });
         });
     }
 
@@ -611,12 +620,7 @@ impl App {
                 self.sync_status();
             }
             Err(why) => {
-                let why = if why.contains("no Wi-Fi adapter") || why.contains("did not come up") {
-                    "No Wi-Fi adapter was found.".to_string()
-                } else {
-                    "Wi-Fi is not available.".to_string()
-                };
-                self.net.list.adapter = Adapter::Missing(why);
+                self.net.list.adapter = Adapter::Missing(format!("Wi-Fi is not available. {why}"));
                 self.net.client = None;
             }
         }

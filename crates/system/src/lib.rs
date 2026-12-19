@@ -19,6 +19,8 @@ pub mod pad;
 mod power;
 pub mod pppoe;
 pub mod privileged;
+#[cfg(any(target_os = "linux", test))]
+mod rfkill;
 pub mod stick;
 pub mod timezone;
 mod touchpad;

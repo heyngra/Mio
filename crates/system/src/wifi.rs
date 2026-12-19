@@ -311,6 +311,9 @@ mod iwd {
 
     impl Wifi {
         pub fn set_powered(on: bool) -> Result<()> {
+            if on {
+                crate::rfkill::unblock()?;
+            }
             let conn = Connection::system().context("the system bus is not available")?;
             let managed = managed(&conn)?;
             let (path, _) = managed
@@ -329,6 +332,7 @@ mod iwd {
         pub fn open_until(cancel: &Cancel) -> Result<Self> {
             let conn = Connection::system().context("the system bus is not available")?;
             let mut adapter = false;
+            let mut checked_rfkill = false;
             let opened = super::wait(
                 cancel,
                 Duration::from_secs(5),
@@ -343,6 +347,14 @@ mod iwd {
                         .find(|(_, ifaces)| ifaces.contains_key(STATION))
                     {
                         return Some(Ok(path.clone()));
+                    }
+                    if !checked_rfkill {
+                        checked_rfkill = true;
+                        match crate::rfkill::unblock() {
+                            Ok(true) => return None,
+                            Ok(false) => {}
+                            Err(e) => return Some(Err(e)),
+                        }
                     }
                     adapter = false;
                     if let Some((path, ifaces)) = managed

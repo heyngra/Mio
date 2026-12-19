@@ -65,7 +65,8 @@ export component NetworkScreen inherits Rectangle {
             }
             if root.note != "": Text {
                 text: root.note;
-                height: 21.6px;
+                height: clamp(self.preferred-height, 21.6px, 120px);
+                wrap: word-wrap;
                 color: Theme.dim;
                 font-size: Theme.font;
                 overflow: elide;
