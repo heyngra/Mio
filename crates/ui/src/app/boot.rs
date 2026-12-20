@@ -159,7 +159,16 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     if let Some(scale) = scale_override {
         set_scale(&ui.as_weak(), scale);
     }
-    install_video(&ui, &player, &counters, &display_hz, &scale, &deps.store);
+    let pending_open = Arc::new(std::sync::Mutex::new(deps.open));
+    install_video(
+        &ui,
+        &player,
+        &counters,
+        &display_hz,
+        &scale,
+        &deps.store,
+        pending_open,
+    );
 
     let meta = crate::meta::Meta::new(metaui::MetaUi::start_service(deps.store.clone(), 0));
     let ext = extensionsui::ExtState::start(deps.store.clone());
@@ -280,9 +289,6 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     if std::env::var_os("MIO_AUTOMOUNT").is_some() {
         app.refresh_drives();
     }
-    if let Some(path) = deps.open {
-        app.start(path, None);
-    }
     APP.with(|a| *a.borrow_mut() = Some(Rc::new(RefCell::new(app))));
     wire_callbacks(&ui);
     with_app(App::show_screen);
@@ -309,6 +315,7 @@ pub(super) fn install_video(
     display_hz: &Arc<AtomicU64>,
     _scale: &Arc<ScaleState>,
     store: &Arc<dyn Store>,
+    pending_open: Arc<std::sync::Mutex<Option<std::path::PathBuf>>>,
 ) {
     let (player, counters, display_hz) = (player.clone(), counters.clone(), display_hz.clone());
     let fail = {
@@ -349,7 +356,12 @@ pub(super) fn install_video(
                     native
                 };
                 match Video::setup(api, &player, display) {
-                    Ok(v) => video = Some(v),
+                    Ok(v) => {
+                        video = Some(v);
+                        if let Some(path) = pending_open.lock().ok().and_then(|mut g| g.take()) {
+                            super::post(move |app| app.start(path, None));
+                        }
+                    }
                     Err(e) => {
                         eprintln!("mio: cannot set up video: {e}");
                         fail();

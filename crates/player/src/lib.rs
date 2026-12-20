@@ -65,12 +65,12 @@ pub struct State {
     pub paused: bool,
     pub duration: f64,
     pub error: Option<String>,
-    pub audio_tracks: Vec<Track>,
-    pub sub_tracks: Vec<Track>,
+    pub audio_tracks: Arc<Vec<Track>>,
+    pub sub_tracks: Arc<Vec<Track>>,
     pub audio_id: Option<i64>,
     pub sub_id: Option<i64>,
-    pub styled_subs: Vec<i64>,
-    pub chapters: Vec<Chapter>,
+    pub styled_subs: Arc<Vec<i64>>,
+    pub chapters: Arc<Vec<Chapter>>,
     pub buffering: bool,
     pub buffer_percent: u8,
     pub seeking: bool,
@@ -231,8 +231,8 @@ impl Core {
     }
 
     fn read_tracks(&self, state: &mut State) {
-        state.audio_tracks.clear();
-        state.sub_tracks.clear();
+        let mut audio_tracks = Vec::new();
+        let mut sub_tracks = Vec::new();
         for i in 0..self.count("track-list/count") {
             let key = |field: &str| format!("track-list/{i}/{field}");
             let Some(kind) = self
@@ -264,10 +264,12 @@ impl Core {
                 styled: state.styled_subs.contains(&id),
             };
             match kind {
-                TrackKind::Audio => state.audio_tracks.push(track),
-                TrackKind::Sub => state.sub_tracks.push(track),
+                TrackKind::Audio => audio_tracks.push(track),
+                TrackKind::Sub => sub_tracks.push(track),
             }
         }
+        state.audio_tracks = Arc::new(audio_tracks);
+        state.sub_tracks = Arc::new(sub_tracks);
     }
 
     fn note_styled(&self, state: &mut State) {
@@ -278,8 +280,11 @@ impl Core {
             return;
         };
         if header.lines().filter(|l| l.starts_with("Style:")).count() >= 2 {
-            state.styled_subs.push(id);
-            if let Some(track) = state.sub_tracks.iter_mut().find(|t| t.id == id) {
+            Arc::make_mut(&mut state.styled_subs).push(id);
+            if let Some(track) = Arc::make_mut(&mut state.sub_tracks)
+                .iter_mut()
+                .find(|t| t.id == id)
+            {
                 track.styled = true;
             }
         }
@@ -300,7 +305,7 @@ impl Core {
                 (title, start)
             })
             .collect();
-        state.chapters = build_chapters(raw, state.duration);
+        state.chapters = Arc::new(build_chapters(raw, state.duration));
     }
 
     fn apply(&self, state: &mut State, event: Event) -> bool {
@@ -926,10 +931,11 @@ mod tests {
                 title: "x".into(),
                 start: 0.0,
                 end: 1.0,
-            }],
+            }]
+            .into(),
             ..State::default()
         };
-        state.audio_tracks.push(Track {
+        Arc::make_mut(&mut state.audio_tracks).push(Track {
             id: 1,
             kind: TrackKind::Audio,
             title: None,

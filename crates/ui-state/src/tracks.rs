@@ -431,7 +431,7 @@ mod tests {
     #[test]
     fn the_subtitle_menu_ends_with_loading_from_a_drive() {
         let state = State {
-            sub_tracks: vec![track(1)],
+            sub_tracks: vec![track(1)].into(),
             sub_id: Some(1),
             ..State::default()
         };
@@ -447,14 +447,14 @@ mod tests {
     #[test]
     fn the_subtitle_menu_starts_on_the_current_track_with_off_last() {
         let state = State {
-            sub_tracks: vec![track(1), track(2)],
+            sub_tracks: vec![track(1), track(2)].into(),
             sub_id: Some(2),
             ..State::default()
         };
         assert_eq!(Menu::Subs.labels(&state).last().unwrap(), "Off");
         assert_eq!(Menu::Subs.nav(&state).index(), 1);
         let none = State {
-            sub_tracks: vec![track(1)],
+            sub_tracks: vec![track(1)].into(),
             ..State::default()
         };
         assert_eq!(Menu::Subs.nav(&none).index(), 1);

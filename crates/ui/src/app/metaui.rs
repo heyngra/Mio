@@ -10,6 +10,28 @@ use crate::screen::Screen;
 const BATCH: Duration = Duration::from_millis(120);
 const RETRY: Duration = Duration::from_secs(90);
 const REFRESH: Duration = Duration::from_secs(3600);
+const MAX_PENDING_ART_BYTES: usize = 32 << 20;
+
+struct PendingArtBudget {
+    bytes: std::sync::Mutex<usize>,
+    ready: std::sync::Condvar,
+}
+
+struct PendingArtGuard {
+    budget: std::sync::Arc<PendingArtBudget>,
+    bytes: usize,
+}
+
+impl Drop for PendingArtGuard {
+    fn drop(&mut self) {
+        if self.bytes == 0 {
+            return;
+        }
+        let mut used = self.budget.bytes.lock().unwrap_or_else(|e| e.into_inner());
+        *used = used.saturating_sub(self.bytes);
+        self.budget.ready.notify_all();
+    }
+}
 
 pub(super) struct MetaUi {
     pub(super) cache_epoch: u64,
@@ -32,8 +54,31 @@ impl MetaUi {
         store: std::sync::Arc<dyn mio_store::Store>,
         epoch: u64,
     ) -> mio_anilist::Service {
-        let deliver = move |event| {
+        let budget = std::sync::Arc::new(PendingArtBudget {
+            bytes: std::sync::Mutex::new(0),
+            ready: std::sync::Condvar::new(),
+        });
+        let deliver = move |event: Event| {
+            let guard = if let Event::Art {
+                picture: Some(ref pic),
+                ..
+            } = event
+            {
+                let size = pic.pixels.len();
+                let mut used = budget.bytes.lock().unwrap_or_else(|e| e.into_inner());
+                while *used > 0 && used.saturating_add(size) > MAX_PENDING_ART_BYTES {
+                    used = budget.ready.wait(used).unwrap_or_else(|e| e.into_inner());
+                }
+                *used = used.saturating_add(size);
+                Some(PendingArtGuard {
+                    budget: budget.clone(),
+                    bytes: size,
+                })
+            } else {
+                None
+            };
             post(move |app| {
+                let _guard = guard;
                 if app.meta.cache_epoch == epoch {
                     app.meta_event(event);
                 }

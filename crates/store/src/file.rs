@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -15,6 +15,9 @@ use crate::{CommonCache, MemoryStore, Store, WatchRecord, check_blob_name};
 
 const SEALED_FILE: &str = "store.bin";
 const PLAIN_FILE: &str = "store.json";
+const SEALED_WATCH_FILE: &str = "watch.bin";
+const PLAIN_WATCH_FILE: &str = "watch.json";
+const HOT_WATCH_LIMIT: usize = 32;
 const BLOB_DIR: &str = "cache";
 const ACCOUNT_SETTING: &str = "accounts";
 const MARK_USED_AFTER: Duration = Duration::from_secs(86_400);
@@ -69,6 +72,13 @@ impl Lock {
         }
     }
 
+    fn watch_file_name(self) -> &'static str {
+        match self {
+            Lock::Sealed(_) => SEALED_WATCH_FILE,
+            Lock::Plain => PLAIN_WATCH_FILE,
+        }
+    }
+
     fn seal(self, plain: &[u8]) -> Result<Vec<u8>> {
         match self {
             Lock::Sealed(key) => crypt::seal(&key, plain),
@@ -90,6 +100,8 @@ struct Queue {
     written: u64,
     urgent: usize,
     snapshot_dirty: bool,
+    watch_dirty: bool,
+    hot_watch: HashSet<MediaKey>,
     blobs: HashMap<String, Vec<u8>>,
     blob_bytes: usize,
     inflight: Option<Arc<HashMap<String, Vec<u8>>>>,
@@ -221,6 +233,22 @@ impl FileStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
         }
+        let watch_file = dir.join(lock.watch_file_name());
+        if let Ok(bytes) = fs::read(&watch_file) {
+            match lock
+                .open(bytes)
+                .and_then(|plain| Ok(serde_json::from_slice::<Vec<Watch>>(&plain)?))
+            {
+                Ok(records) => restore_watch_overlay(&mem, records),
+                Err(e) => {
+                    eprintln!(
+                        "mio: {}: {e:#}; ignoring damaged progress overlay",
+                        watch_file.display()
+                    );
+                    let _ = fs::remove_file(&watch_file);
+                }
+            }
+        }
         let mut strip_legacy = false;
         let credentials = if let Some(path) = credentials {
             let legacy = mem.setting(ACCOUNT_SETTING)?;
@@ -343,6 +371,10 @@ impl Shared {
         self.dir.join(self.lock.file_name())
     }
 
+    fn watch_file(&self) -> PathBuf {
+        self.dir.join(self.lock.watch_file_name())
+    }
+
     fn mark_used(&self, path: &Path) {
         if !self.attached.load(Ordering::Acquire) {
             return;
@@ -366,6 +398,22 @@ impl Shared {
         }
         queue.requested += 1;
         queue.snapshot_dirty = true;
+        drop(queue);
+        self.wake.notify_one();
+    }
+
+    fn request_watch(&self, key: MediaKey) {
+        let mut queue = self.queue();
+        if !self.attached.load(Ordering::Acquire) {
+            return;
+        }
+        queue.requested += 1;
+        queue.hot_watch.insert(key);
+        if queue.hot_watch.len() >= HOT_WATCH_LIMIT {
+            queue.snapshot_dirty = true;
+        } else {
+            queue.watch_dirty = true;
+        }
         drop(queue);
         self.wake.notify_one();
     }
@@ -408,7 +456,7 @@ impl Shared {
         let mut queue = self.queue();
         if queue.requested == queue.written
             && self.attached.load(Ordering::Acquire)
-            && (queue.snapshot_dirty || !queue.blobs.is_empty())
+            && (queue.snapshot_dirty || queue.watch_dirty || !queue.blobs.is_empty())
         {
             queue.requested += 1;
         }
@@ -459,18 +507,35 @@ impl Shared {
                 continue;
             }
             let target = queue.requested;
-            let dirty = std::mem::take(&mut queue.snapshot_dirty);
+            let mut dirty = std::mem::take(&mut queue.snapshot_dirty);
+            let watch_dirty = std::mem::take(&mut queue.watch_dirty);
+            let hot_watch = if dirty {
+                Vec::new()
+            } else if watch_dirty {
+                queue.hot_watch.iter().cloned().collect()
+            } else {
+                Vec::new()
+            };
             let blobs = std::mem::take(&mut queue.blobs);
             let blob_bytes = std::mem::take(&mut queue.blob_bytes);
             queue.inflight = (!blobs.is_empty()).then(|| Arc::new(blobs));
             queue.inflight_bytes = blob_bytes;
             drop(queue);
-            let outcome = self.write_round(dirty);
+            if !dirty && watch_dirty && !self.file().exists() {
+                dirty = true;
+            }
+            let outcome = self.write_round(dirty, watch_dirty, &hot_watch);
             let mut queue = self.queue();
             let inflight = queue.inflight.take();
             queue.inflight_bytes = 0;
-            if dirty && !outcome.snapshot_saved {
-                queue.snapshot_dirty = true;
+            if dirty {
+                if outcome.snapshot_saved {
+                    queue.hot_watch.clear();
+                } else {
+                    queue.snapshot_dirty = true;
+                }
+            } else if watch_dirty && !outcome.snapshot_saved {
+                queue.watch_dirty = true;
             }
             if !outcome.failed_blobs.is_empty()
                 && self.attached.load(Ordering::Acquire)
@@ -530,10 +595,22 @@ impl Shared {
             .and_then(|plain| self.lock.seal(&plain))
             .and_then(|sealed| crypt::write_atomic(&self.file(), &sealed));
         self.writes.fetch_add(1, Ordering::AcqRel);
+        if result.is_ok() {
+            let _ = fs::remove_file(self.watch_file());
+        }
         result
     }
 
-    fn write_round(&self, dirty: bool) -> RoundOutcome {
+    fn write_watch_overlay(&self, keys: &[MediaKey]) -> Result<()> {
+        let overlay = watch_overlay_json(&self.mem.data(), keys);
+        let result = overlay
+            .and_then(|plain| self.lock.seal(&plain))
+            .and_then(|sealed| crypt::write_atomic(&self.watch_file(), &sealed));
+        self.writes.fetch_add(1, Ordering::AcqRel);
+        result
+    }
+
+    fn write_round(&self, dirty: bool, watch_dirty: bool, hot_watch: &[MediaKey]) -> RoundOutcome {
         if !self.attached.load(Ordering::Acquire) {
             return RoundOutcome {
                 snapshot_saved: false,
@@ -546,8 +623,14 @@ impl Shared {
             None
         };
         let (blob_error, failed_blobs) = self.write_blobs();
-        let snapshot_error = if dirty && blob_error.is_none() && credential_error.is_none() {
-            self.write_snapshot().err()
+        let snapshot_error = if blob_error.is_none() && credential_error.is_none() {
+            if dirty {
+                self.write_snapshot().err()
+            } else if watch_dirty {
+                self.write_watch_overlay(hot_watch).err()
+            } else {
+                None
+            }
         } else {
             None
         };
@@ -683,6 +766,13 @@ pub fn rekey(from: &Path, old: &DeviceKeys, to: &Path, new: &DeviceKeys) -> Resu
                     .with_context(|| format!("reading {}", from.join(SEALED_FILE).display()));
             }
         }
+        if let Ok(bytes) = fs::read(from.join(SEALED_WATCH_FILE)) {
+            let plain = crypt::open(&old.key, &bytes).context("decrypting progress overlay")?;
+            crypt::write_atomic(
+                &staging.join(SEALED_WATCH_FILE),
+                &crypt::seal(&new.key, &plain)?,
+            )?;
+        }
         let cache = from.join(BLOB_DIR);
         match fs::read_dir(&cache) {
             Ok(entries) => {
@@ -770,6 +860,45 @@ fn snapshot_json(data: &crate::memory::Data, separate_accounts: bool) -> Result<
     Ok(serde_json::to_vec(&snapshot)?)
 }
 
+fn watch_overlay_json(data: &crate::memory::Data, keys: &[MediaKey]) -> Result<Vec<u8>> {
+    let mut watch: Vec<WatchRef> = keys
+        .iter()
+        .filter_map(|key| data.watch.get(key))
+        .map(|r| WatchRef {
+            key: &r.key.0,
+            title: &r.title,
+            position: r.position,
+            duration: r.duration,
+            updated_at: r.updated_at,
+        })
+        .collect();
+    watch.sort_by(|a, b| a.key.cmp(b.key));
+    Ok(serde_json::to_vec(&watch)?)
+}
+
+fn restore_watch_overlay(mem: &MemoryStore, records: Vec<Watch>) {
+    let mut data = mem.data();
+    for w in records {
+        let key = MediaKey(w.key);
+        let replace = data
+            .watch
+            .get(&key)
+            .is_none_or(|cur| w.updated_at >= cur.updated_at);
+        if replace {
+            data.watch.insert(
+                key.clone(),
+                WatchRecord {
+                    key,
+                    title: w.title,
+                    position: w.position,
+                    duration: w.duration,
+                    updated_at: w.updated_at,
+                },
+            );
+        }
+    }
+}
+
 fn restore(mem: &MemoryStore, snapshot: Snapshot) {
     let mut data = mem.data();
     for w in snapshot.watch {
@@ -835,7 +964,7 @@ impl Store for FileStore {
 
     fn save_watch(&self, record: &WatchRecord) -> Result<()> {
         if self.shared.mem.put_watch(record) {
-            self.shared.request();
+            self.shared.request_watch(record.key.clone());
         }
         Ok(())
     }
@@ -1050,6 +1179,8 @@ impl Store for FileStore {
             shared.attached.store(false, Ordering::Release);
             queue.written = queue.requested;
             queue.snapshot_dirty = false;
+            queue.watch_dirty = false;
+            queue.hot_watch.clear();
             queue.clear_blobs();
         }
         shared.done.notify_all();
@@ -1706,5 +1837,48 @@ mod tests {
         let store = FileStore::open_plain(&dir.0).unwrap();
         assert_eq!(store.setting("a").unwrap().as_deref(), Some("1"));
         assert_eq!(store.folders().unwrap(), vec![PathBuf::from("/media")]);
+    }
+
+    #[test]
+    fn hot_watch_updates_write_small_overlay_and_fold_on_snapshot() {
+        let dir = TempDir::new("hot-watch-overlay");
+        let keys = keys(7);
+        let store = FileStore::open_with(&dir.0, Lock::Sealed(keys.key), Duration::ZERO).unwrap();
+        for i in 0..200 {
+            let mut r = record(&format!("/mnt/show/ep{i:03}.mkv"));
+            r.updated_at = i as i64;
+            store.save_watch(&r).unwrap();
+        }
+        store.flush().unwrap();
+        let snap_before = fs::read(dir.0.join(SEALED_FILE)).unwrap();
+        assert!(snap_before.len() > 10_000);
+        assert!(!dir.0.join(SEALED_WATCH_FILE).exists());
+
+        let mut updated = record("/mnt/show/ep001.mkv");
+        updated.position = 777.0;
+        updated.updated_at = 999;
+        store.save_watch(&updated).unwrap();
+        store.flush().unwrap();
+
+        let overlay = fs::read(dir.0.join(SEALED_WATCH_FILE)).unwrap();
+        assert!(overlay.len() < 512, "overlay was {} bytes", overlay.len());
+        assert_eq!(fs::read(dir.0.join(SEALED_FILE)).unwrap(), snap_before);
+        drop(store);
+
+        let reopened = FileStore::open(&dir.0, &keys).unwrap();
+        assert_eq!(
+            reopened.watch(&updated.key).unwrap().unwrap().position,
+            777.0
+        );
+        reopened.set_setting("fold", "now").unwrap();
+        reopened.flush().unwrap();
+        assert!(!dir.0.join(SEALED_WATCH_FILE).exists());
+        drop(reopened);
+
+        let after_fold = FileStore::open(&dir.0, &keys).unwrap();
+        assert_eq!(
+            after_fold.watch(&updated.key).unwrap().unwrap().position,
+            777.0
+        );
     }
 }
