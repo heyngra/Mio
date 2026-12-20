@@ -91,9 +91,33 @@ struct Queue {
     urgent: usize,
     snapshot_dirty: bool,
     blobs: HashMap<String, Vec<u8>>,
+    blob_bytes: usize,
     inflight: Option<Arc<HashMap<String, Vec<u8>>>>,
+    inflight_bytes: usize,
     shutdown: bool,
     dead: bool,
+}
+
+impl Queue {
+    fn clear_blobs(&mut self) {
+        self.blobs.clear();
+        self.blob_bytes = 0;
+    }
+
+    fn retain_blobs(&mut self, mut keep: impl FnMut(&str) -> bool) {
+        self.blobs.retain(|name, bytes| {
+            let kept = keep(name);
+            if !kept {
+                self.blob_bytes = self.blob_bytes.saturating_sub(bytes.len());
+            }
+            kept
+        });
+    }
+}
+
+struct RoundOutcome {
+    snapshot_saved: bool,
+    failed_blobs: Vec<String>,
 }
 
 struct Shared {
@@ -352,12 +376,19 @@ impl Shared {
         if !self.attached.load(Ordering::Acquire) || self.full.load(Ordering::Acquire) {
             return;
         }
-        let queued: usize = queue.blobs.values().map(Vec::len).sum();
-        if queued.saturating_add(bytes.len()) > MAX_QUEUED_BLOB_BYTES
-            && !queue.blobs.contains_key(name)
-        {
+        let existing = queue.blobs.get(name).map_or(0, Vec::len);
+        let next_total = queue
+            .blob_bytes
+            .saturating_sub(existing)
+            .saturating_add(queue.inflight_bytes)
+            .saturating_add(bytes.len());
+        if bytes.len() > existing && next_total > MAX_QUEUED_BLOB_BYTES {
             return;
         }
+        queue.blob_bytes = queue
+            .blob_bytes
+            .saturating_sub(existing)
+            .saturating_add(bytes.len());
         queue.requested += 1;
         queue.blobs.insert(name.to_owned(), bytes.to_vec());
         drop(queue);
@@ -430,19 +461,29 @@ impl Shared {
             let target = queue.requested;
             let dirty = std::mem::take(&mut queue.snapshot_dirty);
             let blobs = std::mem::take(&mut queue.blobs);
+            let blob_bytes = std::mem::take(&mut queue.blob_bytes);
             queue.inflight = (!blobs.is_empty()).then(|| Arc::new(blobs));
+            queue.inflight_bytes = blob_bytes;
             drop(queue);
-            let saved = self.write_round(dirty);
+            let outcome = self.write_round(dirty);
             let mut queue = self.queue();
             let inflight = queue.inflight.take();
-            if !saved {
-                queue.snapshot_dirty |= dirty;
-                if self.attached.load(Ordering::Acquire)
-                    && !self.full.load(Ordering::Acquire)
-                    && let Some(blobs) = inflight
-                {
-                    for (name, bytes) in Arc::unwrap_or_clone(blobs) {
-                        queue.blobs.entry(name).or_insert(bytes);
+            queue.inflight_bytes = 0;
+            if dirty && !outcome.snapshot_saved {
+                queue.snapshot_dirty = true;
+            }
+            if !outcome.failed_blobs.is_empty()
+                && self.attached.load(Ordering::Acquire)
+                && !self.full.load(Ordering::Acquire)
+                && let Some(blobs) = inflight
+            {
+                let mut blobs = Arc::unwrap_or_clone(blobs);
+                for name in outcome.failed_blobs {
+                    if let Some(bytes) = blobs.remove(&name)
+                        && !queue.blobs.contains_key(&name)
+                    {
+                        queue.blob_bytes = queue.blob_bytes.saturating_add(bytes.len());
+                        queue.blobs.insert(name, bytes);
                     }
                 }
             }
@@ -451,22 +492,24 @@ impl Shared {
         }
     }
 
-    fn write_blobs(&self) -> Result<()> {
+    fn write_blobs(&self) -> (Option<anyhow::Error>, Vec<String>) {
         let Some(blobs) = self.queue().inflight.clone() else {
-            return Ok(());
+            return (None, Vec::new());
         };
         let mut first = None;
+        let mut failed = Vec::new();
         for (name, bytes) in blobs.iter() {
             let result = self.lock.seal(bytes).and_then(|sealed| {
                 crypt::write_atomic(&self.dir.join(BLOB_DIR).join(name), &sealed)
             });
-            if let Err(e) = result
-                && first.is_none()
-            {
-                first = Some(e);
+            if let Err(e) = result {
+                failed.push(name.clone());
+                if first.is_none() {
+                    first = Some(e);
+                }
             }
         }
-        first.map_or(Ok(()), Err)
+        (first, failed)
     }
 
     fn write_account_setting(&self) -> Result<()> {
@@ -490,16 +533,19 @@ impl Shared {
         result
     }
 
-    fn write_round(&self, dirty: bool) -> bool {
+    fn write_round(&self, dirty: bool) -> RoundOutcome {
         if !self.attached.load(Ordering::Acquire) {
-            return false;
+            return RoundOutcome {
+                snapshot_saved: false,
+                failed_blobs: Vec::new(),
+            };
         }
         let credential_error = if dirty {
             self.write_account_setting().err()
         } else {
             None
         };
-        let blob_error = self.write_blobs().err();
+        let (blob_error, failed_blobs) = self.write_blobs();
         let snapshot_error = if dirty && blob_error.is_none() && credential_error.is_none() {
             self.write_snapshot().err()
         } else {
@@ -532,7 +578,10 @@ impl Shared {
                 }
             }
         }
-        store_error.is_none() && blob_error.is_none()
+        RoundOutcome {
+            snapshot_saved: store_error.is_none() && blob_error.is_none(),
+            failed_blobs,
+        }
     }
 
     fn notify(&self) {
@@ -543,7 +592,7 @@ impl Shared {
 
     fn detach(&self) {
         if self.attached.swap(false, Ordering::AcqRel) {
-            self.queue().blobs.clear();
+            self.queue().clear_blobs();
             if let Some(hook) = self.hook().as_ref() {
                 hook();
             }
@@ -873,8 +922,7 @@ impl Store for FileStore {
                 .unwrap_or_else(|p| p.into_inner());
             self.shared
                 .queue()
-                .blobs
-                .retain(|name, _| !name.starts_with(prefix));
+                .retain_blobs(|name| !name.starts_with(prefix));
             Some(writing)
         } else {
             self.shared.flush()?;
@@ -1002,7 +1050,7 @@ impl Store for FileStore {
             shared.attached.store(false, Ordering::Release);
             queue.written = queue.requested;
             queue.snapshot_dirty = false;
-            queue.blobs.clear();
+            queue.clear_blobs();
         }
         shared.done.notify_all();
         shared.set_last_error(None);

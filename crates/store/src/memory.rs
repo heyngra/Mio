@@ -93,14 +93,22 @@ impl Store for MemoryStore {
     }
 
     fn history(&self, limit: usize) -> Result<Vec<WatchRecord>> {
-        let mut records: Vec<WatchRecord> = self.data().watch.values().cloned().collect();
-        records.sort_by(|a, b| {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let data = self.data();
+        let cmp = |a: &&WatchRecord, b: &&WatchRecord| {
             b.updated_at
                 .cmp(&a.updated_at)
                 .then_with(|| a.key.cmp(&b.key))
-        });
-        records.truncate(limit);
-        Ok(records)
+        };
+        let mut refs: Vec<&WatchRecord> = data.watch.values().collect();
+        if limit < refs.len() {
+            refs.select_nth_unstable_by(limit, cmp);
+            refs.truncate(limit);
+        }
+        refs.sort_by(cmp);
+        Ok(refs.into_iter().cloned().collect())
     }
 
     fn forget_watch(&self, key: &MediaKey) -> Result<()> {
