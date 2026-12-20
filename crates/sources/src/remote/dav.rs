@@ -1,5 +1,6 @@
 use std::io::{self, Read};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -190,6 +191,7 @@ pub struct Dav {
     origin: String,
     base: String,
     auth: Option<String>,
+    initial_root: Mutex<Option<(Instant, String)>>,
 }
 
 fn agent() -> ureq::Agent {
@@ -329,6 +331,7 @@ impl Dav {
                 origin: format!("{scheme}://{host}:{}", share.effective_port()),
                 base: base.clone(),
                 auth: if plain_login { None } else { auth.clone() },
+                initial_root: Mutex::new(None),
             };
             match dav.probe() {
                 Ok(()) => return Ok(dav),
@@ -372,7 +375,12 @@ impl Dav {
 
     fn probe(&self) -> Result<(), Failure> {
         match self.propfind("") {
-            Ok(Ok(_)) => Ok(()),
+            Ok(Ok(xml)) => {
+                if let Ok(mut cached) = self.initial_root.lock() {
+                    *cached = Some((Instant::now(), xml));
+                }
+                Ok(())
+            }
             Ok(Err(failure)) => Err(failure),
             Err(e) => {
                 eprintln!("mio share-fs: {}: {e}", self.origin);
@@ -384,6 +392,13 @@ impl Dav {
 
 impl Remote for Dav {
     fn list(&self, path: &str) -> io::Result<Vec<Item>> {
+        if path.is_empty()
+            && let Some((at, xml)) = self.initial_root.lock().ok().and_then(|mut g| g.take())
+            && at.elapsed() < Duration::from_secs(30)
+        {
+            let asked = super::join(&self.base, path);
+            return Ok(parse_multistatus(&xml, &asked));
+        }
         match self.propfind(path).map_err(io_error)? {
             Ok(xml) => {
                 let asked = super::join(&self.base, path);

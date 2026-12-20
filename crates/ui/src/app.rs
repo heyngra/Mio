@@ -670,8 +670,12 @@ impl App {
         if self.scan_pending.is_empty() {
             self.scanning = false;
             self.scan_notice.stop();
+            self.publish_scan();
+        } else if self.scanned.series.is_empty()
+            && self.scan_roots.values().any(|files| !files.is_empty())
+        {
+            self.publish_scan();
         }
-        self.publish_scan();
     }
 
     fn publish_scan(&mut self) {

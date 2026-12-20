@@ -75,10 +75,13 @@ impl Thumbnailer {
 
     fn open_os(&self, source: Option<&OsStr>) {
         let mut want = self.shared.want.lock().unwrap();
+        let closing = source.is_none();
         want.file = source.map(OsStr::to_owned);
         want.generation += 1;
         want.time = None;
-        self.shared.changed.notify_one();
+        if closing {
+            self.shared.changed.notify_one();
+        }
     }
 
     pub fn request(&self, seconds: f64) {
@@ -145,14 +148,14 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
             let mut want = shared.want.lock().unwrap();
             while !shared.quit.load(Ordering::SeqCst)
                 && !(want.generation != generation && want.file.is_none())
-                && (want.paused || (want.generation == generation && want.time.is_none()))
+                && (want.paused || want.time.is_none())
             {
                 want = shared.changed.wait(want).unwrap();
             }
             if shared.quit.load(Ordering::SeqCst) {
                 return Ok(());
             }
-            if want.paused {
+            if want.file.is_none() {
                 generation = want.generation;
                 (Some(None), None)
             } else {

@@ -221,6 +221,13 @@ fn name_process(name: &std::ffi::CStr) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn disable_thp() {
+    unsafe {
+        libc::prctl(libc::PR_SET_THP_DISABLE, 1, 0, 0, 0);
+    }
+}
+
 fn main() -> ExitCode {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(target_os = "linux")]
@@ -240,6 +247,8 @@ fn main() -> ExitCode {
     }
     #[cfg(unix)]
     catch_stop_signals();
+    #[cfg(target_os = "linux")]
+    disable_thp();
     let args = args::parse(raw);
     let (store, data, stick, unbound) = open_store(&args);
     #[cfg(unix)]
