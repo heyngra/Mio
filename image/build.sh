@@ -37,7 +37,7 @@ inputs_hash() {
         cd "$REPO"
         printf '%s\n' "${MIO_BUILDER_IMAGE:-}"
         ffmpeg_key
-        sha256sum image/build.sh image/mkosi.conf image/mkosi.postinst.chroot cage-fork/build.sh cage-fork/patches/*.patch dislocker/build.sh dislocker/patches/*.patch
+        sha256sum image/build.sh image/install-sof.sh image/mkosi.conf image/mkosi.postinst.chroot cage-fork/build.sh cage-fork/patches/*.patch dislocker/build.sh dislocker/patches/*.patch
         find image/mkosi.extra image/mkosi.sandbox -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
         find image/mkosi.extra image/mkosi.sandbox -type l -printf '%p -> %l\0' | LC_ALL=C sort -z
     ) | sha256sum | cut -d' ' -f1
@@ -159,6 +159,7 @@ fi
 ROOT="$(ls -d "$WORK"/mkosi.output/mio* 2>/dev/null | head -n1)"
 [ -d "$ROOT" ] || { echo "mkosi did not produce a root tree in $WORK/mkosi.output" >&2; exit 1; }
 cp -a "$WORK/app-root/." "$ROOT/"
+sh "$HERE/install-sof.sh" "$ROOT" "$WORK/firmware"
 sed -i '/^IMAGE_VERSION=/d' "$ROOT/usr/lib/os-release"
 echo "IMAGE_VERSION=$VERSION" >>"$ROOT/usr/lib/os-release"
 python3 "$HERE/check-needed.py" "$ROOT"

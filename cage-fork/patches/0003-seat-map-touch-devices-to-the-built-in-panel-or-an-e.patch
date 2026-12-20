@@ -6,16 +6,16 @@ Subject: [PATCH] seat: map touch devices to the built-in panel or an enabled
 
 libinput rarely reports which output a touchscreen belongs to, so touch coordinates stretched over
 the whole layout. Map touch devices to the output they name, else the built-in panel (eDP/LVDS/DSI),
-else any enabled output, and redo the mapping when outputs appear or disappear.
+else any enabled output, and redo the mapping when enabled outputs enter or leave the layout.
 
 Also clear server.seat after seat_destroy: outputs are torn down afterwards and must not see a
 dangling seat.
 ---
  cage.c   |  1 +
- output.c |  5 +++++
- seat.c   | 44 +++++++++++++++++++++++++++++++++++++++++++-
+ output.c |  4 ++++
+ seat.c   | 45 ++++++++++++++++++++++++++++++++++++++++++++-
  seat.h   |  1 +
- 4 files changed, 50 insertions(+), 1 deletion(-)
+ 4 files changed, 51 insertions(+), 1 deletion(-)
 
 diff --git a/cage.c b/cage.c
 index 26ab9ef..ff21f18 100644
@@ -30,33 +30,31 @@ index 26ab9ef..ff21f18 100644
  	   with a proper wl_display. */
  	wl_display_destroy(server.wl_display);
 diff --git a/output.c b/output.c
-index 05216ff..d2f061f 100644
 --- a/output.c
 +++ b/output.c
-@@ -247,6 +247,10 @@ output_destroy(struct cg_output *output)
- 		output_enable(prev);
- 		view_position_all(server);
- 	}
+@@ -206,6 +206,10 @@ handle_output_layout_change(struct wl_listener *listener, void *data)
+ 
+ 	view_position_all(server);
+ 	update_output_manager_config(server);
 +
 +	if (server->seat) {
 +		seat_map_touch_devices(server->seat);
 +	}
  }
  
- static void
-@@ -370,6 +374,7 @@ handle_new_output(struct wl_listener *listener, void *data)
- 
- 	view_position_all(output->server);
- 	update_output_manager_config(output->server);
-+	seat_map_touch_devices(server->seat);
- }
- 
- void
+ static bool
 diff --git a/seat.c b/seat.c
-index cdf8798..40687c6 100644
 --- a/seat.c
 +++ b/seat.c
-@@ -134,6 +134,48 @@ update_capabilities(struct cg_seat *seat)
+@@ -25,6 +25,7 @@
+ #include <wlr/types/wlr_data_device.h>
+ #include <wlr/types/wlr_idle_notify_v1.h>
+ #include <wlr/types/wlr_keyboard_group.h>
++#include <wlr/types/wlr_output_layout.h>
+ #include <wlr/types/wlr_primary_selection.h>
+ #include <wlr/types/wlr_relative_pointer_v1.h>
+ #include <wlr/types/wlr_scene.h>
+@@ -134,6 +135,49 @@ update_capabilities(struct cg_seat *seat)
  	}
  }
  
@@ -74,7 +72,8 @@ index cdf8798..40687c6 100644
 +	struct cg_output *output;
 +	wl_list_for_each (output, &seat->server->outputs, link) {
 +		struct wlr_output *wlr_output = output->wlr_output;
-+		if (!wlr_output->enabled) {
++		if (!wlr_output->enabled ||
++		    !wlr_output_layout_get(seat->server->output_layout, wlr_output)) {
 +			continue;
 +		}
 +		if (output_name && strcmp(output_name, wlr_output->name) == 0) {
@@ -105,7 +104,7 @@ index cdf8798..40687c6 100644
  static void
  map_input_device_to_output(struct cg_seat *seat, struct wlr_input_device *device, const char *output_name)
  {
-@@ -186,7 +228,7 @@ handle_new_touch(struct cg_seat *seat, struct wlr_touch *wlr_touch)
+@@ -186,7 +230,7 @@ handle_new_touch(struct cg_seat *seat, struct wlr_touch *wlr_touch)
  	touch->destroy.notify = handle_touch_destroy;
  	wl_signal_add(&wlr_touch->base.events.destroy, &touch->destroy);
  

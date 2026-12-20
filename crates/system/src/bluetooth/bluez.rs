@@ -514,12 +514,26 @@ impl Handle {
         let _ = self.conn.clone().close();
     }
 
-    pub fn power(&self, on: bool) {
+    pub fn power(&self, on: bool, explicit: bool) {
         self.spawn(move |h| {
-            if let Some(a) = h.adapter()
-                && let Err(e) = a.set_property("Powered", on)
-            {
-                eprintln!("mio: bluetooth: cannot set the radio: {e}");
+            let result = (|| -> anyhow::Result<()> {
+                if on && explicit {
+                    crate::rfkill::unblock_bluetooth()?;
+                }
+                let adapter = h
+                    .adapter()
+                    .ok_or_else(|| anyhow::anyhow!("No Bluetooth adapter found"))?;
+                adapter.set_property("Powered", on)?;
+                Ok(())
+            })();
+            if let Err(error) = result {
+                eprintln!("mio: bluetooth: cannot set the radio: {error:#}");
+                if explicit {
+                    (h.on_event)(Event::PowerFailed {
+                        on,
+                        reason: format!("{error:#}"),
+                    });
+                }
             }
         });
     }

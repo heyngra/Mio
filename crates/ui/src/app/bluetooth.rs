@@ -146,7 +146,7 @@ impl App {
                     && snap.powered != self.btstate.radio_on
                     && let Some(bt) = &self.btstate.bt
                 {
-                    bt.power(self.btstate.radio_on);
+                    bt.power(self.btstate.radio_on, false);
                 }
                 if self.settings.device.is_some() && self.open_device().is_none() {
                     self.close_bt_device();
@@ -165,6 +165,23 @@ impl App {
                 self.close_passkey();
                 self.close_bt_entry();
                 self.bt_discovery();
+            }
+            Event::PowerFailed { on, reason } => {
+                if on == self.btstate.radio_on && on != self.btstate.snap.powered {
+                    self.btstate.radio_on = self.btstate.snap.powered;
+                    self.persisted(
+                        "the Bluetooth radio",
+                        self.store.set_flag(RADIO, self.btstate.radio_on),
+                    );
+                    self.push_toast(
+                        Toast::new(
+                            ToastKind::Warn,
+                            "bluetooth",
+                            "Could not change Bluetooth power",
+                        )
+                        .body(reason),
+                    );
+                }
             }
             Event::PasskeyAsked(address) => self.passkey_asked(address),
             Event::ConnectFailed(_) => {
@@ -377,7 +394,7 @@ impl App {
 
     fn set_radio(&mut self, on: bool) {
         let Some(bt) = &self.btstate.bt else { return };
-        bt.power(on);
+        bt.power(on, true);
         self.btstate.radio_on = on;
         self.persisted("the Bluetooth radio", self.store.set_flag(RADIO, on));
     }

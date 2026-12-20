@@ -24,6 +24,8 @@ pub const PPPOE_DISCONNECT: &str = "pppoe.disconnect";
 pub const PPPOE_STATUS: &str = "pppoe.status";
 pub const BT_RESTORE: &str = "bluetooth.restore";
 pub const BT_READ: &str = "bluetooth.read";
+#[cfg(target_os = "linux")]
+pub const BT_UNBLOCK: &str = "bluetooth.unblock";
 pub const STICK_EJECT: &str = "stick.eject";
 pub const STICK_CLEANUP: &str = "stick.cleanup";
 pub const STICK_REMOUNT: &str = "stick.remount";
@@ -122,6 +124,8 @@ pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<
         DEVELOPER_MODE => mio_helper::reply(mio_store::devmode::mode_here()),
         #[cfg(target_os = "linux")]
         WIFI_UNBLOCK => crate::rfkill::unblock_here().and_then(mio_helper::reply),
+        #[cfg(target_os = "linux")]
+        BT_UNBLOCK => crate::rfkill::unblock_bluetooth_here().and_then(mio_helper::reply),
         WIFI_SAVE => mio_helper::args(args).and_then(|p: WifiProfile| {
             valid_profile(&p)?;
             wifi::save_profile_here(&p.ssid, &p.passphrase, p.hidden, p.only_missing)?;

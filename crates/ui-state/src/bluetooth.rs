@@ -55,7 +55,10 @@ impl Pairing {
                 }
                 self.failed_connect.insert(address.clone());
             }
-            Event::Passkey { .. } | Event::PasskeyAsked(_) | Event::PasskeyDone => {}
+            Event::Passkey { .. }
+            | Event::PasskeyAsked(_)
+            | Event::PasskeyDone
+            | Event::PowerFailed { .. } => {}
         }
         self.hold(snap);
     }

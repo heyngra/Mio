@@ -8,4 +8,9 @@ key esc
 until screen=Home
 restart
 expect screen=Home !modal
+exec "grep -F 'Touch device Mio remote touchscreen mapped to output' /run/mio/player.log | tail -n 2 | awk 'NR == 1 && $NF == \"(none)\" { missing = 1 } NR == 2 && $NF != \"(none)\" { mapped = 1 } END { exit !(missing && mapped) }'"
+tap Settings
+until screen=Settings
+key esc
+until screen=Home
 logs --since last --errors
