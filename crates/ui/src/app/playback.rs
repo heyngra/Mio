@@ -303,6 +303,7 @@ impl App {
         if let Some(thumbs) = self.live.thumbnails() {
             thumbs.open(None);
         }
+        self.live.thumb_cache.clear();
         self.upnext_reset(true);
         self.live.playing = None;
         self.live.overlay_timer.stop();

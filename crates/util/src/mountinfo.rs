@@ -30,15 +30,24 @@ pub fn unescape(field: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+fn parse_line(line: &str) -> Option<(&str, &str, &str)> {
+    let mut fields = line.split_whitespace();
+    let point = fields.nth(4)?;
+    let mut rest = fields.skip(1);
+    while rest.next()? != "-" {}
+    let fstype = rest.next()?;
+    let source = rest.next().unwrap_or("");
+    Some((point, fstype, source))
+}
+
 pub fn parse(text: &str) -> Vec<Mount> {
     text.lines()
         .filter_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            let sep = fields.iter().skip(6).position(|f| *f == "-")? + 6;
+            let (point, fstype, source) = parse_line(line)?;
             Some(Mount {
-                point: unescape(fields.get(4)?),
-                fstype: (*fields.get(sep + 1)?).to_string(),
-                source: fields.get(sep + 2).map(|s| unescape(s)).unwrap_or_default(),
+                point: unescape(point),
+                fstype: fstype.to_string(),
+                source: unescape(source),
             })
         })
         .collect()
@@ -48,6 +57,14 @@ pub fn read() -> Vec<Mount> {
     fs::read_to_string("/proc/self/mountinfo")
         .map(|text| parse(&text))
         .unwrap_or_default()
+}
+
+pub fn find_source(point: &str) -> Option<String> {
+    let text = fs::read_to_string("/proc/self/mountinfo").ok()?;
+    text.lines().find_map(|line| {
+        let (p, _, source) = parse_line(line)?;
+        (unescape(p) == point).then(|| unescape(source))
+    })
 }
 
 pub fn source_of<'a>(mounts: &'a [Mount], point: &str) -> Option<&'a str> {

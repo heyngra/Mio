@@ -105,22 +105,20 @@ impl RamStore {
     }
 
     pub fn copy_cached(&self, abs: u64, buf: &mut [u8]) -> bool {
-        let Ok(segments) = self.segments(abs, buf.len()) else {
-            return false;
-        };
         let pieces = self.pieces.read().unwrap();
         let mut done = 0;
-        for (piece, in_piece, n) in segments {
+        self.for_each_segment(abs, buf.len(), |piece, in_piece, n| {
             let Some(Some(data)) = pieces.get(piece as usize) else {
-                return false;
+                bail!("missing");
             };
             if !data.verified {
-                return false;
+                bail!("unverified");
             }
             buf[done..done + n].copy_from_slice(&data.bytes[in_piece..in_piece + n]);
             done += n;
-        }
-        true
+            Ok(())
+        })
+        .is_ok()
     }
 
     pub fn drop_piece(&self, piece: u32) -> u64 {
@@ -140,9 +138,13 @@ impl RamStore {
         Ok(fi.offset_in_torrent + offset)
     }
 
-    fn segments(&self, mut abs: u64, mut len: usize) -> anyhow::Result<Vec<(u32, usize, usize)>> {
+    fn for_each_segment(
+        &self,
+        mut abs: u64,
+        mut len: usize,
+        mut f: impl FnMut(u32, usize, usize) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
         let dpl = u64::from(self.lengths.default_piece_length());
-        let mut out = Vec::new();
         while len > 0 {
             let piece = u32::try_from(abs / dpl)?;
             let valid = self
@@ -151,11 +153,11 @@ impl RamStore {
                 .context("offset past the end")?;
             let in_piece = (abs % dpl) as usize;
             let n = (self.lengths.piece_length(valid) as usize - in_piece).min(len);
-            out.push((piece, in_piece, n));
+            f(piece, in_piece, n)?;
             abs += n as u64;
             len -= n;
         }
-        Ok(out)
+        Ok(())
     }
 }
 
@@ -182,32 +184,33 @@ impl TorrentStorage for RamStorage {
     }
 
     fn pread_exact(&self, file_id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
-        let segments = self.segments(self.abs(file_id, offset)?, buf.len())?;
+        let abs = self.abs(file_id, offset)?;
         let hook = self.read_hook.read().unwrap().clone();
         if let Some(hook) = hook {
-            for (piece, _, _) in &segments {
-                hook(*piece);
-            }
+            self.for_each_segment(abs, buf.len(), |piece, _, _| {
+                hook(piece);
+                Ok(())
+            })?;
         }
         let pieces = self.pieces.read().unwrap();
         let mut done = 0;
-        for (piece, in_piece, n) in segments {
+        self.for_each_segment(abs, buf.len(), |piece, in_piece, n| {
             let Some(Some(data)) = pieces.get(piece as usize) else {
                 self.read_misses.fetch_add(1, Ordering::Relaxed);
                 bail!("piece {piece} is not in RAM");
             };
             buf[done..done + n].copy_from_slice(&data.bytes[in_piece..in_piece + n]);
             done += n;
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     fn pwrite_all(&self, file_id: usize, offset: u64, buf: &[u8]) -> anyhow::Result<()> {
-        let segments = self.segments(self.abs(file_id, offset)?, buf.len())?;
+        let abs = self.abs(file_id, offset)?;
         let mut pieces = self.pieces.write().unwrap();
         let mut done = 0;
         let mut allocated = false;
-        for (piece, in_piece, n) in segments {
+        self.for_each_segment(abs, buf.len(), |piece, in_piece, n| {
             let valid = self
                 .lengths
                 .validate_piece_index(piece)
@@ -225,7 +228,8 @@ impl TorrentStorage for RamStorage {
             });
             data.bytes[in_piece..in_piece + n].copy_from_slice(&buf[done..done + n]);
             done += n;
-        }
+            Ok(())
+        })?;
         drop(pieces);
         if allocated {
             self.allocated.notify_one();

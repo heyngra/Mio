@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -184,11 +185,21 @@ async fn handle(mut sock: TcpStream, src: Arc<Source>, token: &str) -> Result<()
         return Ok(());
     }
 
+    let bounded_range = range_header
+        .as_deref()
+        .is_some_and(|r| r.split_once('-').is_some_and(|(_, e)| !e.trim().is_empty()));
+    let lookahead = if bounded_range {
+        Arc::new(AtomicU64::new(
+            body_len.min(src.lookahead.load(Ordering::Relaxed)),
+        ))
+    } else {
+        src.lookahead.clone()
+    };
     let reader = src.playhead.open_reader(start);
     let mut stream = src
         .torrent
         .clone()
-        .stream_with_lookahead_at(src.file_id, src.lookahead.clone(), start)
+        .stream_with_lookahead_at(src.file_id, lookahead, start)
         .await?;
     let mut pos = start;
     let mut remaining = body_len;

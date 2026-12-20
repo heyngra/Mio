@@ -215,7 +215,10 @@ struct Get<'a> {
 }
 
 impl Get<'_> {
-    fn open(&self, from: u64) -> Result<impl Read + use<>> {
+    fn open(&self, from: u64, stop: Option<&AtomicBool>) -> Result<Option<impl Read + use<>>> {
+        if stop.is_some_and(|s| s.load(Ordering::Relaxed)) {
+            return Ok(None);
+        }
         let url = &self.url;
         let mut request = self.agent.get(url);
         if from > 0 {
@@ -236,13 +239,23 @@ impl Get<'_> {
             .limit(left + 1)
             .reader();
         if !partial && from > 0 {
-            let skipped = std::io::copy(&mut (&mut reader).take(from), &mut std::io::sink())
-                .with_context(|| format!("the download of {url} broke off"))?;
-            if skipped != from {
-                bail!("{url} ended after {skipped} bytes");
+            let mut buf = [0u8; 64 * 1024];
+            let mut skipped = 0u64;
+            while skipped < from {
+                if stop.is_some_and(|s| s.load(Ordering::Relaxed)) {
+                    return Ok(None);
+                }
+                let want = ((from - skipped) as usize).min(buf.len());
+                let n = reader
+                    .read(&mut buf[..want])
+                    .with_context(|| format!("the download of {url} broke off"))?;
+                if n == 0 {
+                    bail!("{url} ended after {skipped} bytes");
+                }
+                skipped += n as u64;
             }
         }
-        Ok(reader)
+        Ok(Some(reader))
     }
 
     fn run(
@@ -254,7 +267,9 @@ impl Get<'_> {
         sink: &mut dyn FnMut(&[u8]) -> Result<()>,
     ) -> Result<bool> {
         let (url, want) = (&self.url, self.want);
-        let mut reader = self.open(from)?;
+        let Some(mut reader) = self.open(from, stop)? else {
+            return Ok(false);
+        };
         let mut buf = vec![0u8; MIB];
         let mut done = from;
         let mut reported = from;
@@ -566,7 +581,10 @@ fn install_root(
         dev.sync_all()?;
     } else {
         head.resize(MIB, 0);
-        get.open(0)?
+        let Some(mut header_reader) = get.open(0, Some(ctl.stop))? else {
+            return Ok(Staged::Paused);
+        };
+        header_reader
             .read_exact(&mut head)
             .context("cannot download the start of the new system")?;
         hasher.update(&head);
