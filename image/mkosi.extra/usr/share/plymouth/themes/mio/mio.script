@@ -1,39 +1,70 @@
 Window.SetBackgroundTopColor(0, 0, 0);
 Window.SetBackgroundBottomColor(0, 0, 0);
 
-k = Window.GetHeight() / 1080;
-cx = Window.GetWidth() / 2;
-mid = Window.GetHeight() / 2;
-
 logo.image = Image("logo.png");
-logo.size = 120 * k;
-logo.y = mid - 90 * k;
-big.image = logo.image.Scale(logo.size, logo.size);
-small.size = 72 * k;
-small.image = logo.image.Scale(small.size, small.size);
-logo.sprite = Sprite(big.image);
-logo.sprite.SetPosition(cx - logo.size / 2, logo.y, 1);
-
-bar.width = 220 * k;
-bar.height = Math.Max(2, Math.Int(4 * k + 0.5));
-bar.cap = bar.height / 2;
-bar.x = cx - bar.width / 2;
-bar.y = mid + 86 * k;
-
-track.sprite = Sprite(Image("track.png").Scale(bar.width, bar.height));
-track.sprite.SetPosition(bar.x, bar.y, 2);
-
-fill.left[0] = Image("fill-left.png").Scale(bar.cap, bar.height);
-fill.right[0] = Image("fill-right.png").Scale(bar.cap, bar.height);
+track.image = Image("track.png");
+fill.left_src[0] = Image("fill-left.png");
+fill.right_src[0] = Image("fill-right.png");
 fill.middle[0] = Image("fill.png");
-fill.left[1] = Image("paused-left.png").Scale(bar.cap, bar.height);
-fill.right[1] = Image("paused-right.png").Scale(bar.cap, bar.height);
+fill.left_src[1] = Image("paused-left.png");
+fill.right_src[1] = Image("paused-right.png");
 fill.middle[1] = Image("paused.png");
-left.sprite = Sprite(fill.left[0]);
-right.sprite = Sprite(fill.right[0]);
-middle.source = fill.middle[0];
+for (i = 0; i < 10; i++)
+    digit.src[i] = Image("digit-" + i + ".png");
+pct.image = Image("percent.png");
+keys.image = Image("keys.png");
+plug.image = Image("plug.png");
+dev.image = Image("dev.png");
+dev.keys = Image("dev-keys.png");
+for (i = 0; i < 10; i++)
+    code.src[i] = Image("code-" + i + ".png");
+
+logo.sprite = Sprite();
+track.sprite = Sprite();
+left.sprite = Sprite();
+right.sprite = Sprite();
 middle.sprite = Sprite();
-left.sprite.SetPosition(bar.x, bar.y, 3);
+msg.sprite = Sprite();
+msg.sprite.SetOpacity(0);
+pct.sprite = Sprite();
+for (i = 0; i < 3; i++) {
+    num.sprite[i] = Sprite();
+    num.sprite[i].SetOpacity(0);
+}
+title.sprite = Sprite();
+title.sprite.SetOpacity(0);
+keys.sprite = Sprite();
+keys.sprite.SetOpacity(0);
+dev.keys_sprite = Sprite();
+dev.keys_sprite.SetOpacity(0);
+for (i = 0; i < 6; i++) {
+    code.sprite[i] = Sprite();
+    code.sprite[i].SetOpacity(0);
+}
+
+screen.mode = 0;
+state.target = 0;
+state.creep = 0;
+shown.progress = 0;
+shown.number = -1;
+bar.drawn = -1;
+bar.paused = 0;
+msg.w = 0;
+current.msg = 0;
+current.fatal = 0;
+current.dev = "";
+win.x = -1;
+win.y = -1;
+win.w = 0;
+win.h = 0;
+k = 1;
+cx = 0;
+mid = 0;
+big.image = 0;
+small.size = 0;
+small.image = 0;
+line.h = 0;
+line.y = 0;
 
 fun set_progress(progress) {
     if (progress < 0) progress = 0;
@@ -60,28 +91,12 @@ fun set_progress(progress) {
 }
 
 fun set_paused(paused) {
+    bar.paused = paused;
     left.sprite.SetImage(fill.left[paused]);
     right.sprite.SetImage(fill.right[paused]);
     middle.source = fill.middle[paused];
     bar.drawn = -1;
 }
-
-bar.drawn = -1;
-set_progress(0);
-
-line.h = 22 * k;
-line.y = bar.y + bar.height + 18 * k;
-msg.sprite = Sprite();
-msg.w = 0;
-digit.w = Image("digit-0.png").GetWidth() / 2 * k;
-for (i = 0; i < 10; i++)
-    digit.image[i] = Image("digit-" + i + ".png").Scale(digit.w, line.h);
-pct.image = Image("percent.png");
-pct.w = pct.image.GetWidth() / 2 * k;
-pct.sprite = Sprite(pct.image.Scale(pct.w, line.h));
-for (i = 0; i < 3; i++)
-    num.sprite[i] = Sprite();
-shown.number = -1;
 
 fun place_line(number) {
     digits = 1;
@@ -105,14 +120,6 @@ fun place_line(number) {
     }
     pct.sprite.SetPosition(x + digits * digit.w, line.y, 4);
 }
-
-title.sprite = Sprite();
-keys.image = Image("keys.png");
-keys.w = keys.image.GetWidth() / 2 * k;
-keys.h = keys.image.GetHeight() / 2 * k;
-keys.sprite = Sprite(keys.image.Scale(keys.w, keys.h));
-keys.sprite.SetOpacity(0);
-screen.mode = 0;
 
 fun hide_line() {
     msg.sprite.SetOpacity(0);
@@ -150,6 +157,22 @@ fun show_small_logo(y) {
     hide_line();
 }
 
+fun hide_developer() {
+    dev.keys_sprite.SetOpacity(0);
+    for (i = 0; i < 6; i++) code.sprite[i].SetOpacity(0);
+}
+
+fun apply_msg() {
+    if (current.msg) {
+        msg.w = current.msg.GetWidth() / 2 * k;
+        msg.sprite.SetImage(current.msg.Scale(msg.w, line.h));
+        msg.sprite.SetOpacity(1);
+    } else {
+        msg.w = 0;
+        msg.sprite.SetOpacity(0);
+    }
+}
+
 fun show_normal() {
     if (screen.mode == 0) return;
     screen.mode = 0;
@@ -162,6 +185,7 @@ fun show_normal() {
     pct.sprite.SetOpacity(1);
     set_paused(0);
     move_bar(mid + 86 * k);
+    apply_msg();
     place_line(Math.Max(0, shown.number));
 }
 
@@ -169,43 +193,40 @@ fun show_plug() {
     screen.mode = 1;
     top = mid - 106 * k;
     show_small_logo(top);
-    h = show_title(Image("plug.png"), top + 120 * k);
+    keys.sprite.SetOpacity(0);
+    hide_developer();
+    track.sprite.SetOpacity(1);
+    h = show_title(plug.image, top + 120 * k);
     set_paused(1);
     move_bar(top + 120 * k + h + 56 * k);
 }
 
 fun show_fatal(image) {
     screen.mode = 2;
+    current.fatal = image;
     top = mid - 139 * k;
     show_small_logo(top);
+    hide_developer();
     h = show_title(image, top + 120 * k);
     hide_bar();
     keys.sprite.SetPosition(cx - keys.w / 2, top + 120 * k + h + 56 * k, 4);
     keys.sprite.SetOpacity(1);
 }
 
-dev.image = Image("dev.png");
-dev.keys = Image("dev-keys.png");
-dev.keys_w = dev.keys.GetWidth() / 2 * k;
-dev.keys_h = dev.keys.GetHeight() / 2 * k;
-dev.keys_sprite = Sprite(dev.keys.Scale(dev.keys_w, dev.keys_h));
-dev.keys_sprite.SetOpacity(0);
-code.w = Image("code-0.png").GetWidth() / 2 * k;
-code.h = Image("code-0.png").GetHeight() / 2 * k;
-for (i = 0; i < 10; i++)
-    code.image[i] = Image("code-" + i + ".png").Scale(code.w, code.h);
-for (i = 0; i < 6; i++) {
-    code.sprite[i] = Sprite();
-    code.sprite[i].SetOpacity(0);
-}
-
-fun hide_developer() {
-    dev.keys_sprite.SetOpacity(0);
-    for (i = 0; i < 6; i++) code.sprite[i].SetOpacity(0);
+fun show_leaving() {
+    screen.mode = 3;
+    logo.sprite.SetImage(big.image);
+    logo.sprite.SetPosition(cx - logo.size / 2, logo.y, 1);
+    title.sprite.SetOpacity(0);
+    keys.sprite.SetOpacity(0);
+    hide_developer();
+    hide_bar();
+    hide_line();
 }
 
 fun show_developer(digits) {
     screen.mode = 4;
+    current.dev = digits;
     top = mid - 170 * k;
     show_small_logo(top);
     keys.sprite.SetOpacity(0);
@@ -226,7 +247,88 @@ fun show_developer(digits) {
     dev.keys_sprite.SetOpacity(1);
 }
 
+fun layout() {
+    w = Window.GetWidth();
+    h = Window.GetHeight();
+    x = Window.GetX();
+    y = Window.GetY();
+    if (w <= 0 || h <= 0) return;
+    win.x = x;
+    win.y = y;
+    win.w = w;
+    win.h = h;
+
+    k = h / 1080;
+    cx = x + w / 2;
+    mid = y + h / 2;
+
+    logo.size = 120 * k;
+    logo.y = mid - 90 * k;
+    big.image = logo.image.Scale(logo.size, logo.size);
+    small.size = 72 * k;
+    small.image = logo.image.Scale(small.size, small.size);
+
+    bar.width = 220 * k;
+    bar.height = Math.Max(2, Math.Int(4 * k + 0.5));
+    bar.cap = bar.height / 2;
+    bar.x = cx - bar.width / 2;
+    bar.y = mid + 86 * k;
+
+    track.sprite.SetImage(track.image.Scale(bar.width, bar.height));
+    fill.left[0] = fill.left_src[0].Scale(bar.cap, bar.height);
+    fill.right[0] = fill.right_src[0].Scale(bar.cap, bar.height);
+    fill.left[1] = fill.left_src[1].Scale(bar.cap, bar.height);
+    fill.right[1] = fill.right_src[1].Scale(bar.cap, bar.height);
+    set_paused(bar.paused);
+
+    line.h = 22 * k;
+    line.y = bar.y + bar.height + 18 * k;
+    digit.w = digit.src[0].GetWidth() / 2 * k;
+    for (i = 0; i < 10; i++)
+        digit.image[i] = digit.src[i].Scale(digit.w, line.h);
+    pct.w = pct.image.GetWidth() / 2 * k;
+    pct.sprite.SetImage(pct.image.Scale(pct.w, line.h));
+
+    keys.w = keys.image.GetWidth() / 2 * k;
+    keys.h = keys.image.GetHeight() / 2 * k;
+    keys.sprite.SetImage(keys.image.Scale(keys.w, keys.h));
+
+    dev.keys_w = dev.keys.GetWidth() / 2 * k;
+    dev.keys_h = dev.keys.GetHeight() / 2 * k;
+    dev.keys_sprite.SetImage(dev.keys.Scale(dev.keys_w, dev.keys_h));
+    code.w = code.src[0].GetWidth() / 2 * k;
+    code.h = code.src[0].GetHeight() / 2 * k;
+    for (i = 0; i < 10; i++)
+        code.image[i] = code.src[i].Scale(code.w, code.h);
+
+    if (screen.mode == 0) {
+        logo.sprite.SetImage(big.image);
+        logo.sprite.SetPosition(cx - logo.size / 2, logo.y, 1);
+        track.sprite.SetOpacity(1);
+        pct.sprite.SetOpacity(1);
+        move_bar(mid + 86 * k);
+        apply_msg();
+        place_line(Math.Max(0, shown.number));
+    } else if (screen.mode == 1) {
+        show_plug();
+    } else if (screen.mode == 2) {
+        if (current.fatal) show_fatal(current.fatal);
+    } else if (screen.mode == 3) {
+        show_leaving();
+    } else if (screen.mode == 4) {
+        show_developer(current.dev);
+    }
+}
+
+fun check_resize() {
+    if (Window.GetWidth() != win.w || Window.GetHeight() != win.h ||
+        Window.GetX() != win.x || Window.GetY() != win.y) {
+        layout();
+    }
+}
+
 fun message_callback(text) {
+    check_resize();
     if (text.SubString(0, 3) == "dev") {
         show_developer(text.SubString(3, 9));
         return;
@@ -243,17 +345,13 @@ fun message_callback(text) {
     }
     image = Image("msg-" + text + ".png");
     if (!image) return;
+    current.msg = image;
     show_normal();
-    msg.w = image.GetWidth() / 2 * k;
-    msg.sprite.SetImage(image.Scale(msg.w, line.h));
-    msg.sprite.SetOpacity(1);
+    apply_msg();
     place_line(Math.Max(0, shown.number));
 }
 Plymouth.SetMessageFunction(message_callback);
 
-state.target = 0;
-state.creep = 0;
-shown.progress = 0;
 fun system_update_callback(progress) {
     if (progress / 100 < state.target) state.creep = progress / 100;
     state.target = progress / 100;
@@ -270,6 +368,7 @@ fun system_update_callback(progress) {
 Plymouth.SetSystemUpdateFunction(system_update_callback);
 
 fun refresh_callback() {
+    check_resize();
     if (screen.mode > 0) return;
     if (state.creep < Math.Min(state.target + 0.04, 0.99)) state.creep = state.creep + 0.0004;
     goal = Math.Max(state.target, state.creep);
@@ -284,11 +383,6 @@ fun refresh_callback() {
 }
 Plymouth.SetRefreshFunction(refresh_callback);
 
-fun show_leaving() {
-    screen.mode = 3;
-    hide_bar();
-    hide_line();
-}
-
 mode = Plymouth.GetMode();
-if (mode == "shutdown" || mode == "reboot") show_leaving();
+if (mode == "shutdown" || mode == "reboot") screen.mode = 3;
+layout();
