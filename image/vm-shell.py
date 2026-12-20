@@ -419,6 +419,7 @@ def main():
             rc = 1
         if not args.quiet:
             text = ANSI.sub(b"", serial.buf).decode(errors="replace")
+            text = re.sub(r"(?<=[^\r\n])(?:\[\s*\d+\.\d+\](?:(?!(?:MIO|mio): )[^\r\n])*\r?\n)+", "", text)
             for line in re.findall(r"(?:MIO|mio): .*", text):
                 print("   ", re.sub(r"^.*?(MIO|mio): ", r"\1: ", line))
         if args.pull:

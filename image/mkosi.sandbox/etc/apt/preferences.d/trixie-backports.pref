@@ -1,0 +1,20 @@
+Explanation: Use the trixie-backports kernel, firmware and Mesa stack for newer GPUs and hardware.
+Package: src:linux-signed-amd64
+Pin: release n=trixie-backports
+Pin-Priority: 600
+
+Package: src:linux
+Pin: release n=trixie-backports
+Pin-Priority: 600
+
+Package: src:linux-base
+Pin: release n=trixie-backports
+Pin-Priority: 600
+
+Package: src:firmware-nonfree
+Pin: release n=trixie-backports
+Pin-Priority: 600
+
+Package: src:mesa
+Pin: release n=trixie-backports
+Pin-Priority: 600

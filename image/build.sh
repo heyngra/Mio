@@ -38,8 +38,8 @@ inputs_hash() {
         printf '%s\n' "${MIO_BUILDER_IMAGE:-}"
         ffmpeg_key
         sha256sum image/build.sh image/mkosi.conf image/mkosi.postinst.chroot cage-fork/build.sh cage-fork/patches/*.patch dislocker/build.sh dislocker/patches/*.patch
-        find image/mkosi.extra -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
-        find image/mkosi.extra -type l -printf '%p -> %l\0' | LC_ALL=C sort -z
+        find image/mkosi.extra image/mkosi.sandbox -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+        find image/mkosi.extra image/mkosi.sandbox -type l -printf '%p -> %l\0' | LC_ALL=C sort -z
     ) | sha256sum | cut -d' ' -f1
 }
 

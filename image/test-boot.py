@@ -132,7 +132,8 @@ def run_trial(image, kind, secure, cpus, timeout):
 
     if secure:
         cmdline = (re.search(r"Kernel command line: (.*)", text) or [None, ""])[1].strip()
-        check("firmware booted shim and GRUB with Secure Boot on", "UEFI Secure Boot is enabled" in text)
+        check("firmware booted shim and GRUB with Secure Boot on",
+              "UEFI Secure Boot is enabled" in text or "Secure boot enabled" in text)
         check("GRUB booted slot b's kernel", f"/k/{env.get('b_k')}/vmlinuz" in cmdline and "mio.slot=b" in cmdline.split(), cmdline)
         check("the tested slot was kept", env.get("trial") == "" and env.get("a_root", "").lower() == trial_root)
         check("booted to userspace with Secure Boot enabled", "MIO: BOOT_OK" in text and "enabled" in sb.lower(), sb)
