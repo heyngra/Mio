@@ -528,7 +528,14 @@ mod tests {
         tree.nodes.get_mut(&live).unwrap().lookups = 1;
         let stale = tree.put("stale.mkv".into(), Meta::DIR);
         let listed = tree.put("listed.mkv".into(), Meta::DIR);
-        tree.listed.insert(1, (Instant::now(), vec![listed]));
+        tree.listed.insert(
+            1,
+            DirListing {
+                at: Instant::now(),
+                kids: Arc::new(vec![listed]),
+                by_name: Arc::new(HashMap::from([("listed.mkv".into(), listed)])),
+            },
+        );
         tree.prune();
         assert!(tree.node(live).is_some());
         assert!(tree.node(listed).is_some());
