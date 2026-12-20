@@ -41,8 +41,40 @@ impl std::fmt::Debug for Picture {
 }
 
 pub fn decode(bytes: &[u8], kind: ArtKind) -> Result<(Picture, Vec<u8>)> {
+    let (picture, cached) = decode_inner(bytes, kind, true)?;
+    Ok((picture, cached.unwrap_or_default()))
+}
+
+pub fn decode_picture(bytes: &[u8], kind: ArtKind) -> Result<Picture> {
+    let (picture, _) = decode_inner(bytes, kind, false)?;
+    Ok(picture)
+}
+
+pub(crate) fn estimated_decode_bytes(bytes: &[u8], kind: ArtKind) -> usize {
     if kind == ArtKind::Icon && is_svg(bytes) {
-        return Ok((svg(bytes, kind.max())?, bytes.to_vec()));
+        let (w, h) = kind.max();
+        return (w as usize) * (h as usize) * 4;
+    }
+    let Ok(reader) = ImageReader::new(Cursor::new(bytes)).with_guessed_format() else {
+        return bytes.len().saturating_mul(4);
+    };
+    match reader.into_dimensions() {
+        Ok((w, h)) => (w as usize)
+            .saturating_mul(h as usize)
+            .saturating_mul(4)
+            .min(256 << 20),
+        Err(_) => bytes.len().saturating_mul(4),
+    }
+}
+
+fn decode_inner(
+    bytes: &[u8],
+    kind: ArtKind,
+    encode_cache: bool,
+) -> Result<(Picture, Option<Vec<u8>>)> {
+    if kind == ArtKind::Icon && is_svg(bytes) {
+        let cached = encode_cache.then(|| bytes.to_vec());
+        return Ok((svg(bytes, kind.max())?, cached));
     }
     let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     let format = reader.format();
@@ -61,12 +93,16 @@ pub fn decode(bytes: &[u8], kind: ArtKind) -> Result<(Picture, Vec<u8>)> {
     };
     if kind == ArtKind::Icon {
         let rgba = image.into_rgba8();
-        let cached = if !shrink && format == Some(ImageFormat::Png) {
-            bytes.to_vec()
+        let cached = if encode_cache {
+            Some(if !shrink && format == Some(ImageFormat::Png) {
+                bytes.to_vec()
+            } else {
+                let mut out = Vec::new();
+                rgba.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)?;
+                out
+            })
         } else {
-            let mut out = Vec::new();
-            rgba.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)?;
-            out
+            None
         };
         let picture = Picture {
             width: rgba.width(),
@@ -77,12 +113,16 @@ pub fn decode(bytes: &[u8], kind: ArtKind) -> Result<(Picture, Vec<u8>)> {
         return Ok((picture, cached));
     }
     let rgb = image.into_rgb8();
-    let cached = if !shrink && format == Some(ImageFormat::Jpeg) {
-        bytes.to_vec()
+    let cached = if encode_cache {
+        Some(if !shrink && format == Some(ImageFormat::Jpeg) {
+            bytes.to_vec()
+        } else {
+            let mut out = Vec::new();
+            JpegEncoder::new_with_quality(&mut out, 85).encode_image(&rgb)?;
+            out
+        })
     } else {
-        let mut out = Vec::new();
-        JpegEncoder::new_with_quality(&mut out, 85).encode_image(&rgb)?;
-        out
+        None
     };
     let picture = Picture {
         width: rgb.width(),

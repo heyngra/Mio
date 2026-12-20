@@ -63,7 +63,13 @@ impl App {
                     self.home.slides.iter().map(|h| self.hero_data(h)).collect();
                 crate::models::sync(b.get_hero_slides(), slides, |m| b.set_hero_slides(m));
             }
-            None => b.set_has_hero(false),
+            None => {
+                b.set_has_hero(false);
+                b.set_hero(HeroData::default());
+                crate::models::sync(b.get_hero_slides(), Vec::<HeroData>::new(), |m| {
+                    b.set_hero_slides(m)
+                });
+            }
         }
         self.arm_hero_timer(false);
         let shelves = self.home.shelves.iter().map(|shelf| {

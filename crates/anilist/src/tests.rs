@@ -530,14 +530,18 @@ fn offline_art_comes_from_the_cache_only() {
     store
         .set_blob(&art_blob("https://x/a.jpg", ArtKind::Cover), &png)
         .unwrap();
-    let ArtTry::Got(picture) = fetch_art(
+    let ArtTry::Got {
+        picture,
+        stored: false,
+    } = fetch_art(
         &store,
         &mut http,
         &gate,
         &deliver,
         "https://x/a.jpg",
         ArtKind::Cover,
-    ) else {
+    )
+    else {
         panic!("the cached picture");
     };
     assert_eq!((picture.width, picture.height), (4, 6));

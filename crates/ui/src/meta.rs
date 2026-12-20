@@ -16,6 +16,7 @@ use slint::Image;
 pub(crate) const ART_BUDGET: usize = 64 << 20;
 pub(crate) const ART_IN_VIEW: Duration = Duration::from_secs(10);
 const ART_AGAIN: Duration = Duration::from_secs(60);
+const ART_MISSING_TTL: Duration = Duration::from_secs(3600);
 const PREQUEL_STEPS: usize = 8;
 const SPECIAL_ENTRIES: usize = 12;
 
@@ -72,6 +73,12 @@ impl Meta {
                 }));
         }
         self.asked.extend(wanted.iter().map(|q| q.key.clone()));
+        let active_keys: HashSet<&str> = self
+            .seasons
+            .values()
+            .flat_map(|list| list.iter().map(|(_, k)| k.as_str()))
+            .collect();
+        self.queries.retain(|k, _| active_keys.contains(k.as_str()));
         if let Some(service) = &self.service {
             service.resolve(wanted);
         }
@@ -130,6 +137,12 @@ impl Meta {
             .filter(|q| !self.matches.contains_key(&q.key) && !self.asked.contains(&q.key))
             .collect();
         self.asked.extend(wanted.iter().map(|q| q.key.clone()));
+        let active_keys: HashSet<&str> = self
+            .seasons
+            .values()
+            .flat_map(|list| list.iter().map(|(_, k)| k.as_str()))
+            .collect();
+        self.queries.retain(|k, _| active_keys.contains(k.as_str()));
         if let Some(service) = &self.service {
             service.resolve(wanted);
         }
@@ -151,7 +164,7 @@ impl Meta {
         self.art
             .borrow_mut()
             .failed
-            .retain(|_, lost_at| lost_at.is_none());
+            .retain(|_, (_, missing)| *missing);
         self.lookup(library);
         let again: Vec<Query> = self
             .extra_queries
@@ -601,15 +614,17 @@ impl Meta {
             return Image::default();
         }
         let mut art = self.art.borrow_mut();
+        let now = Instant::now();
+        art.trim(now);
         let key = (url.to_string(), kind);
         if let Some((image, _, used)) = art.images.get_mut(&key) {
-            *used = Instant::now();
+            *used = now;
             return image.clone();
         }
         match art.failed.get(&key) {
-            Some(None) => return Image::default(),
-            Some(Some(at)) if at.elapsed() < ART_AGAIN => return Image::default(),
-            Some(Some(_)) => {
+            Some((at, true)) if at.elapsed() < ART_MISSING_TTL => return Image::default(),
+            Some((at, false)) if at.elapsed() < ART_AGAIN => return Image::default(),
+            Some(_) => {
                 art.failed.remove(&key);
             }
             None => {}
@@ -1073,7 +1088,7 @@ mod tests {
         meta.image(&gone.0, gone.1);
         assert!(meta.art.borrow().wanted.is_empty());
         *meta.art.borrow_mut().failed.get_mut(&lost).unwrap() =
-            Some(Instant::now() - ART_AGAIN * 2);
+            (Instant::now() - ART_AGAIN * 2, false);
         meta.image(&lost.0, lost.1);
         meta.image(&gone.0, gone.1);
         assert!(meta.art.borrow().wanted.contains(&lost));

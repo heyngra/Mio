@@ -1,11 +1,14 @@
 use super::*;
 
 pub(crate) enum ArtTry {
-    Got(Picture),
+    Got { picture: Picture, stored: bool },
     Missing,
     Wait(Instant),
     Again(Duration),
 }
+
+const MAX_ASKED_ART: usize = 256;
+const DECODE_BYTE_BUDGET: usize = 128 << 20;
 
 pub(crate) struct ArtJob {
     pub(crate) url: String,
@@ -29,12 +32,17 @@ pub(crate) struct ArtState {
 
 impl ArtState {
     pub(crate) fn newest_first(&mut self) -> Option<ArtJob> {
-        let newest = self.asked.iter().map(|job| job.asked).max()?;
+        let newest = self.asked.back()?.asked;
         let index = self
             .asked
             .iter()
-            .position(|job| job.asked + ART_BURST >= newest)?;
-        self.asked.remove(index)
+            .rposition(|job| job.asked + ART_BURST < newest)
+            .map_or(0, |i| i + 1);
+        if index < self.asked.len() {
+            self.asked.remove(index)
+        } else {
+            self.asked.pop_back()
+        }
     }
 }
 
@@ -44,7 +52,23 @@ impl ArtQueue {
     }
 
     pub(crate) fn ask(&self, url: String, kind: ArtKind) {
-        self.lock().asked.push_back(ArtJob {
+        let mut state = self.lock();
+        if let Some(pos) = state
+            .asked
+            .iter()
+            .position(|job| job.kind == kind && job.url == url)
+        {
+            if let Some(mut job) = state.asked.remove(pos) {
+                job.asked = Instant::now();
+                state.asked.push_back(job);
+            }
+            self.ready.notify_one();
+            return;
+        }
+        while state.asked.len() >= MAX_ASKED_ART {
+            state.asked.pop_front();
+        }
+        state.asked.push_back(ArtJob {
             url,
             kind,
             tries: 0,
@@ -67,12 +91,14 @@ impl ArtQueue {
         let mut state = self.lock();
         loop {
             let time = Instant::now();
-            let owed = std::mem::take(&mut state.owed);
-            for (at, job) in owed {
-                if at <= time {
+            let mut i = 0;
+            while i < state.owed.len() {
+                if state.owed[i].0 <= time {
+                    let (_, mut job) = state.owed.swap_remove(i);
+                    job.asked = time;
                     state.asked.push_back(job);
                 } else {
-                    state.owed.push((at, job));
+                    i += 1;
                 }
             }
             if let Some(job) = state.newest_first() {
@@ -102,34 +128,59 @@ impl ArtQueue {
     }
 }
 
+struct DecodeBudget {
+    free: usize,
+    in_use_bytes: usize,
+}
+
 struct Permits {
-    free: Mutex<usize>,
+    state: Mutex<DecodeBudget>,
     freed: Condvar,
 }
 
 static DECODE: Permits = Permits {
-    free: Mutex::new(DECODE_THREADS),
+    state: Mutex::new(DecodeBudget {
+        free: DECODE_THREADS,
+        in_use_bytes: 0,
+    }),
     freed: Condvar::new(),
 };
 
-struct DecodePermit;
+struct DecodePermit {
+    bytes: usize,
+}
 
 impl Drop for DecodePermit {
     fn drop(&mut self) {
-        *DECODE.free.lock().unwrap_or_else(|e| e.into_inner()) += 1;
-        DECODE.freed.notify_one();
+        let mut budget = DECODE.state.lock().unwrap_or_else(|e| e.into_inner());
+        budget.free += 1;
+        budget.in_use_bytes = budget.in_use_bytes.saturating_sub(self.bytes);
+        DECODE.freed.notify_all();
     }
 }
 
-fn decode_limited(bytes: &[u8], kind: ArtKind) -> anyhow::Result<(Picture, Vec<u8>)> {
-    let mut free = DECODE.free.lock().unwrap_or_else(|e| e.into_inner());
-    while *free == 0 {
-        free = DECODE.freed.wait(free).unwrap_or_else(|e| e.into_inner());
+fn acquire_decode_permit(bytes: &[u8], kind: ArtKind) -> DecodePermit {
+    let est = art::estimated_decode_bytes(bytes, kind);
+    let mut budget = DECODE.state.lock().unwrap_or_else(|e| e.into_inner());
+    while budget.free == 0
+        || (budget.free < DECODE_THREADS
+            && budget.in_use_bytes.saturating_add(est) > DECODE_BYTE_BUDGET)
+    {
+        budget = DECODE.freed.wait(budget).unwrap_or_else(|e| e.into_inner());
     }
-    *free -= 1;
-    drop(free);
-    let _permit = DecodePermit;
+    budget.free -= 1;
+    budget.in_use_bytes = budget.in_use_bytes.saturating_add(est);
+    DecodePermit { bytes: est }
+}
+
+fn decode_limited(bytes: &[u8], kind: ArtKind) -> anyhow::Result<(Picture, Vec<u8>)> {
+    let _permit = acquire_decode_permit(bytes, kind);
     art::decode(bytes, kind)
+}
+
+fn decode_picture_limited(bytes: &[u8], kind: ArtKind) -> anyhow::Result<Picture> {
+    let _permit = acquire_decode_permit(bytes, kind);
+    art::decode_picture(bytes, kind)
 }
 
 pub(crate) fn art_worker(
@@ -142,10 +193,10 @@ pub(crate) fn art_worker(
 ) {
     let mut http = Http::new(agent);
     while let Some(job) = queue.next() {
-        let (picture, missing) =
+        let (picture, missing, stored) =
             match fetch_art(store, &mut http, gate, deliver, &job.url, job.kind) {
-                ArtTry::Got(picture) => (Some(picture), false),
-                ArtTry::Missing => (None, true),
+                ArtTry::Got { picture, stored } => (Some(picture), false, stored),
+                ArtTry::Missing => (None, true, false),
                 ArtTry::Wait(at) => {
                     queue.again(job, at.max(Instant::now() + ART_BURST));
                     continue;
@@ -161,18 +212,17 @@ pub(crate) fn art_worker(
                     );
                     continue;
                 }
-                ArtTry::Again(_) => (None, false),
+                ArtTry::Again(_) => (None, false, false),
             };
-        if picture.is_some() && saved.fetch_add(1, Ordering::Relaxed) % TRIM_EVERY == TRIM_EVERY - 1
-        {
-            trim_cache(store);
-        }
         deliver(Event::Art {
             url: job.url,
             kind: job.kind,
             picture,
             missing,
         });
+        if stored && saved.fetch_add(1, Ordering::Relaxed) % TRIM_EVERY == TRIM_EVERY - 1 {
+            trim_cache(store);
+        }
     }
 }
 
@@ -185,8 +235,11 @@ pub(crate) fn fetch_art(
     kind: ArtKind,
 ) -> ArtTry {
     if let Some(bytes) = art::inline(url) {
-        return match decode_limited(&bytes, kind) {
-            Ok((picture, _)) => ArtTry::Got(picture),
+        return match decode_picture_limited(&bytes, kind) {
+            Ok(picture) => ArtTry::Got {
+                picture,
+                stored: false,
+            },
             Err(e) => {
                 eprintln!("mio: inline artwork: {e:#}");
                 ArtTry::Missing
@@ -195,17 +248,24 @@ pub(crate) fn fetch_art(
     }
     let name = art_blob(url, kind);
     if let Some(bytes) = store.blob(&name).ok().flatten()
-        && let Ok((picture, _)) = decode_limited(&bytes, kind)
+        && let Ok(picture) = decode_picture_limited(&bytes, kind)
     {
-        return ArtTry::Got(picture);
+        return ArtTry::Got {
+            picture,
+            stored: false,
+        };
     }
     if let Some(bytes) = store.shared(SHARED_ART, &art_query(url, kind))
-        && let Ok((picture, _)) = decode_limited(&bytes, kind)
+        && let Ok(picture) = decode_picture_limited(&bytes, kind)
     {
-        if let Err(e) = store.set_blob(&name, &bytes) {
-            eprintln!("mio: cannot cache artwork: {e:#}");
-        }
-        return ArtTry::Got(picture);
+        let stored = match store.set_blob(&name, &bytes) {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("mio: cannot cache artwork: {e:#}");
+                false
+            }
+        };
+        return ArtTry::Got { picture, stored };
     }
     if let Some(at) = gate.reopens() {
         return ArtTry::Wait(at);
@@ -215,11 +275,15 @@ pub(crate) fn fetch_art(
         Ok(Some(bytes)) => match decode_limited(&bytes, kind) {
             Ok((picture, cached)) => {
                 gate.ok();
-                if let Err(e) = store.set_blob(&name, &cached) {
-                    eprintln!("mio: cannot cache artwork: {e:#}");
-                }
+                let stored = match store.set_blob(&name, &cached) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        eprintln!("mio: cannot cache artwork: {e:#}");
+                        false
+                    }
+                };
                 store.share(SHARED_ART, &art_query(url, kind), &cached);
-                ArtTry::Got(picture)
+                ArtTry::Got { picture, stored }
             }
             Err(e) => {
                 eprintln!("mio: {url}: {e:#}");
