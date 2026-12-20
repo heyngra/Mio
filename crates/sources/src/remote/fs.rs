@@ -433,8 +433,8 @@ impl Filesystem for RemoteFs {
         offset: u64,
         mut reply: ReplyDirectory,
     ) {
-        let listing = match self.listing(ino.0) {
-            Ok(listing) => listing,
+        let kids = match self.children(ino.0) {
+            Ok(kids) => kids,
             Err(e) => return reply.error(errno(&e)),
         };
         let Ok(tree) = self.tree.lock() else {
@@ -448,7 +448,7 @@ impl Filesystem for RemoteFs {
             return reply.ok();
         }
         let mut idx = 2usize;
-        for &kid in listing.kids.iter() {
+        for &kid in kids.iter() {
             let Some(node) = tree.node(kid) else {
                 continue;
             };
