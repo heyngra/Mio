@@ -1,5 +1,8 @@
 #[cfg(target_os = "linux")]
 mod bluez;
+mod mgmt;
+
+pub use mgmt::{format_mac, parse_mac, spoof_mac};
 
 pub const KEYS_DIR: &str = "/var/lib/bluetooth";
 
@@ -14,13 +17,14 @@ pub fn restore_keys(saved: Vec<(String, String)>) -> bool {
 }
 
 pub fn restore_keys_here(saved: Vec<(String, String)>) -> bool {
+    let spoofed = mgmt::spoof_adapters(&saved);
     let wrote = write_keys(std::path::Path::new(KEYS_DIR), saved);
-    if wrote {
+    if spoofed || wrote {
         let _ = std::process::Command::new("systemctl")
             .args(["restart", "bluetooth.service"])
             .status();
     }
-    wrote
+    spoofed || wrote
 }
 
 pub fn read_keys(adapter: &str, devices: Vec<String>) -> Vec<(String, String)> {

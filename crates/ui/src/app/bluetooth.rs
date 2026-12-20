@@ -1,6 +1,6 @@
 pub(super) mod entry;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use mio_system::bluetooth::{self, Bluetooth, Device, DeviceKind, Event, Scan, Snapshot};
 use mio_system::keys::KeySource;
@@ -31,6 +31,9 @@ pub(super) struct BtState {
     firmware_missing: Option<String>,
     passkey_for: Option<String>,
     entry: entry::Entry,
+    checked_adapters: HashSet<String>,
+    awaiting_first_adapter: bool,
+    restoring: bool,
 }
 
 const PASSKEY: &str = "bt-passkey";
@@ -107,7 +110,34 @@ impl App {
     }
 
     fn start_bluetooth(&mut self) {
+        self.btstate.awaiting_first_adapter = true;
         self.btstate.bt = Bluetooth::start(Box::new(|e| post(move |app| app.bt_event(e))));
+    }
+
+    fn restore_bt_adapter(&mut self) {
+        self.btstate.restoring = true;
+        let saved = self.store.settings_with_prefix("bt.").unwrap_or_default();
+        std::thread::spawn(move || {
+            let restarted = bluetooth::restore_keys(saved);
+            if restarted {
+                bluetooth::wait_ready(
+                    &mio_system::Cancel::new(),
+                    std::time::Duration::from_millis(800),
+                );
+            }
+            post(move |app| app.bt_restored(restarted));
+        });
+    }
+
+    fn bt_restored(&mut self, restarted: bool) {
+        self.btstate.restoring = false;
+        if restarted {
+            self.btstate.reconnected = false;
+            self.btstate.bt = None;
+            self.start_bluetooth();
+            return;
+        }
+        self.bt_event(Event::Changed(self.btstate.snap.clone()));
     }
 
     fn bt_event(&mut self, event: Event) {
@@ -142,6 +172,30 @@ impl App {
         self.btstate.links.event(&event, &self.btstate.snap);
         match event {
             Event::Changed(snap) => {
+                match snap.adapter.as_deref().filter(|a| !a.is_empty()) {
+                    None => {
+                        self.btstate.checked_adapters.clear();
+                        self.btstate.awaiting_first_adapter = false;
+                    }
+                    Some(addr) => {
+                        let key = addr.to_ascii_uppercase();
+                        if self.btstate.awaiting_first_adapter {
+                            self.btstate.awaiting_first_adapter = false;
+                            self.btstate.checked_adapters.insert(key);
+                        } else if !self.btstate.restoring
+                            && !self.btstate.checked_adapters.contains(&key)
+                        {
+                            self.btstate.checked_adapters.insert(key);
+                            self.restore_bt_adapter();
+                            self.sync_bt_ui();
+                            return;
+                        }
+                    }
+                }
+                if self.btstate.restoring {
+                    self.sync_bt_ui();
+                    return;
+                }
                 if snap.adapter.is_some()
                     && snap.powered != self.btstate.radio_on
                     && let Some(bt) = &self.btstate.bt
