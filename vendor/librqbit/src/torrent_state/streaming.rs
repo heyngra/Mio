@@ -206,6 +206,9 @@ impl AsyncRead for FileStream {
         }));
         if !have {
             debug!(stream_id = self.stream_id, file_id = self.file_id, piece_id = %current.id, "poll pending, not have");
+            if let Some(live) = self.torrent.live() {
+                live.notify_new_pieces();
+            }
             return Poll::Pending;
         }
 
@@ -285,7 +288,12 @@ impl AsyncSeek for FileStream {
             ));
         }
 
-        self.as_mut().set_position(map_io_err!(new_pos.try_into())?);
+        let new_pos: u64 = map_io_err!(new_pos.try_into())?;
+        let changed = new_pos != self.position;
+        self.as_mut().set_position(new_pos);
+        if changed && let Some(live) = self.torrent.live() {
+            live.notify_new_pieces();
+        }
         debug!(stream_id = self.stream_id, position = self.position, "seek");
         Ok(())
     }
@@ -369,6 +377,17 @@ impl ManagedTorrent {
         file_id: usize,
         lookahead: Lookahead,
     ) -> anyhow::Result<FileStream> {
+        self.stream_with_lookahead_at(file_id, lookahead, 0).await
+    }
+
+    /// Like `stream_with_lookahead`, starting at `start_position` so peers immediately schedule pieces for the
+    /// requested offset rather than offset 0.
+    pub async fn stream_with_lookahead_at(
+        self: Arc<Self>,
+        file_id: usize,
+        lookahead: Lookahead,
+        start_position: u64,
+    ) -> anyhow::Result<FileStream> {
         let metadata = self
             .metadata
             .load_full()
@@ -378,6 +397,7 @@ impl ManagedTorrent {
             |_fd, fi| (fi.len, fi.offset_in_torrent),
             &metadata,
         )?;
+        let start_position = start_position.min(fd_len);
         let streams = self.streams()?;
         let blocking_permit = self.shared().spawner.semaphore().acquire_owned().await?;
         let s = FileStream {
@@ -385,7 +405,7 @@ impl ManagedTorrent {
             stream_id: streams.next_id(),
             streams: streams.clone(),
             file_id,
-            position: 0,
+            position: start_position,
 
             file_len: fd_len,
             file_torrent_abs_offset: fd_offset,
@@ -399,14 +419,17 @@ impl ManagedTorrent {
             StreamState {
                 lookahead,
                 file_id,
-                position: 0,
+                position: start_position,
                 waker: None,
                 file_len: fd_len,
                 file_abs_offset: fd_offset,
             },
         );
+        if let Some(live) = s.torrent.live() {
+            live.notify_new_pieces();
+        }
 
-        debug!(stream_id = s.stream_id, file_id, "started stream");
+        debug!(stream_id = s.stream_id, file_id, start_position, "started stream");
 
         Ok(s)
     }
@@ -420,7 +443,10 @@ impl FileStream {
 
     /// Sets the prefetch distance of this stream. Streams that share the value move together.
     pub fn set_lookahead(&self, bytes: u64) {
-        self.lookahead.store(bytes, Ordering::Relaxed);
+        let prev = self.lookahead.swap(bytes, Ordering::Relaxed);
+        if bytes > prev && let Some(live) = self.torrent.live() {
+            live.notify_new_pieces();
+        }
     }
 
     pub fn position(&self) -> u64 {
@@ -428,7 +454,17 @@ impl FileStream {
     }
 
     fn advance(&mut self, diff: u64) {
-        self.set_position(self.position + diff)
+        let prev = self.position;
+        let next = prev + diff;
+        self.set_position(next);
+        let piece_len = u64::from(self.metadata.lengths().default_piece_length());
+        if piece_len > 0
+            && (self.file_torrent_abs_offset + prev) / piece_len
+                != (self.file_torrent_abs_offset + next) / piece_len
+            && let Some(live) = self.torrent.live()
+        {
+            live.notify_new_pieces();
+        }
     }
 
     fn set_position(&mut self, new_pos: u64) {

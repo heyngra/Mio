@@ -549,17 +549,6 @@ impl Core {
         let lookahead: Lookahead = Arc::new(AtomicU64::new(first.lookahead_bytes(1)));
         let playhead = Playhead::new(file_abs_offset, file_len);
         let stats = Arc::new(ManagerStats::default());
-        let manager = tokio::spawn(manage(Manage {
-            store: opened.store.clone(),
-            torrent: opened.torrent.clone(),
-            playhead: playhead.clone(),
-            piece_len,
-            limits,
-            lookahead: lookahead.clone(),
-            allocated: opened.allocated.clone(),
-            stats: stats.clone(),
-        }));
-
         let source = Arc::new(Source {
             torrent: opened.torrent.clone(),
             store: opened.store.clone(),
@@ -571,6 +560,16 @@ impl Core {
             lookahead: lookahead.clone(),
         });
         let (url, server) = http::serve(source).await?;
+        let manager = tokio::spawn(manage(Manage {
+            store: opened.store.clone(),
+            torrent: opened.torrent.clone(),
+            playhead: playhead.clone(),
+            piece_len,
+            limits,
+            lookahead: lookahead.clone(),
+            allocated: opened.allocated.clone(),
+            stats: stats.clone(),
+        }));
 
         Ok(Stream {
             ram_url: format!("{url}{}", http::RAM_PATH),

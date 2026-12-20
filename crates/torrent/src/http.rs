@@ -1,4 +1,3 @@
-use std::io::SeekFrom;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -7,7 +6,7 @@ use librqbit::{Lookahead, ManagedTorrent};
 
 use crate::playhead::Playhead;
 use crate::ram::RamStore;
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::timeout;
@@ -189,9 +188,8 @@ async fn handle(mut sock: TcpStream, src: Arc<Source>, token: &str) -> Result<()
     let mut stream = src
         .torrent
         .clone()
-        .stream_with_lookahead(src.file_id, src.lookahead.clone())
+        .stream_with_lookahead_at(src.file_id, src.lookahead.clone(), start)
         .await?;
-    stream.seek(SeekFrom::Start(start)).await?;
     let mut pos = start;
     let mut remaining = body_len;
     let mut chunk = vec![0u8; 64 * 1024];
