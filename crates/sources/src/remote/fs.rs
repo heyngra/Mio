@@ -24,12 +24,19 @@ struct Node {
     lookups: u64,
 }
 
+#[derive(Clone)]
+struct DirListing {
+    at: Instant,
+    kids: Arc<Vec<u64>>,
+    by_name: Arc<HashMap<String, u64>>,
+}
+
 #[derive(Default)]
 struct Tree {
     nodes: HashMap<u64, Node>,
     next_inode: u64,
     by_path: HashMap<String, u64>,
-    listed: HashMap<u64, (Instant, Vec<u64>)>,
+    listed: HashMap<u64, DirListing>,
 }
 
 impl Tree {
@@ -74,11 +81,11 @@ impl Tree {
     }
 
     fn prune(&mut self) {
-        self.listed.retain(|_, (at, _)| at.elapsed() < TTL);
+        self.listed.retain(|_, listing| listing.at.elapsed() < TTL);
         let children: HashSet<_> = self
             .listed
             .values()
-            .flat_map(|(_, kids)| kids.iter().copied())
+            .flat_map(|listing| listing.kids.iter().copied())
             .collect();
         self.nodes.retain(|ino, node| {
             let keep = node.lookups > 0 || self.listed.contains_key(ino) || children.contains(ino);
@@ -108,17 +115,28 @@ impl Window {
     }
 
     fn push(&mut self, bytes: &[u8]) {
-        self.data.extend_from_slice(bytes);
-        if self.data.len() > KEEP * 2 {
-            let cut = self.data.len() - KEEP;
+        let max_len = KEEP * 2;
+        if bytes.len() >= max_len {
+            let keep_from = bytes.len() - KEEP;
+            self.start += self.data.len() as u64 + keep_from as u64;
+            self.data.clear();
+            self.data.extend_from_slice(&bytes[keep_from..]);
+            return;
+        }
+        if self.data.len() + bytes.len() > max_len {
+            let cut = (self.data.len() + bytes.len() - KEEP).min(self.data.len());
             self.data.drain(..cut);
             self.start += cut as u64;
         }
+        self.data.extend_from_slice(bytes);
     }
 
     fn reset(&mut self, at: u64) {
         self.start = at;
         self.data.clear();
+        if self.data.capacity() > KEEP * 2 {
+            self.data.shrink_to(KEEP);
+        }
     }
 
     fn slice(&self, offset: u64, size: usize) -> Option<&[u8]> {
@@ -244,13 +262,17 @@ impl RemoteFs {
         }
     }
 
-    fn children(&self, ino: u64) -> io::Result<Vec<u64>> {
+    fn children(&self, ino: u64) -> io::Result<Arc<Vec<u64>>> {
+        Ok(self.listing(ino)?.kids)
+    }
+
+    fn listing(&self, ino: u64) -> io::Result<DirListing> {
         let path = {
             let tree = self.tree.lock().map_err(|_| io::ErrorKind::Other)?;
-            if let Some((at, kids)) = tree.listed.get(&ino)
-                && at.elapsed() < TTL
+            if let Some(listing) = tree.listed.get(&ino)
+                && listing.at.elapsed() < TTL
             {
-                return Ok(kids.clone());
+                return Ok(listing.clone());
             }
             let node = tree.node(ino).ok_or(io::ErrorKind::NotFound)?;
             if !node.meta.dir {
@@ -260,32 +282,38 @@ impl RemoteFs {
         };
         let items: Vec<Item> = self.remote.list(&path)?;
         let mut tree = self.tree.lock().map_err(|_| io::ErrorKind::Other)?;
-        let kids: Vec<u64> = items
-            .into_iter()
-            .map(|item| {
-                let child = if path.is_empty() {
-                    item.name
-                } else {
-                    format!("{path}/{}", item.name)
-                };
-                tree.put(child, item.meta)
-            })
-            .collect();
-        tree.listed.insert(ino, (Instant::now(), kids.clone()));
+        let mut kids = Vec::with_capacity(items.len());
+        let mut by_name = HashMap::with_capacity(items.len());
+        for item in items {
+            let name = item.name;
+            let child = if path.is_empty() {
+                name.clone()
+            } else {
+                format!("{path}/{name}")
+            };
+            let kid = tree.put(child, item.meta);
+            kids.push(kid);
+            by_name.entry(name).or_insert(kid);
+        }
+        let listing = DirListing {
+            at: Instant::now(),
+            kids: Arc::new(kids),
+            by_name: Arc::new(by_name),
+        };
+        tree.listed.insert(ino, listing.clone());
         tree.prune();
-        Ok(kids)
+        Ok(listing)
     }
 
     fn lookup_child(&self, parent: u64, name: &str) -> io::Result<(u64, Meta)> {
-        let kids = self.children(parent)?;
+        let listing = self.listing(parent)?;
+        let Some(&ino) = listing.by_name.get(name) else {
+            return Err(io::ErrorKind::NotFound.into());
+        };
         let mut tree = self.tree.lock().map_err(|_| io::ErrorKind::Other)?;
-        for ino in kids {
-            if let Some(node) = tree.nodes.get_mut(&ino)
-                && node.path.rsplit('/').next() == Some(name)
-            {
-                node.lookups = node.lookups.saturating_add(1);
-                return Ok((ino, node.meta));
-            }
+        if let Some(node) = tree.nodes.get_mut(&ino) {
+            node.lookups = node.lookups.saturating_add(1);
+            return Ok((ino, node.meta));
         }
         Err(io::ErrorKind::NotFound.into())
     }
@@ -405,28 +433,39 @@ impl Filesystem for RemoteFs {
         offset: u64,
         mut reply: ReplyDirectory,
     ) {
-        let kids = match self.children(ino.0) {
-            Ok(kids) => kids,
+        let listing = match self.listing(ino.0) {
+            Ok(listing) => listing,
             Err(e) => return reply.error(errno(&e)),
         };
         let Ok(tree) = self.tree.lock() else {
             return reply.error(Errno::EIO);
         };
-        let mut entries: Vec<(u64, FileType, String)> = vec![
-            (ino.0, FileType::Directory, ".".into()),
-            (ino.0, FileType::Directory, "..".into()),
-        ];
-        entries.extend(kids.iter().filter_map(|kid| {
-            let node = tree.node(*kid)?;
+        let start = offset as usize;
+        if start == 0 && reply.add(ino, 1, FileType::Directory, ".") {
+            return reply.ok();
+        }
+        if start <= 1 && reply.add(ino, 2, FileType::Directory, "..") {
+            return reply.ok();
+        }
+        let mut idx = 2usize;
+        for &kid in listing.kids.iter() {
+            let Some(node) = tree.node(kid) else {
+                continue;
+            };
+            let Some(name) = node.path.rsplit('/').next() else {
+                continue;
+            };
+            let cur = idx;
+            idx += 1;
+            if cur < start {
+                continue;
+            }
             let kind = if node.meta.dir {
                 FileType::Directory
             } else {
                 FileType::RegularFile
             };
-            Some((*kid, kind, node.path.rsplit('/').next()?.to_string()))
-        }));
-        for (i, (kid, kind, name)) in entries.into_iter().enumerate().skip(offset as usize) {
-            if reply.add(INodeNo(kid), (i + 1) as u64, kind, name) {
+            if reply.add(INodeNo(kid), (cur + 1) as u64, kind, name) {
                 break;
             }
         }

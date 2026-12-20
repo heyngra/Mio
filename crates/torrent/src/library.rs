@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
 
@@ -91,6 +91,7 @@ pub fn magnets(text: &str) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = Vec::new();
     let mut hashes = HashSet::new();
     let mut names = HashSet::new();
+    let mut next_suffix: HashMap<String, usize> = HashMap::new();
     for line in text.lines() {
         let Some(Link::Magnet(magnet)) = Link::parse(line) else {
             continue;
@@ -107,13 +108,18 @@ pub fn magnets(text: &str) -> Vec<(String, String)> {
             .map(|n| component(n.trim()))
             .filter(|n| !n.is_empty())
             .unwrap_or(hash);
-        let mut name = base.clone();
-        for suffix in 2.. {
-            if names.insert(name.clone()) {
-                break;
+        let name = if names.insert(base.clone()) {
+            base
+        } else {
+            let next = next_suffix.entry(base.clone()).or_insert(2);
+            loop {
+                let candidate = format!("{base} ({})", *next);
+                *next += 1;
+                if names.insert(candidate.clone()) {
+                    break candidate;
+                }
             }
-            name = format!("{base} ({suffix})");
-        }
+        };
         found.push((name, magnet));
     }
     found

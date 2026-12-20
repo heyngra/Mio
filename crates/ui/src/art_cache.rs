@@ -45,18 +45,21 @@ impl ArtCache {
             self.bytes -= old;
         }
         self.bytes += size;
-        while self.bytes > ART_BUDGET {
-            let Some(oldest) = self
+        if self.bytes > ART_BUDGET {
+            let mut victims: Vec<(Instant, (String, ArtKind))> = self
                 .images
                 .iter()
                 .filter(|(_, (_, _, used))| now.duration_since(*used) > ART_IN_VIEW)
-                .min_by_key(|(_, (_, _, used))| *used)
-                .map(|(key, _)| key.clone())
-            else {
-                break;
-            };
-            if let Some((_, size, _)) = self.images.remove(&oldest) {
-                self.bytes -= size;
+                .map(|(key, (_, _, used))| (*used, key.clone()))
+                .collect();
+            victims.sort_unstable_by_key(|(used, _)| *used);
+            for (_, key) in victims {
+                if self.bytes <= ART_BUDGET {
+                    break;
+                }
+                if let Some((_, size, _)) = self.images.remove(&key) {
+                    self.bytes -= size;
+                }
             }
         }
         true
