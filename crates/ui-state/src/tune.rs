@@ -242,7 +242,7 @@ impl Tune {
         player.set_property("panscan", self.panscan());
         player.set_property("video-zoom", self.zoom_value().to_string());
         player.set_property("deband", if self.deband { "yes" } else { "no" });
-        player.set_property("deinterlace", if self.deinterlace { "yes" } else { "no" });
+        player.set_property("deinterlace", if self.deinterlace { "auto" } else { "no" });
     }
 }
 

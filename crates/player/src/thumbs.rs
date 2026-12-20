@@ -144,6 +144,7 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
         let (file, time) = {
             let mut want = shared.want.lock().unwrap();
             while !shared.quit.load(Ordering::SeqCst)
+                && !(want.generation != generation && want.file.is_none())
                 && (want.paused || (want.generation == generation && want.time.is_none()))
             {
                 want = shared.changed.wait(want).unwrap();
@@ -151,11 +152,16 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
             if shared.quit.load(Ordering::SeqCst) {
                 return Ok(());
             }
-            let file = (want.generation != generation).then(|| {
+            if want.paused {
                 generation = want.generation;
-                want.file.clone()
-            });
-            (file, want.time.take())
+                (Some(None), None)
+            } else {
+                let file = (want.generation != generation).then(|| {
+                    generation = want.generation;
+                    want.file.clone()
+                });
+                (file, want.time.take())
+            }
         };
         if let Some(file) = file {
             current = file;
@@ -183,16 +189,28 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
         }
         let deadline = Instant::now() + Duration::from_millis(500);
         while Instant::now() < deadline && !shared.quit.load(Ordering::Acquire) {
+            {
+                let want = shared.want.lock().unwrap();
+                if want.generation != generation || want.time.is_some() || want.paused {
+                    break;
+                }
+            }
             if let Some(file) = newest(dir)
                 && let Some((width, height, rgb)) =
                     std::fs::read(&file).ok().and_then(|b| decode(&b))
             {
-                ready(Frame {
-                    time,
-                    width,
-                    height,
-                    rgb,
-                });
+                let stale = {
+                    let want = shared.want.lock().unwrap();
+                    want.generation != generation || want.time.is_some() || want.paused
+                };
+                if !stale {
+                    ready(Frame {
+                        time,
+                        width,
+                        height,
+                        rgb,
+                    });
+                }
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -203,12 +221,37 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
 fn load(mpv: &Mpv, source: Option<&OsStr>, dir: &Path, quit: &AtomicBool) -> bool {
     match source {
         Some(path) => {
-            if mpv.command_os(&[OsStr::new("loadfile"), path]).is_err()
-                || !wait_for(mpv, quit, |e| matches!(e, Event::FileLoaded))
-            {
+            if mpv.command_os(&[OsStr::new("loadfile"), path]).is_err() {
                 return false;
             }
-            if wait_for(mpv, quit, |e| matches!(e, Event::PlaybackRestart)) {
+            let deadline = Instant::now() + FRAME_TIMEOUT;
+            let mut loaded = false;
+            let mut restarted = false;
+            let mut failed = false;
+            while !restarted && !failed {
+                if quit.load(Ordering::Acquire) {
+                    return false;
+                }
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                mpv.wait_events(left.as_secs_f64().min(0.1), |e| {
+                    if failed || restarted {
+                        return;
+                    }
+                    match e {
+                        Event::FileLoaded if !loaded => loaded = true,
+                        Event::PlaybackRestart if loaded => restarted = true,
+                        Event::EndFile { .. } | Event::Shutdown => failed = true,
+                        _ => {}
+                    }
+                });
+            }
+            if failed || !loaded {
+                return false;
+            }
+            if restarted {
                 let deadline = Instant::now() + Duration::from_millis(500);
                 while newest(dir).is_none()
                     && Instant::now() < deadline

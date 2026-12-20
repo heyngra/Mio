@@ -396,6 +396,14 @@ fn session(
     let attached = rx.attach(main_loop.loop_(), move |cmd| command(&st.borrow(), cmd));
     main_loop.run();
     let rx = attached.deattach();
+    drop(_registry_listener);
+    drop(_core_listener);
+    {
+        let mut s = state.borrow_mut();
+        s.sinks.clear();
+        s.devices.clear();
+        s.metadata = None;
+    }
     Ok(rx)
 }
 
