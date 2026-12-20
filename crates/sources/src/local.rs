@@ -164,14 +164,29 @@ pub fn scan_files_checked(
     max_depth: usize,
     keep: impl Fn(&Path) -> bool,
 ) -> std::io::Result<Vec<FileEntry>> {
+    scan_files_cancellable(root, max_depth, keep, || false)
+}
+
+pub fn scan_files_cancellable(
+    root: &Path,
+    max_depth: usize,
+    keep: impl Fn(&Path) -> bool,
+    cancelled: impl Fn() -> bool,
+) -> std::io::Result<Vec<FileEntry>> {
     let mut first = Some(fs::read_dir(root)?);
     let mut found = Vec::new();
     let mut stack = vec![(root.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
+        if cancelled() {
+            return Ok(Vec::new());
+        }
         let Ok(read) = first.take().map_or_else(|| fs::read_dir(&dir), Ok) else {
             continue;
         };
         for entry in read.flatten() {
+            if cancelled() {
+                return Ok(Vec::new());
+            }
             let name = entry.file_name().to_string_lossy().into_owned();
             if is_hidden(&name) {
                 continue;

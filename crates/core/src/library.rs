@@ -87,7 +87,7 @@ pub fn build_library(files: impl IntoIterator<Item = FileEntry>) -> Library {
         if is_opening_or_ending(&parsed, &name) {
             continue;
         }
-        title_from_folders(&file.path, &mut parsed);
+        title_from_folders(&file.path, &name, &mut parsed);
         let mut key = series_key(&parsed.title);
         if key.is_empty() {
             key = parsed.title.to_lowercase();
@@ -171,12 +171,8 @@ fn season_folder(name: &str) -> Option<Option<u32>> {
     Some(Some(number))
 }
 
-fn title_from_folders(path: &Path, parsed: &mut ParsedName) {
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let led = leads_with_episode(&name);
+fn title_from_folders(path: &Path, name: &str, parsed: &mut ParsedName) {
+    let led = leads_with_episode(name);
     let titled = meaningful_title(&parsed.title) && !led;
     if titled && !matches!(parsed.kind, Kind::Special(_)) {
         return;
@@ -237,6 +233,9 @@ fn slot(episode: &Episode) -> Option<(u32, String, u32)> {
 
 fn drop_shadowed(episodes: &mut Vec<Episode>) {
     let streamed = |e: &Episode| torrent_source(&e.file.path).is_some();
+    if !episodes.iter().any(streamed) {
+        return;
+    }
     let local: HashSet<_> = episodes
         .iter()
         .filter(|e| !streamed(e))

@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 use mio_core::library::{is_torrent_source, is_video_file};
@@ -31,6 +32,7 @@ impl Pending {
 struct Shared {
     pending: Mutex<Pending>,
     ready: Condvar,
+    current_epoch: AtomicU64,
 }
 
 pub(super) struct Pool {
@@ -48,7 +50,15 @@ impl Pool {
                     .name(name.into())
                     .spawn(move || {
                         while let Some((epoch, root)) = next(&shared, remote) {
-                            let result = scan(&root);
+                            let cancelled =
+                                || shared.current_epoch.load(Ordering::Acquire) != epoch;
+                            if cancelled() {
+                                continue;
+                            }
+                            let result = scan(&root, cancelled);
+                            if cancelled() {
+                                continue;
+                            }
                             post(move |app: &mut App| app.finish_scan_root(epoch, root, result));
                         }
                     });
@@ -62,6 +72,9 @@ impl Pool {
 
     pub(super) fn start(&mut self, roots: Vec<PathBuf>) {
         self.epoch = self.epoch.wrapping_add(1);
+        self.shared
+            .current_epoch
+            .store(self.epoch, Ordering::Release);
         let mut pending = self
             .shared
             .pending
@@ -108,18 +121,23 @@ fn next(shared: &Shared, remote: bool) -> Option<Job> {
     None
 }
 
-fn scan(root: &Path) -> std::io::Result<Vec<FileEntry>> {
-    let entries = local::scan_files_checked(root, SCAN_DEPTH, |path| {
-        is_video_file(path) || is_torrent_source(path)
-    })?;
-    Ok(entries
-        .into_iter()
-        .flat_map(|file| {
-            if is_torrent_source(&file.path) {
-                mio_torrent::library::scan_entries(&file)
-            } else {
-                vec![file]
-            }
-        })
-        .collect())
+fn scan(root: &Path, cancelled: impl Fn() -> bool) -> std::io::Result<Vec<FileEntry>> {
+    let entries = local::scan_files_cancellable(
+        root,
+        SCAN_DEPTH,
+        |path| is_video_file(path) || is_torrent_source(path),
+        &cancelled,
+    )?;
+    let mut expanded = Vec::with_capacity(entries.len());
+    for file in entries {
+        if cancelled() {
+            return Ok(Vec::new());
+        }
+        if is_torrent_source(&file.path) {
+            expanded.extend(mio_torrent::library::scan_entries(&file));
+        } else {
+            expanded.push(file);
+        }
+    }
+    Ok(expanded)
 }
