@@ -1,6 +1,8 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 
-use mio_sources::drives::{self, Place, UnlockError};
+use mio_sources::drives::{self, Encryption, Place, UnlockError};
 use mio_ui_state::bitlocker::{Field, Mode, SavedKeys, UnlockForm};
 use slint::ComponentHandle;
 
@@ -12,27 +14,56 @@ use crate::{Overlay, OverlayKind};
 
 #[derive(Default)]
 pub(super) struct BitlockerUi {
-    keys: SavedKeys,
+    remembered: Arc<Mutex<RememberedDrives>>,
     form: Option<UnlockForm>,
     form_gen: Latest,
+}
+
+#[derive(Default)]
+pub(super) struct RememberedDrives {
+    keys: SavedKeys,
+    manually_locked_luks: HashSet<String>,
+}
+
+impl BitlockerUi {
+    fn remembered(&self) -> MutexGuard<'_, RememberedDrives> {
+        self.remembered.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
 
 pub(super) const LOCK: &str = "Lock";
 pub(super) const FORGET_KEY: &str = "Forget key";
 
-pub(super) fn unlock_remembered(keys: &SavedKeys) {
-    if keys.is_empty() {
+pub(super) fn unlock_remembered(remembered: &Mutex<RememberedDrives>, on_stick: bool) {
+    if remembered
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .keys
+        .is_empty()
+    {
         return;
     }
     for place in drives::places()
         .into_iter()
         .filter(|p| p.locked && !p.unsupported)
     {
-        let Some(key) =
-            drives::volume_id(&place.path).and_then(|v| keys.get(&v).map(str::to_owned))
+        let Some(format) = place
+            .encryption
+            .filter(|f| *f == Encryption::BitLocker || on_stick)
         else {
             continue;
         };
+        let Some(volume) = drives::volume_id(&place.path, format) else {
+            continue;
+        };
+        let key = {
+            let remembered = remembered.lock().unwrap_or_else(|e| e.into_inner());
+            if remembered.manually_locked_luks.contains(&volume) {
+                continue;
+            }
+            remembered.keys.get(&volume).map(str::to_owned)
+        };
+        let Some(key) = key else { continue };
         if let Err(e) = drives::unlock(&place.path, &key) {
             eprintln!(
                 "mio: {} stays locked with the saved key: {e:?}",
@@ -44,11 +75,11 @@ pub(super) fn unlock_remembered(keys: &SavedKeys) {
 
 impl App {
     pub(super) fn restore_bitlocker_keys(&mut self) {
-        self.bitlocker.keys = SavedKeys::load(&*self.store);
+        self.bitlocker.remembered().keys = SavedKeys::load(&*self.store);
     }
 
-    pub(super) fn saved_bitlocker_keys(&self) -> SavedKeys {
-        self.bitlocker.keys.clone()
+    pub(super) fn remembered_drive_unlocks(&self) -> Arc<Mutex<RememberedDrives>> {
+        self.bitlocker.remembered.clone()
     }
 
     pub(super) fn open_unlock(&mut self, place: &Place) {
@@ -56,12 +87,28 @@ impl App {
             return;
         }
         self.bitlocker.form_gen.bump();
-        self.bitlocker.form = Some(UnlockForm::new(
+        let passphrase_only = place.encryption == Some(Encryption::Luks);
+        let volume = place
+            .encryption
+            .filter(|_| !passphrase_only || self.data.on_stick())
+            .and_then(|format| drives::volume_id(&place.path, format));
+        let mut form = UnlockForm::new(
             place.path.clone(),
             place.name.clone(),
             String::new(),
-            drives::volume_id(&place.path),
-        ));
+            volume,
+        );
+        form.passphrase_only = passphrase_only;
+        if passphrase_only
+            && let Some(key) = form
+                .volume
+                .as_deref()
+                .and_then(|v| self.bitlocker.remembered().keys.get(v).map(str::to_owned))
+        {
+            form.password = key;
+            form.remember = true;
+        }
+        self.bitlocker.form = Some(form);
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(OverlayKind::UnlockDrive);
         }
@@ -76,9 +123,11 @@ impl App {
         let g = ui.global::<Overlay>();
         g.set_unlock_title(format!("Unlock {}", form.name).into());
         g.set_unlock_detail(form.detail.as_str().into());
+        g.set_unlock_passphrase_only(form.passphrase_only);
         g.set_unlock_recovery(form.mode == Mode::RecoveryKey);
         g.set_unlock_text(form.shown().into());
         g.set_unlock_counter(form.counter().into());
+        g.set_unlock_can_remember(form.can_remember());
         g.set_unlock_remember(form.remember);
         g.set_unlock_error(form.error_text().into());
         g.set_unlock_busy(form.busy);
@@ -161,7 +210,12 @@ impl App {
     }
 
     fn unlock_mode(&mut self, index: usize) {
-        if let Some(form) = &mut self.bitlocker.form {
+        if let Some(form) = self
+            .bitlocker
+            .form
+            .as_mut()
+            .filter(|f| !f.passphrase_only && !f.busy)
+        {
             form.set_mode(if index == 1 {
                 Mode::RecoveryKey
             } else {
@@ -181,7 +235,12 @@ impl App {
     }
 
     fn unlock_remember_chip(&mut self) {
-        if let Some(form) = &mut self.bitlocker.form {
+        if let Some(form) = self
+            .bitlocker
+            .form
+            .as_mut()
+            .filter(|f| f.can_remember() && !f.busy)
+        {
             form.focus = Field::Remember;
             form.remember = !form.remember;
         }
@@ -251,9 +310,18 @@ impl App {
         };
         match result {
             Ok(()) => {
-                if let Some(volume) = form.volume.clone().filter(|_| form.remember) {
-                    self.bitlocker.keys.put(volume, key);
-                    self.bitlocker.keys.save(&*self.store);
+                if let Some(volume) = form.volume.clone()
+                    && (!form.passphrase_only || self.data.on_stick())
+                {
+                    let (remember, is_luks) = (form.remember, form.passphrase_only);
+                    let mut remembered = self.bitlocker.remembered();
+                    remembered.manually_locked_luks.remove(&volume);
+                    if remember {
+                        remembered.keys.put(volume, key);
+                        remembered.keys.save(&*self.store);
+                    } else if is_luks && remembered.keys.forget(&volume) {
+                        remembered.keys.save(&*self.store);
+                    }
                 }
                 self.close_unlock_form();
             }
@@ -265,10 +333,10 @@ impl App {
     }
 
     pub(super) fn drive_menu(&self, path: &Path) -> Option<Vec<&'static str>> {
-        let opened = drives::bitlocker_volume(path);
-        let device = opened.as_deref().unwrap_or(path);
-        let saved =
-            drives::volume_id(device).is_some_and(|v| self.bitlocker.keys.get(&v).is_some());
+        let opened = drives::opened_volume(path);
+        let saved = self
+            .drive_key_id(path, opened.as_ref())
+            .is_some_and(|v| self.bitlocker.remembered().keys.get(&v).is_some());
         let items: Vec<&'static str> = opened
             .is_some()
             .then_some(LOCK)
@@ -278,9 +346,31 @@ impl App {
         (!items.is_empty()).then_some(items)
     }
 
+    fn drive_key_id(&self, path: &Path, opened: Option<&(PathBuf, Encryption)>) -> Option<String> {
+        if let Some((device, format)) = opened {
+            return drives::volume_id(device, *format);
+        }
+        let format = self
+            .files
+            .places_cache
+            .as_deref()?
+            .iter()
+            .find(|place| place.path == path)?
+            .encryption?;
+        drives::volume_id(path, format)
+    }
+
     pub(super) fn drive_menu_picked(&mut self, path: PathBuf, choice: &str) {
         match choice {
             LOCK => {
+                if let Some((device, Encryption::Luks)) = drives::opened_volume(&path)
+                    && let Some(volume) = drives::volume_id(&device, Encryption::Luks)
+                {
+                    self.bitlocker
+                        .remembered()
+                        .manually_locked_luks
+                        .insert(volume);
+                }
                 std::thread::spawn(move || {
                     let locked = drives::lock(&path);
                     let places = drives::places();
@@ -299,11 +389,12 @@ impl App {
                 });
             }
             FORGET_KEY => {
-                let device = drives::bitlocker_volume(&path).unwrap_or(path);
-                if let Some(volume) = drives::volume_id(&device)
-                    && self.bitlocker.keys.forget(&volume)
-                {
-                    self.bitlocker.keys.save(&*self.store);
+                let opened = drives::opened_volume(&path);
+                if let Some(volume) = self.drive_key_id(&path, opened.as_ref()) {
+                    let mut remembered = self.bitlocker.remembered();
+                    if remembered.keys.forget(&volume) {
+                        remembered.keys.save(&*self.store);
+                    }
                 }
             }
             _ => {}

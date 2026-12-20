@@ -12,9 +12,11 @@ import { Icons } from "../icons.slint";
 export component UnlockDriveModal inherits Rectangle {
     in property <string> title: Overlay.unlock-title;
     in property <string> detail: Overlay.unlock-detail;
+    in property <bool> passphrase-only: Overlay.unlock-passphrase-only;
     in property <bool> recovery: Overlay.unlock-recovery;
     in property <string> text: Overlay.unlock-text;
     in property <string> counter: Overlay.unlock-counter;
+    in property <bool> can-remember: Overlay.unlock-can-remember;
     in property <bool> remember: Overlay.unlock-remember;
     in property <string> error: Overlay.unlock-error;
     in property <bool> busy: Overlay.unlock-busy;
@@ -24,10 +26,11 @@ export component UnlockDriveModal inherits Rectangle {
 
     private property <length> pad: 32px;
     private property <length> lift: root.osk ? 64px : 0px;
-    private property <length> field-y: 192px - root.lift;
+    private property <length> field-y: (root.passphrase-only ? 134px : 192px) - root.lift;
     private property <length> chip-y: root.field-y + 56px + 14px;
-    private property <length> error-y: root.chip-y + 40px + 16px;
-    private property <length> buttons-y: root.error != "" ? root.error-y + 24px + 24px : root.chip-y + 40px + 28px;
+    private property <length> controls-end: root.can-remember ? root.chip-y + 40px : root.field-y + 56px;
+    private property <length> error-y: root.controls-end + 16px;
+    private property <length> buttons-y: root.error != "" ? root.error-y + 24px + 24px : root.controls-end + 28px;
     private property <length> card-h: root.buttons-y + 52px + root.pad;
     private property <length> centered: (root.height - root.card-h) / 2;
     private property <image> no-icon;
@@ -61,7 +64,7 @@ export component UnlockDriveModal inherits Rectangle {
             overflow: elide;
             vertical-alignment: center;
         }
-        FilterSeg {
+        if !root.passphrase-only: FilterSeg {
             x: root.pad;
             y: 134px - root.lift;
             items: [{ label: @tr("Password") }, { label: @tr("Recovery key") }];
@@ -102,7 +105,7 @@ export component UnlockDriveModal inherits Rectangle {
                 x: box.lead;
                 width: count.x - box.lead - 12px;
                 height: parent.height;
-                text: root.text != "" ? root.text : root.recovery ? @tr("Recovery key") : @tr("Password");
+                text: root.text != "" ? root.text : root.recovery ? @tr("Recovery key") : root.passphrase-only ? @tr("Passphrase") : @tr("Password");
                 color: root.text != "" ? Theme.text : Theme.faint;
                 font-size: Theme.font;
                 letter-spacing: root.text != "" && !root.recovery ? 2px : 0px;
@@ -122,7 +125,7 @@ export component UnlockDriveModal inherits Rectangle {
                 }
             }
         }
-        HorizontalLayout {
+        if root.can-remember: HorizontalLayout {
             x: root.pad;
             y: root.chip-y;
             width: parent.width - 2 * root.pad;

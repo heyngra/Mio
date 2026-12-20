@@ -94,6 +94,7 @@ pub struct UnlockForm {
     pub detail: String,
     pub volume: Option<String>,
     pub mode: Mode,
+    pub passphrase_only: bool,
     pub password: String,
     pub digits: String,
     pub remember: bool,
@@ -111,6 +112,7 @@ impl UnlockForm {
             detail,
             volume,
             mode: Mode::Password,
+            passphrase_only: false,
             password: String::new(),
             digits: String::new(),
             remember: false,
@@ -153,6 +155,9 @@ impl UnlockForm {
     pub fn error_text(&self) -> &'static str {
         match (self.error, self.mode) {
             (None, _) => "",
+            (Some(UnlockError::WrongKey), Mode::Password) if self.passphrase_only => {
+                "Wrong passphrase"
+            }
             (Some(UnlockError::WrongKey), Mode::Password) => "Wrong password",
             (Some(UnlockError::WrongKey), Mode::RecoveryKey) => "Wrong recovery key",
             (Some(UnlockError::Unsupported), _) => "Not supported",
@@ -162,7 +167,7 @@ impl UnlockForm {
     }
 
     pub fn set_mode(&mut self, mode: Mode) {
-        if self.mode != mode {
+        if !self.passphrase_only && self.mode != mode {
             self.mode = mode;
             self.error = None;
         }
@@ -192,8 +197,20 @@ impl UnlockForm {
         self.error = None;
     }
 
+    pub fn can_remember(&self) -> bool {
+        !self.passphrase_only || self.volume.is_some()
+    }
+
     pub fn move_focus(&mut self, input: Input) -> bool {
-        let at = self.focus.index();
+        let fields = if !self.can_remember() {
+            &[Field::Text, Field::Cancel, Field::Unlock][..]
+        } else if self.passphrase_only {
+            &Field::ORDER[1..]
+        } else {
+            &Field::ORDER
+        };
+        let at = fields.iter().position(|f| *f == self.focus).unwrap_or(0);
+        let cancel = fields.len() - 2;
         let next = match input.key {
             Key::Left | Key::Right if self.focus == Field::Mode => {
                 self.set_mode(if input.key == Key::Left {
@@ -205,12 +222,10 @@ impl UnlockForm {
             }
             Key::Left if self.focus == Field::Unlock => Field::Cancel,
             Key::Right if self.focus == Field::Cancel => Field::Unlock,
-            Key::Tab if input.shift => {
-                Field::ORDER[(at + Field::ORDER.len() - 1) % Field::ORDER.len()]
-            }
-            Key::Tab => Field::ORDER[(at + 1) % Field::ORDER.len()],
-            Key::Up if at > 0 => Field::ORDER[at.min(3) - 1],
-            Key::Down if at < 3 => Field::ORDER[at + 1],
+            Key::Tab if input.shift => fields[(at + fields.len() - 1) % fields.len()],
+            Key::Tab => fields[(at + 1) % fields.len()],
+            Key::Up if at > 0 => fields[at.min(cancel) - 1],
+            Key::Down if at < cancel => fields[at + 1],
             _ => return false,
         };
         self.focus = next;
@@ -312,6 +327,27 @@ mod tests {
         form.move_focus(Input::plain(Key::Right));
         assert_eq!(form.focus, Field::Unlock);
         form.move_focus(Input::plain(Key::Up));
+        assert_eq!(form.focus, Field::Remember);
+    }
+
+    #[test]
+    fn luks_form_skips_bitlocker_controls() {
+        let mut form = form();
+        form.passphrase_only = true;
+        form.set_mode(Mode::RecoveryKey);
+        assert_eq!(form.mode, Mode::Password);
+        form.move_focus(Input::plain(Key::Tab));
+        assert_eq!(form.focus, Field::Cancel);
+        form.move_focus(Input::plain(Key::Tab));
+        assert_eq!(form.focus, Field::Unlock);
+        form.move_focus(Input::plain(Key::Tab));
+        assert_eq!(form.focus, Field::Text);
+        form.failed(UnlockError::WrongKey);
+        assert_eq!(form.error_text(), "Wrong passphrase");
+
+        form.volume = Some("luks:volume-uuid".into());
+        assert!(!form.remember);
+        form.move_focus(Input::plain(Key::Tab));
         assert_eq!(form.focus, Field::Remember);
     }
 

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::lsblk::BlockDev;
-use super::{IMG_MOUNT, MOUNT_ROOT, Place, UnlockError};
+use super::{Encryption, IMG_MOUNT, MOUNT_ROOT, Place, UnlockError};
 use mio_util::fmt::human_size;
 use mio_util::mountinfo::Mount;
 
@@ -157,9 +157,9 @@ pub(super) fn holds_windows(dev: &BlockDev, devs: &[BlockDev]) -> bool {
         && devs
             .iter()
             .any(|d| d.disk == dev.disk && is_host_efi_partition(d))
-        && !select_locked(devs)
-            .iter()
-            .any(|d| d.disk == dev.disk && d.size > dev.size)
+        && !select_locked(devs).iter().any(|d| {
+            encryption(d) == Some(Encryption::BitLocker) && d.disk == dev.disk && d.size > dev.size
+        })
 }
 
 pub(super) fn is_host_efi_partition(dev: &BlockDev) -> bool {
@@ -250,36 +250,53 @@ pub(super) fn open_failure(
     }
 }
 
+pub(super) fn encryption(dev: &BlockDev) -> Option<Encryption> {
+    let fstype = dev.fstype.as_deref()?;
+    if fstype.eq_ignore_ascii_case("BitLocker") {
+        Some(Encryption::BitLocker)
+    } else if fstype.eq_ignore_ascii_case("crypto_LUKS") {
+        Some(Encryption::Luks)
+    } else {
+        None
+    }
+}
+
 pub(super) fn select_locked(devs: &[BlockDev]) -> Vec<&BlockDev> {
     let boot = boot_disk();
     let data_uuid = stick_data_uuid();
     devs.iter()
         .filter(|d| !is_app_partition(d, boot.as_deref(), data_uuid.as_deref()))
         .filter(|d| !is_virtual_dev(d) && !d.has_children)
-        .filter(|d| {
-            d.fstype
-                .as_deref()
-                .is_some_and(|f| f.eq_ignore_ascii_case("BitLocker"))
-        })
+        .filter(|d| encryption(d).is_some())
         .collect()
 }
 
-pub(super) fn locked_place(dev: &BlockDev, windows: bool, unsupported: bool) -> Place {
+pub(super) fn locked_place(
+    dev: &BlockDev,
+    format: Encryption,
+    windows: bool,
+    unsupported: bool,
+) -> Place {
     let name = match (dev.label.as_deref().filter(|l| !l.is_empty()), &dev.model) {
         _ if windows => "Windows (C:)".to_string(),
         (Some(label), _) => label.to_string(),
         (None, Some(model)) => model.clone(),
         (None, None) => format!("{} GB drive", (dev.size + 500_000_000) / 1_000_000_000),
     };
+    let label = match format {
+        Encryption::BitLocker => "BitLocker",
+        Encryption::Luks => "LUKS",
+    };
     let detail = if dev.size > 0 {
-        format!("{}, BitLocker", human_size(dev.size))
+        format!("{}, {label}", human_size(dev.size))
     } else {
-        "BitLocker".to_string()
+        label.to_owned()
     };
     Place {
         name,
         path: PathBuf::from(&dev.path),
         locked: true,
+        encryption: Some(format),
         unsupported,
         detail,
         used: None,
@@ -342,17 +359,34 @@ pub(super) fn in_naming_order<T>(devs: &mut [(&BlockDev, T)]) {
 }
 
 pub(super) const MAPPER_DIR: &str = "/dev/mapper/";
-pub(super) const MAPPER_PREFIX: &str = "mio-bitlk-";
+impl Encryption {
+    pub(super) fn mapper_prefix(self) -> &'static str {
+        match self {
+            Self::BitLocker => "mio-bitlk-",
+            Self::Luks => "mio-luks-",
+        }
+    }
+}
+
+pub(super) fn mapped_volume(mapper: &str) -> Option<(PathBuf, Encryption)> {
+    [Encryption::BitLocker, Encryption::Luks]
+        .into_iter()
+        .find_map(|format| {
+            let device = mapper.strip_prefix(format.mapper_prefix())?;
+            (!device.is_empty() && !device.contains('/'))
+                .then(|| (Path::new("/dev").join(device), format))
+        })
+}
 
 pub(super) fn mapper_in(source: &str) -> Option<&str> {
     source
         .strip_prefix(MAPPER_DIR)
-        .filter(|name| name.starts_with(MAPPER_PREFIX))
+        .filter(|name| mapped_volume(name).is_some())
 }
 
 pub(super) fn backing_device(source: &str) -> Option<PathBuf> {
     match mapper_in(source) {
-        Some(mapper) => Some(Path::new("/dev").join(mapper.strip_prefix(MAPPER_PREFIX)?)),
+        Some(mapper) => mapped_volume(mapper).map(|(device, _)| device),
         None if source.starts_with("/dev/") && !source.starts_with(MAPPER_DIR) => {
             Some(PathBuf::from(source))
         }
@@ -540,11 +574,41 @@ mod tests {
     }
 
     #[test]
+    fn luks_drives_are_listed_until_mapped() {
+        let devs = lsblk::parse(
+            r#"{"blockdevices":[
+            {"name":"sda","fstype":"crypto_LUKS","type":"disk"},
+            {"name":"sdb","type":"disk","children":[
+                {"name":"sdb1","fstype":"crypto_LUKS","type":"part","label":"Archive"},
+                {"name":"sdb2","fstype":"crypto_LUKS","type":"part","children":[
+                    {"name":"mio-luks-sdb2","fstype":"ext4","type":"crypt"}
+                ]}
+            ]}
+        ]}"#,
+        )
+        .unwrap();
+        let locked = select_locked(&devs);
+        assert_eq!(
+            locked.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(),
+            ["sda", "sdb1"]
+        );
+        let place = locked_place(locked[1], Encryption::Luks, false, false);
+        assert_eq!(place.name, "Archive");
+        assert_eq!(place.detail, "LUKS");
+        assert_eq!(place.encryption, Some(Encryption::Luks));
+        assert_eq!(select_mountable(&devs)[0].0.name, "mio-luks-sdb2");
+        assert_eq!(
+            backing_device("/dev/mapper/mio-luks-sdb2"),
+            Some(PathBuf::from("/dev/sdb2"))
+        );
+    }
+
+    #[test]
     fn bitlocker_drives_are_listed_as_locked() {
         let devs = lsblk::parse(lsblk::SAMPLE).unwrap();
         let locked: Vec<_> = select_locked(&devs)
             .into_iter()
-            .map(|d| locked_place(d, false, false))
+            .map(|d| locked_place(d, Encryption::BitLocker, false, false))
             .collect();
         assert_eq!(locked.len(), 1);
         assert_eq!(locked[0].path, PathBuf::from("/dev/sda3"));

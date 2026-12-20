@@ -14,11 +14,19 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use mio_util::mountinfo::Mount;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Encryption {
+    BitLocker,
+    Luks,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Place {
     pub name: String,
     pub path: PathBuf,
     pub locked: bool,
+    #[serde(default)]
+    pub encryption: Option<Encryption>,
     pub unsupported: bool,
     pub detail: String,
     pub used: Option<f32>,
@@ -30,6 +38,7 @@ impl Place {
             name: name.into(),
             path,
             locked: false,
+            encryption: None,
             unsupported: false,
             detail: String::new(),
             used: None,
@@ -178,14 +187,14 @@ pub fn lock_here(mount: &Path) -> Result<()> {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        anyhow::bail!("{} is not an opened BitLocker drive", mount.display())
+        anyhow::bail!("{} is not an opened encrypted drive", mount.display())
     }
 }
 
 pub fn close_all() {
     if mio_helper::remote() {
         if let Err(e) = remote::<()>(crate::privileged::CLOSE_ALL, &()) {
-            eprintln!("mio-sources: cannot close the BitLocker drives: {e:#}");
+            eprintln!("mio-sources: cannot close the encrypted drives: {e:#}");
         }
         return;
     }
@@ -197,10 +206,10 @@ pub fn close_here() {
     linux::close_all();
 }
 
-pub fn bitlocker_volume(mount: &Path) -> Option<PathBuf> {
+pub fn opened_volume(mount: &Path) -> Option<(PathBuf, Encryption)> {
     #[cfg(target_os = "linux")]
     {
-        linux::bitlocker_volume(mount)
+        linux::opened_volume(mount)
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -209,14 +218,14 @@ pub fn bitlocker_volume(mount: &Path) -> Option<PathBuf> {
     }
 }
 
-pub fn volume_id(device: &Path) -> Option<String> {
+pub fn volume_id(device: &Path, format: Encryption) -> Option<String> {
     #[cfg(target_os = "linux")]
     {
-        linux::volume_id(device)
+        linux::volume_id(device, format)
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = device;
+        let _ = (device, format);
         None
     }
 }

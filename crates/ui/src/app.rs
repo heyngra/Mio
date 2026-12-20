@@ -725,12 +725,13 @@ impl App {
         let data_dir = self.store.data_dir().filter(|_| self.data.on_stick());
         self.files.places_begin();
         let generation = self.files.places_gen.bump();
-        let keys = self.saved_bitlocker_keys();
+        let remembered = self.remembered_drive_unlocks();
+        let on_stick = self.data.on_stick();
         std::thread::spawn(move || {
             if let Err(e) = drives::mount_host_drives_readonly() {
                 eprintln!("mio: mounting drives failed: {e:#}");
             }
-            bitlockerui::unlock_remembered(&keys);
+            bitlockerui::unlock_remembered(&remembered, on_stick);
             let places = drives::places();
             let usage = data_dir
                 .as_deref()

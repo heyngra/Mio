@@ -102,6 +102,7 @@ impl App {
             name: entry.share.host.clone(),
             path: Net::system().mount_dir(&entry.share.id),
             locked: entry.link != Link::Connected,
+            encryption: None,
             unsupported: false,
             detail: entry.share.summary(),
             used: None,

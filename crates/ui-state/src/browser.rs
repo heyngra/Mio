@@ -783,6 +783,7 @@ mod tests {
             name: name.into(),
             path: PathBuf::from(path),
             locked: false,
+            encryption: None,
             unsupported: false,
             detail: String::new(),
             used: None,
