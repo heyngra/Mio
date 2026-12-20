@@ -112,7 +112,7 @@ pub fn parse_multistatus(xml: &str, asked: &str) -> Vec<Item> {
     while let Ok(event) = reader.read_event() {
         match event {
             Event::Start(tag) | Event::Empty(tag) => {
-                let name = String::from_utf8_lossy(tag.local_name().as_ref()).to_ascii_lowercase();
+                let name = tag.local_name().as_ref().to_ascii_lowercase();
                 match name.as_str() {
                     "response" => current = Some(Response::default()),
                     "collection" => {
@@ -126,16 +126,13 @@ pub fn parse_multistatus(xml: &str, asked: &str) -> Vec<Item> {
                 text.clear();
             }
             Event::Text(t) => {
-                if let Ok(value) = t.xml10_content() {
-                    text.push_str(&value);
-                }
+                text.push_str(&t.xml10_content());
             }
             Event::GeneralRef(r) => {
                 if let Ok(Some(c)) = r.resolve_char_ref() {
                     text.push(c);
                 } else {
-                    let entity = String::from_utf8_lossy(r.as_ref()).into_owned();
-                    text.push_str(match entity.as_str() {
+                    text.push_str(match r.as_ref() {
                         "amp" => "&",
                         "lt" => "<",
                         "gt" => ">",
@@ -146,7 +143,7 @@ pub fn parse_multistatus(xml: &str, asked: &str) -> Vec<Item> {
                 }
             }
             Event::End(tag) => {
-                let name = String::from_utf8_lossy(tag.local_name().as_ref()).to_ascii_lowercase();
+                let name = tag.local_name().as_ref().to_ascii_lowercase();
                 if let Some(r) = current.as_mut() {
                     let value = text.trim();
                     match name.as_str() {
