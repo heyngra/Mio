@@ -91,6 +91,14 @@ fn build_run(repo: &str, head: &str) -> Result<Option<Value>, String> {
         .cloned())
 }
 
+pub(super) fn published(repo: &str, tag: &str) -> Result<String, String> {
+    let release = api(repo, &format!("releases/tags/{tag}"))?;
+    if release["draft"] != false {
+        return Err("the release is still a draft".into());
+    }
+    Ok(release["html_url"].as_str().unwrap_or(tag).to_owned())
+}
+
 fn progress(run: &Value, jobs: &Value) -> String {
     let mut lines = vec![format!(
         "Release  {}",
@@ -197,7 +205,7 @@ pub(super) fn retry(repo: &str, tag: &str) -> Result<(), String> {
         return Err("only a failed run can be retried".into());
     }
     let id = run["id"].as_u64().ok_or("missing run ID")?;
-    if super::pr::published(repo, tag).is_ok() {
+    if published(repo, tag).is_ok() {
         return Err("this release has already been published".into());
     }
     if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
@@ -267,7 +275,7 @@ pub(super) fn watch(repo: &str, tag: &str, verify: bool) -> Result<(), String> {
                     run["conclusion"]
                 ));
             }
-            println!("Published {}", super::pr::published(repo, tag)?);
+            println!("Published {}", published(repo, tag)?);
             return if verify {
                 super::artifacts::verify(repo, tag)
             } else {

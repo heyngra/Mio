@@ -59,7 +59,7 @@ jobs:
             exit 1
           fi
           if ! gh pr view "$NUMBER" --json body --jq .body | grep -q '[^[:space:]]'; then
-            echo "::error::the pull request body holds the release notes and is empty"
+            echo "::error::the release notes are empty, write them in the pull request description"
             exit 1
           fi
           for run in $(gh api "repos/$GH_REPO/actions/workflows/release.yml/runs?event=pull_request&head_sha=$HEAD_SHA&per_page=20" --jq '.workflow_runs[].id'); do

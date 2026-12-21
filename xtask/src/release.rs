@@ -16,7 +16,7 @@ mod versions;
 const HELP: &str = "cargo x release [VERSION] [OPTIONS]
 
 With no version, choose a release and review its Markdown notes interactively.
-A release is a pull request from release/vX.Y.Z into master; merging it publishes.
+A release is a pull request from release/vX.Y.Z into master. Merging it publishes.
 Use patch, minor, major, beta, rc, stable or an explicit version like 0.2.0-beta.1.
 Patch, minor and major start from Stable. Beta and RC advance independently.
 Stable promotes the latest active RC, or the latest beta when no RC is active.
@@ -30,12 +30,12 @@ In the TUI use Tab to switch pages. Explicit versions skip confirmation.
   candidate VERSION [--serve | --vm | --device HOST]
                      Build a signed candidate, serve it, test VM fallback or verify device rollback
 
-  --dry-run          Preview without checks, tagging or pushing
+  --dry-run          Preview without checks or pushing
   --test             With --dry-run, run local checks and act without pushing
   --watch            Follow the pull request and publication, then verify the assets
   --watch-tag TAG    Follow an existing release without pushing
   --no-push          Create only a local release branch
-  --remote NAME      Push the release branch there (default origin)
+  --remote NAME      Remote for the release branch (default origin)
   --notes FILE       Read Markdown instead of generating notes from Git
   --skip-checks      Skip formatting and Clippy
   --non-interactive  Require VERSION and skip prompts

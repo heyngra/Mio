@@ -46,7 +46,7 @@ jobs:
             exit 1
           fi
           if ! gh pr view "$NUMBER" --json body --jq .body | grep -q '[^[:space:]]'; then
-            echo "::error::the pull request body holds the release notes and is empty"
+            echo "::error::the release notes are empty, write them in the pull request description"
             exit 1
           fi
           if gh api "repos/$GH_REPO/git/ref/tags/$tag" > /dev/null 2>&1; then
@@ -198,6 +198,6 @@ jobs:
             fi
           done
           if [ "$(gh api "repos/$GITHUB_REPOSITORY/compare/master...$SHA" --jq .behind_by)" != 0 ]; then
-            echo "::error::master has moved on, merge it into this branch to rebuild"
+            echo "::error::master has new commits, merge it into this branch to rebuild"
             exit 1
           fi

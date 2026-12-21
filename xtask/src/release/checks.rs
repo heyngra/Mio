@@ -221,7 +221,7 @@ fn dashboard(
                     KeyCode::Esc => {
                         let _ = child.kill();
                         let _ = child.wait();
-                        return Err("cancelled before the release was opened".into());
+                        return Err("cancelled before opening the pull request".into());
                     }
                     KeyCode::Char('l' | 'L') => expanded = !expanded,
                     KeyCode::PageUp => {

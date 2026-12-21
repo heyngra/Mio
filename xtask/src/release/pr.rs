@@ -1,4 +1,4 @@
-use super::{git, github};
+use super::git;
 use serde_json::Value;
 use std::{
     fs,
@@ -15,7 +15,7 @@ fn subject(tag: &str) -> String {
     format!("chore: release {tag}")
 }
 
-pub(super) fn notes_path(tag: &str) -> PathBuf {
+fn notes_path(tag: &str) -> PathBuf {
     crate::root()
         .join(".local/release")
         .join(format!("{tag}.md"))
@@ -57,25 +57,20 @@ fn gh(args: &[&str], input: Option<&str>) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
+fn list(repo: &str, filters: &[&str], fields: &str) -> Result<Vec<Value>, String> {
+    let mut args = vec![
+        "pr", "list", "--repo", repo, "--base", "master", "--json", fields,
+    ];
+    args.extend_from_slice(filters);
+    serde_json::from_str(&gh(&args, None)?).map_err(|e| e.to_string())
+}
+
 pub(super) fn find(repo: &str, tag: &str) -> Result<Option<Value>, String> {
-    let list = gh(
-        &[
-            "pr",
-            "list",
-            "--repo",
-            repo,
-            "--head",
-            &branch(tag),
-            "--base",
-            "master",
-            "--state",
-            "all",
-            "--json",
-            "number,state,url,headRefOid,isCrossRepository",
-        ],
-        None,
+    let list = list(
+        repo,
+        &["--head", &branch(tag), "--state", "all"],
+        "number,state,url,headRefOid,isCrossRepository",
     )?;
-    let list: Vec<Value> = serde_json::from_str(&list).map_err(|e| e.to_string())?;
     Ok(list.into_iter().find(|pr| pr["isCrossRepository"] != true))
 }
 
@@ -91,24 +86,11 @@ fn open_release(list: &[Value]) -> Option<&str> {
 }
 
 pub(super) fn ensure_none_open(repo: &str) -> Result<(), String> {
-    let list = gh(
-        &[
-            "pr",
-            "list",
-            "--repo",
-            repo,
-            "--base",
-            "master",
-            "--state",
-            "open",
-            "--limit",
-            "100",
-            "--json",
-            "url,headRefName,isCrossRepository",
-        ],
-        None,
+    let list = list(
+        repo,
+        &["--state", "open", "--limit", "100"],
+        "url,headRefName,isCrossRepository",
     )?;
-    let list: Vec<Value> = serde_json::from_str(&list).map_err(|e| e.to_string())?;
     match open_release(&list) {
         Some(url) => Err(format!(
             "a release pull request is already open: {url}\nMerge or close it first"
@@ -134,7 +116,7 @@ pub(super) fn confirm_base(
     );
     if scripted || !io::stdin().is_terminal() {
         return Err(format!(
-            "{difference}; check out {remote}/master or run interactively to confirm"
+            "{difference}. Check out {remote}/master, or run interactively to confirm"
         ));
     }
     println!("{difference}. Release from HEAD anyway? [y/N]");
@@ -216,14 +198,6 @@ pub(super) fn open(repo: &str, remote: &str, tag: &str, body: &str) -> Result<St
         ],
         Some(body),
     )
-}
-
-pub(super) fn published(repo: &str, tag: &str) -> Result<String, String> {
-    let release = github::api(repo, &format!("releases/tags/{tag}"))?;
-    if release["draft"] != false {
-        return Err("the release is still a draft".into());
-    }
-    Ok(release["html_url"].as_str().unwrap_or(tag).to_owned())
 }
 
 #[cfg(test)]
