@@ -27,21 +27,44 @@ if [ ! -f "$archive" ] || ! verify "$archive"; then
     mv -f "$stage/$bundle.tar.gz" "$archive"
 fi
 
-tar -xzf "$archive" -C "$stage" --wildcards \
+tar -xzf "$archive" -C "$stage" --no-same-owner \
+    --exclude="$bundle/tools" \
+    --exclude="$bundle/sof/community" \
+    --exclude="$bundle/sof-ipc4/*/community" \
+    --exclude="$bundle/sof-ipc4-lib/*/community" \
     "$bundle/LICENCE.Intel" \
-    "$bundle/sof-ipc4/ptl/intel-signed/sof-ptl.ri" \
-    "$bundle/sof-ipc4-tplg/sof-ptl-*.tplg" \
-    "$bundle/sof-ipc4-tplg/sof-sdca-*.tplg" \
-    "$bundle/sof-ipc4-tplg/sof-sdw-generic.tplg" \
-    "$bundle/sof-ipc4-tplg/sof-hdmi-pcm5-*.tplg" \
-    "$bundle/sof-ipc4-tplg/sof-uaol-*.tplg" \
-    "$bundle/sof-ipc4-tplg/sof-dmic-*.tplg"
+    "$bundle/LICENCE.NXP" \
+    "$bundle/sof" \
+    "$bundle/sof-ipc4" \
+    "$bundle/sof-ipc4-lib" \
+    "$bundle/sof-ipc4-tplg" \
+    "$bundle/sof-ace-tplg" \
+    "$bundle/sof-tplg"
 
 firmware=$root/usr/lib/firmware/intel
-install -Dm644 "$stage/$bundle/sof-ipc4/ptl/intel-signed/sof-ptl.ri" \
-    "$firmware/sof-ipc4/ptl/sof-ptl.ri"
-install -d "$firmware/sof-ipc4-tplg"
-install -m644 "$stage/$bundle/sof-ipc4-tplg/"*.tplg "$firmware/sof-ipc4-tplg/"
+install -d "$firmware"
+rm -rf -- \
+    "$firmware/sof" \
+    "$firmware/sof-ipc4" \
+    "$firmware/sof-ipc4-lib" \
+    "$firmware/sof-ipc4-tplg" \
+    "$firmware/sof-ace-tplg" \
+    "$firmware/sof-tplg"
+
+cp -a \
+    "$stage/$bundle/sof" \
+    "$stage/$bundle/sof-ipc4" \
+    "$stage/$bundle/sof-ipc4-lib" \
+    "$stage/$bundle/sof-ipc4-tplg" \
+    "$stage/$bundle/sof-ace-tplg" \
+    "$stage/$bundle/sof-tplg" \
+    "$firmware/"
+
+# Drop empty platform dirs left behind in sof-ipc4-lib after excluding community/.
+find "$firmware/sof-ipc4-lib" -mindepth 1 -type d -empty -delete
+
 install -Dm644 "$stage/$bundle/LICENCE.Intel" \
     "$root/usr/share/licenses/mio-sof/LICENCE.Intel"
-echo "Installed SOF $version Panther Lake firmware and SoundWire topologies"
+install -Dm644 "$stage/$bundle/LICENCE.NXP" \
+    "$root/usr/share/licenses/mio-sof/LICENCE.NXP"
+echo "Installed signed SOF $version firmware and topologies"

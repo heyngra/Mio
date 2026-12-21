@@ -1,4 +1,4 @@
-Explanation: Use the trixie-backports kernel, firmware and Mesa stack for newer GPUs and hardware.
+Explanation: Use the trixie-backports kernel, firmware, Mesa, and audio stack for newer GPUs and hardware.
 Package: src:linux-signed-amd64
 Pin: release n=trixie-backports
 Pin-Priority: 600
@@ -24,5 +24,13 @@ Pin: release n=trixie-backports
 Pin-Priority: 600
 
 Package: src:alsa-ucm-conf
+Pin: release n=trixie-backports
+Pin-Priority: 600
+
+Package: src:pipewire
+Pin: release n=trixie-backports
+Pin-Priority: 600
+
+Package: src:wireplumber
 Pin: release n=trixie-backports
 Pin-Priority: 600
