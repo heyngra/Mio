@@ -151,6 +151,7 @@ def spans_from(out):
 
 def uefi_boot(overlay, tmp, cpus, timeout):
     serial_log = os.path.join(tmp, "uefi.log")
+    open(serial_log, "w").close()
     vars_copy = os.path.join(tmp, "vars.fd")
     shutil.copy(f"{OVMF_DIR}/OVMF_VARS_4M.fd", vars_copy)
     accel = pick_accel("test")
