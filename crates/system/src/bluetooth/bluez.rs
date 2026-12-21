@@ -308,27 +308,65 @@ pub fn wait_ready(cancel: &Cancel, timeout: Duration) -> bool {
     .is_some()
 }
 
-fn connect_device(h: &Handle, d: &Proxy<'_>, address: String) {
+fn set_power_after_unblock(
+    cancel: &Cancel,
+    timeout: Duration,
+    mut set_power: impl FnMut() -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let mut result = Ok(());
+    cancel
+        .waiter()
+        .until(timeout, Duration::from_millis(200), || {
+            result = set_power();
+            result.is_ok().then_some(())
+        });
+    result
+}
+
+fn connect_device(h: &Handle, d: &Proxy<'_>, address: String, after_pairing: bool) {
     const RETRY_WAITS: [Duration; 2] = [Duration::from_millis(400), Duration::from_secs(1)];
+    if after_pairing {
+        wait(
+            &h.cancel,
+            Duration::from_secs(3),
+            Duration::from_millis(200),
+            || match d.get_property::<bool>("ServicesResolved") {
+                Ok(false) if connected(d) => None,
+                _ => Some(()),
+            },
+        );
+    }
     for attempt in 0..3 {
-        if connected(d) {
+        if h.cancel.is_cancelled() {
+            return;
+        }
+        if !after_pairing && connected(d) {
+            (h.on_event)(Event::ConnectSucceeded(address));
             return;
         }
         match d.call::<_, _, ()>("Connect", &()) {
-            Ok(()) => return,
+            Ok(()) => {
+                (h.on_event)(Event::ConnectSucceeded(address));
+                return;
+            }
             Err(e) => {
                 let text = e.to_string();
                 eprintln!(
                     "mio: bluetooth: connecting {address} (try {}) failed: {text}",
                     attempt + 1
                 );
-                if text.contains("AlreadyConnected") || connected(d) {
+                if text.contains("AlreadyConnected") || (!after_pairing && connected(d)) {
+                    (h.on_event)(Event::ConnectSucceeded(address));
                     return;
                 }
                 if let Some(&pause) = RETRY_WAITS.get(attempt) {
-                    wait(&h.cancel, pause, Duration::from_millis(200), || {
-                        connected(d).then_some(())
-                    });
+                    if after_pairing {
+                        h.cancel.sleep(pause);
+                    } else {
+                        wait(&h.cancel, pause, Duration::from_millis(200), || {
+                            connected(d).then_some(())
+                        });
+                    }
                 }
                 if h.cancel.is_cancelled() {
                     return;
@@ -336,9 +374,7 @@ fn connect_device(h: &Handle, d: &Proxy<'_>, address: String) {
             }
         }
     }
-    if !connected(d) {
-        (h.on_event)(Event::ConnectFailed(address));
-    }
+    (h.on_event)(Event::ConnectFailed(address));
 }
 
 fn register_agent(conn: &Connection, cancel: &Cancel) {
@@ -517,14 +553,16 @@ impl Handle {
     pub fn power(&self, on: bool, explicit: bool) {
         self.spawn(move |h| {
             let result = (|| -> anyhow::Result<()> {
-                if on && explicit {
-                    crate::rfkill::unblock_bluetooth()?;
-                }
+                let unblocked = on && explicit && crate::rfkill::unblock_bluetooth()?;
                 let adapter = h
                     .adapter()
                     .ok_or_else(|| anyhow::anyhow!("No Bluetooth adapter found"))?;
-                adapter.set_property("Powered", on)?;
-                Ok(())
+                let set_power = || Ok(adapter.set_property("Powered", on)?);
+                if unblocked {
+                    set_power_after_unblock(&h.cancel, Duration::from_secs(2), set_power)
+                } else {
+                    set_power()
+                }
             })();
             if let Err(error) = result {
                 eprintln!("mio: bluetooth: cannot set the radio: {error:#}");
@@ -534,6 +572,8 @@ impl Handle {
                         reason: format!("{error:#}"),
                     });
                 }
+            } else if explicit {
+                (h.on_event)(Event::PowerSucceeded);
             }
         });
     }
@@ -595,9 +635,7 @@ impl Handle {
                 return;
             }
             (h.on_event)(Event::Paired(address.clone()));
-            if !connected(&d) {
-                connect_device(h, &d, address);
-            }
+            connect_device(h, &d, address, true);
         });
     }
 
@@ -613,9 +651,12 @@ impl Handle {
     pub fn connect(&self, address: String) {
         self.spawn(move |h| {
             h.stop_discovery();
-            let Some(d) = h.device(&address) else { return };
+            let Some(d) = h.device(&address) else {
+                (h.on_event)(Event::ConnectFailed(address));
+                return;
+            };
             let _ = d.set_property("Trusted", true);
-            connect_device(h, &d, address);
+            connect_device(h, &d, address, false);
         });
     }
 
@@ -664,6 +705,22 @@ impl Handle {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn power_retries_a_transient_failure_after_unblocking() {
+        let mut calls = 0;
+        super::set_power_after_unblock(
+            &super::Cancel::new(),
+            super::Duration::from_secs(2),
+            || {
+                calls += 1;
+                anyhow::ensure!(calls > 1, "BlueZ is still processing the rfkill change");
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(calls, 2);
+    }
+
     use super::*;
 
     #[test]

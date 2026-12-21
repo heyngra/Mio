@@ -55,9 +55,16 @@ impl Pairing {
                 }
                 self.failed_connect.insert(address.clone());
             }
+            Event::ConnectSucceeded(address) => {
+                if self.connecting.as_deref() == Some(address.as_str()) {
+                    self.connecting = None;
+                }
+                self.failed_connect.remove(address);
+            }
             Event::Passkey { .. }
             | Event::PasskeyAsked(_)
             | Event::PasskeyDone
+            | Event::PowerSucceeded
             | Event::PowerFailed { .. } => {}
         }
         self.hold(snap);
@@ -384,6 +391,24 @@ mod tests {
         let view = pads_view(&current, &pairing, true, true);
         assert_eq!(subs(&view.paired), [("DualSense", "Connected", false)]);
         assert_eq!(view.paired[0].value, "80%");
+    }
+
+    #[test]
+    fn a_connection_result_clears_the_spinner_without_another_snapshot() {
+        let mut pairing = Pairing::default();
+        let mut pad = device(PAD, "DualSense", true);
+        pad.paired = true;
+        pad.connected = true;
+        let mut current = snap(vec![pad]);
+        assert!(pairing.pair(PAD));
+        apply(&mut pairing, &mut current, Event::Paired(PAD.into()));
+        assert!(pairing.busy());
+        apply(
+            &mut pairing,
+            &mut current,
+            Event::ConnectSucceeded(PAD.into()),
+        );
+        assert!(!pairing.busy());
     }
 
     #[test]

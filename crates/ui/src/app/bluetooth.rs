@@ -22,6 +22,7 @@ pub(super) struct BtState {
     bt: Option<Bluetooth>,
     snap: Snapshot,
     radio_on: bool,
+    power_pending: bool,
     links: Pairing,
     pad_list: bool,
     scanning: Option<Scan>,
@@ -143,6 +144,7 @@ impl App {
         match event {
             Event::Changed(snap) => {
                 if snap.adapter.is_some()
+                    && !self.btstate.power_pending
                     && snap.powered != self.btstate.radio_on
                     && let Some(bt) = &self.btstate.bt
                 {
@@ -166,7 +168,9 @@ impl App {
                 self.close_bt_entry();
                 self.bt_discovery();
             }
+            Event::PowerSucceeded => self.btstate.power_pending = false,
             Event::PowerFailed { on, reason } => {
+                self.btstate.power_pending = false;
                 if on == self.btstate.radio_on && on != self.btstate.snap.powered {
                     self.btstate.radio_on = self.btstate.snap.powered;
                     self.persisted(
@@ -184,7 +188,7 @@ impl App {
                 }
             }
             Event::PasskeyAsked(address) => self.passkey_asked(address),
-            Event::ConnectFailed(_) => {
+            Event::ConnectSucceeded(_) | Event::ConnectFailed(_) => {
                 self.bt_discovery();
             }
             Event::Passkey {
@@ -393,7 +397,11 @@ impl App {
     }
 
     fn set_radio(&mut self, on: bool) {
+        if self.btstate.power_pending {
+            return;
+        }
         let Some(bt) = &self.btstate.bt else { return };
+        self.btstate.power_pending = true;
         bt.power(on, true);
         self.btstate.radio_on = on;
         self.persisted("the Bluetooth radio", self.store.set_flag(RADIO, on));
@@ -424,7 +432,7 @@ impl App {
             .filter(audio)
             .filter(|d| d.paired && !self.bt_has_output(d))
             .map(|d| {
-                let busy = d.connected || s.links.is_connecting(&d.address);
+                let busy = s.links.is_connecting(&d.address);
                 BtRow {
                     icon: icon(d.kind),
                     name: d.name.clone(),
@@ -432,6 +440,8 @@ impl App {
                         "Connecting".into()
                     } else if s.links.connect_failed(&d.address) {
                         "Couldn't connect".into()
+                    } else if d.connected {
+                        "Connected".into()
                     } else {
                         "Not connected".into()
                     },

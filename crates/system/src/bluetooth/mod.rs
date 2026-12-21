@@ -164,7 +164,9 @@ pub enum Event {
     Changed(Snapshot),
     Paired(String),
     PairFailed(String),
+    ConnectSucceeded(String),
     ConnectFailed(String),
+    PowerSucceeded,
     PowerFailed {
         on: bool,
         reason: String,
