@@ -258,8 +258,7 @@ impl Ui {
                     "Local release branch only".to_owned()
                 } else {
                     format!(
-                        "{} → PR into {}/master{}",
-                        repo.branch,
+                        "release/{tag} → PR into {}/master{}",
                         opts.remote,
                         if opts.watch {
                             " · watch and verify"
