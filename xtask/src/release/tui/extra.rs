@@ -10,7 +10,7 @@ use ratatui::widgets::{List, ListItem, ListState};
 use std::io::{self, Write};
 use std::process::Command;
 
-const HELP: &str = "Release\n  ↑ ↓  Select a bump or enter a custom version\n  C    Toggle native checks. Pushes always run act.\n  P    Toggle push      W   Watch and verify\n  H    GitHub history   ← →  Browse releases\n\nChangelog\n  Optional # Headline, then a short paragraph and up to 3 bullets.\n  F2   Save draft       F3  Load draft for this version\n  F4   Pick commits     Ctrl+E  External editor\n  Ctrl+Z  Undo          PgUp/Dn  Scroll preview\n\nReview\n  T    Toggle local tests in dry runs. No tag or push.\n  Type the exact tag and press Enter to continue.\n  Tab / Shift+Tab  Switch tabs     Esc  Close or cancel";
+const HELP: &str = "Release\n  ↑ ↓  Select a bump or enter a custom version\n  C    Toggle formatting and Clippy.\n  P    Toggle push      W   Watch and verify\n  H    GitHub history   ← →  Browse releases\n\nChangelog\n  Optional # Headline, then a short paragraph and up to 3 bullets.\n  F2   Save draft       F3  Load draft for this version\n  F4   Pick commits     Ctrl+E  External editor\n  Ctrl+Z  Undo          PgUp/Dn  Scroll preview\n\nReview\n  T    Toggle local tests in dry runs. No branch or PR.\n  Type the exact tag and press Enter to continue.\n  Tab / Shift+Tab  Switch tabs     Esc  Close or cancel";
 
 pub(super) enum Overlay {
     Help,

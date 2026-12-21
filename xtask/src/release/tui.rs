@@ -255,10 +255,10 @@ impl Ui {
                 .areas(content);
                 let tag = target.as_ref().map(|v| format!("v{v}")).unwrap_or_default();
                 let destination = if opts.local {
-                    "Local tag only".to_owned()
+                    "Local release branch only".to_owned()
                 } else {
                     format!(
-                        "{} → {}{}",
+                        "{} → PR into {}/master{}",
                         repo.branch,
                         opts.remote,
                         if opts.watch {
@@ -327,9 +327,9 @@ impl Ui {
             "A clean, checked-out branch is required".into()
         } else if self.tab == 2 && opts.dry {
             if opts.test {
-                "Tests ON  ·  Enter runs local checks  ·  No tag or push".into()
+                "Tests ON  ·  Enter runs local checks  ·  No branch or PR".into()
             } else {
-                "Tests OFF  ·  Enter prints the plan  ·  No tag or push".into()
+                "Tests OFF  ·  Enter prints the plan  ·  No branch or PR".into()
             }
         } else if self.tab == 2 {
             target.map_or_else(
@@ -593,6 +593,7 @@ mod tests {
             merged: vec![],
             local: vec![],
             remote: vec![],
+            master: None,
             sync: "in sync".into(),
             github: None,
             workflow: "local only".into(),
@@ -642,7 +643,7 @@ mod tests {
                 .collect::<String>();
             for label in [
                 expected,
-                "No tag or push",
+                "No branch or PR",
                 "T Toggle tests",
                 opts.checks_label(),
                 "Release candidate",
@@ -702,7 +703,7 @@ mod tests {
             if i == 2 {
                 assert!(
                     screen.contains("Type v")
-                        && screen.contains("act workspace & image tests")
+                        && screen.contains("Formatting and Clippy")
                         && screen.contains("Repository")
                         && screen.contains("Update channels")
                         && screen.contains("Update card"),

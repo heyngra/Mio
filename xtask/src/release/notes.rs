@@ -54,7 +54,7 @@ pub(super) struct Commit {
 fn entries(log: &str) -> Vec<Commit> {
     log.lines()
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty() && !s.starts_with("chore: release v"))
         .map(|line| {
             let (prefix, summary) = line.split_once(": ").unwrap_or(("", line));
             let kind = prefix.split('(').next().unwrap_or("").trim_end_matches('!');
@@ -102,7 +102,7 @@ mod tests {
     use mio_update::feed::{NOTE_LINES, first_summary_lines};
     #[test]
     fn picker_uses_current_selection_and_wording() {
-        let mut rows = entries("feat: removed\nci: hidden");
+        let mut rows = entries("feat: removed\nchore: release v0.1.0\nci: hidden");
         rows[0].included = false;
         rows[1].included = true;
         rows[1].text = "New build".into();

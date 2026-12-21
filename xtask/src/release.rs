@@ -1,4 +1,4 @@
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 use std::process::Command;
 
 use mio_update::feed::{Channel, NOTE_LINES, release_summary};
@@ -9,12 +9,14 @@ mod candidate;
 mod checks;
 mod github;
 mod notes;
+mod pr;
 mod tui;
 mod versions;
 
 const HELP: &str = "cargo x release [VERSION] [OPTIONS]
 
 With no version, choose a release and review its Markdown notes interactively.
+A release is a pull request from release/vX.Y.Z into master; merging it publishes.
 Use patch, minor, major, beta, rc, stable or an explicit version like 0.2.0-beta.1.
 Patch, minor and major start from Stable. Beta and RC advance independently.
 Stable promotes the latest active RC, or the latest beta when no RC is active.
@@ -24,18 +26,18 @@ In the TUI use Tab to switch pages. Explicit versions skip confirmation.
   history            Browse recent GitHub releases and unfinished drafts
   verify TAG         Download and verify published assets
   retry TAG          Confirm a failed GitHub Actions rerun
-  resume TAG         Recheck and push a local release tag at HEAD
+  resume TAG         Recheck, push a local release branch and open its pull request
   candidate VERSION [--serve | --vm | --device HOST]
                      Build a signed candidate, serve it, test VM fallback or verify device rollback
 
   --dry-run          Preview without checks, tagging or pushing
-  --test             With --dry-run, run local checks and act without tagging or pushing
-  --watch            Follow publication and download assets for verification
-  --watch-tag TAG    Follow an existing release without tagging or pushing
-  --no-push          Create only a local annotated tag
-  --remote NAME      Push the branch and tag atomically (default origin)
+  --test             With --dry-run, run local checks and act without pushing
+  --watch            Follow the pull request and publication, then verify the assets
+  --watch-tag TAG    Follow an existing release without pushing
+  --no-push          Create only a local release branch
+  --remote NAME      Push the release branch there (default origin)
   --notes FILE       Read Markdown instead of generating notes from Git
-  --skip-checks      Skip native checks (pushes still require act)
+  --skip-checks      Skip formatting and Clippy
   --non-interactive  Require VERSION and skip prompts
   -h, --help         Show this help";
 
@@ -55,12 +57,12 @@ struct Options {
 
 impl Options {
     fn checks_label(&self) -> &'static str {
-        match (self.dry && !self.test, self.skip, self.local && !self.dry) {
-            (true, _, _) => "Preview only",
-            (_, true, true) => "Skipped",
-            (_, false, true) => "Formatting, Clippy and Rust tests",
-            (_, true, false) => "act workspace & image tests",
-            (_, false, false) => "Formatting, Clippy and act workspace & image tests",
+        match (self.dry, self.test, self.skip) {
+            (true, false, _) => "Preview only",
+            (true, true, true) => "act workspace & image tests",
+            (true, true, false) => "Formatting, Clippy and act workspace & image tests",
+            (false, _, true) => "Skipped",
+            (false, _, false) => "Formatting and Clippy",
         }
     }
 }
@@ -152,6 +154,7 @@ struct Repo {
     merged: Vec<Version>,
     local: Vec<Version>,
     remote: Vec<Version>,
+    master: Option<String>,
     sync: String,
     github: Option<String>,
     workflow: String,
@@ -189,6 +192,9 @@ fn sync_status(remote: &str, branch: &str, head: &str, refs: &str) -> String {
 
 impl Repo {
     fn read(opts: &Options) -> Result<Self, String> {
+        if !opts.local {
+            let _ = git(&["fetch", "--quiet", "--tags", &opts.remote]);
+        }
         let branch = git(&["branch", "--show-current"])?;
         let head = git(&["rev-parse", "HEAD"])?;
         let tags = |list: String| {
@@ -203,6 +209,7 @@ impl Repo {
             head,
             branch,
             remote: vec![],
+            master: None,
             sync: "Local only".into(),
             github: None,
             workflow: "Remote checks skipped".into(),
@@ -219,6 +226,11 @@ impl Repo {
                 &format!("refs/heads/{}", repo.branch),
                 "refs/tags/v*",
             ])?;
+            repo.master = refs
+                .lines()
+                .filter_map(|line| line.split_once('\t'))
+                .find(|(_, r)| *r == "refs/heads/master")
+                .map(|(sha, _)| sha.to_owned());
             repo.sync = sync_status(&opts.remote, &repo.branch, &repo.head, &refs);
             repo.remote = refs
                 .lines()
@@ -332,16 +344,20 @@ fn display_plan(repo: &Repo, opts: &Options, target: &Version, body: &str) {
     }
     println!("\nChecks · {}", opts.checks_label());
     if opts.dry {
-        println!("Dry run · no tag or push");
+        println!("Dry run · no branch or pull request");
         if !opts.local {
             println!("Preview destination · {} → {}", repo.branch, opts.remote);
         }
         return;
     }
-    println!("Annotated tag v{target} on {}", repo.branch);
+    println!(
+        "Branch release/v{target} from {} at {}",
+        repo.branch,
+        &repo.head[..10]
+    );
     if !opts.local {
         println!(
-            "Push branch and tag to {}{}",
+            "Pull request into master on {}{}",
             opts.remote,
             if opts.watch {
                 " and monitor GitHub Actions"
@@ -372,34 +388,12 @@ fn subcommand(args: &[String]) -> Result<(), String> {
             if cmd == "verify" {
                 artifacts::verify(&repo, &tag)
             } else {
-                let head = git(&[
-                    "rev-parse",
-                    "--verify",
-                    &format!("refs/tags/{tag}^{{commit}}"),
-                ])?;
-                github::retry(&repo, &tag, &head)
+                github::retry(&repo, &tag)
             }
         }
         [cmd, rest @ ..] if cmd == "candidate" => candidate::run(rest),
         _ => Err(HELP.into()),
     }
-}
-
-fn create_tag(tag: &str, head: &str, body: &str) -> Result<(), String> {
-    let mut child = Command::new("git")
-        .current_dir(crate::root())
-        .args(["tag", "-a", "--cleanup=whitespace", tag, head, "-F", "-"])
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("cannot start git tag: {e}"))?;
-    let clean = body.replace("\r\n", "\n").replace('\r', "\n");
-    let written = writeln!(child.stdin.take().unwrap(), "Mio {tag}\n\n{}", clean.trim());
-    let status = child.wait().map_err(|e| e.to_string())?;
-    written.map_err(|e| format!("cannot write release notes: {e}"))?;
-    if !status.success() {
-        return Err(format!("could not create {tag}"));
-    }
-    Ok(())
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
@@ -424,7 +418,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             || opts.notes.is_some()
             || opts.watch_tag.is_some())
     {
-        return Err("resume requires a local tag and a push destination".into());
+        return Err("resume requires a local release branch and a push destination".into());
     }
     if let Some(tag) = &opts.watch_tag {
         tag.strip_prefix('v')
@@ -432,12 +426,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .ok_or("expected an existing tag such as v0.1.0")?;
         let url = git(&["remote", "get-url", "--push", &opts.remote])?;
         let slug = github::repository(&url).ok_or("monitoring requires a github.com remote")?;
-        let head = git(&[
-            "rev-parse",
-            "--verify",
-            &format!("refs/tags/{tag}^{{commit}}"),
-        ])?;
-        return github::watch(slug, tag, &head, false);
+        return github::watch(slug, tag, false);
     }
     if opts.version.is_none()
         && (opts.scripted || !io::stdin().is_terminal() || !io::stdout().is_terminal())
@@ -453,20 +442,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let (v, body) = if resume {
             let v = version(choice)?;
             versions::next(&repo.remote, &v.to_string())?;
-            let reference = format!("refs/tags/v{v}");
-            if git(&["rev-parse", "--verify", &format!("{reference}^{{commit}}")])? != repo.head
-                || git(&[
-                    "for-each-ref",
-                    "--format=%(objecttype) %(contents:subject)",
-                    &reference,
-                ])? != format!("tag Mio v{v}")
-            {
-                return Err("resume requires a Mio release tag at HEAD".into());
-            }
-            (
-                v,
-                git(&["for-each-ref", "--format=%(contents:body)", &reference])?,
-            )
+            let body = pr::load_notes(&format!("v{v}"))?;
+            (v, body)
         } else {
             let v = versions::next(&repo.tags(opts.local), choice)?;
             let body = notes.generate(&repo.merged, &v, &repo.head)?;
@@ -489,7 +466,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             checks::run(&repo.head, !opts.skip, true, opts.version.is_none())?;
             println!("Local checks passed.");
         }
-        println!("Dry run complete. No tag created or pushed.");
+        println!("Dry run complete. Nothing was created or pushed.");
         return Ok(());
     }
     if opts.watch && !repo.can_watch {
@@ -498,54 +475,50 @@ pub fn run(args: &[String]) -> Result<(), String> {
         );
     }
     let tag = format!("v{target}");
-    let Repo { branch, head, .. } = repo;
+    let Repo {
+        branch,
+        head,
+        master,
+        github,
+        ..
+    } = repo;
     check_head(&branch, &head)?;
-    checks::run(&head, !opts.skip, !opts.local, opts.version.is_none())?;
-    check_head(&branch, &head)?;
-    let tag_ref = format!("refs/tags/{tag}");
-    let branch_ref = format!("{head}:refs/heads/{branch}");
-    if !opts.local {
-        git(&[
-            "push",
-            "--dry-run",
-            "--atomic",
-            "--no-follow-tags",
-            &opts.remote,
-            &branch_ref,
-            &format!("{head}:{tag_ref}"),
-        ])?;
-    }
-    if !resume {
-        println!("Tagging {tag}…");
-        create_tag(&tag, &head, &body)?;
-    }
-    if git(&["rev-parse", "--verify", &format!("{tag_ref}^{{commit}}")])? != head {
-        return Err("release tag changed".into());
-    }
-    if opts.local {
-        println!("Created {tag} locally.");
+    let slug = if opts.local {
+        None
     } else {
-        git(&[
-            "push",
-            "--atomic",
-            "--no-follow-tags",
-            &opts.remote,
-            &branch_ref,
-            &tag_ref,
-        ])
-        .map_err(|e| {
-            format!(
-                "{e}\n{tag} remains local. Retry with cargo x release resume {tag} --remote {}",
-                opts.remote
-            )
-        })?;
-        println!("Pushed {tag}. Check GitHub Actions for the release signing approval.");
-        if opts.watch
-            && let Some(slug) = repo.github
-        {
-            github::watch(&slug, &tag, &head, true)
-                .map_err(|e| format!("{tag} was pushed. Monitoring stopped: {e}"))?;
+        let slug = github.ok_or("a release pull request needs a github.com remote")?;
+        pr::ensure_none_open(&slug)?;
+        if let Some(master) = &master {
+            pr::confirm_base(&opts.remote, &head, master, opts.scripted)?;
         }
+        Some(slug)
+    };
+    if resume {
+        pr::resumable(&tag, &head)?;
+    } else {
+        pr::ensure_free((!opts.local).then_some(opts.remote.as_str()), &tag)?;
+    }
+    checks::run(&head, !opts.skip, false, opts.version.is_none())?;
+    check_head(&branch, &head)?;
+    if !resume {
+        pr::save_notes(&tag, &body)?;
+        pr::create_branch(&tag, &head)?;
+    }
+    let release_branch = pr::branch(&tag);
+    let Some(slug) = slug else {
+        println!("Created {release_branch} locally.");
+        return Ok(());
+    };
+    let url = pr::open(&slug, &opts.remote, &tag, &body).map_err(|e| {
+        format!(
+            "{e}\n{release_branch} remains. Retry with cargo x release resume {tag} --remote {}",
+            opts.remote
+        )
+    })?;
+    println!("Opened {url}\nMerging it publishes {tag}.");
+    if opts.watch {
+        github::watch(&slug, &tag, true)
+            .map_err(|e| format!("{tag} is open for review. Monitoring stopped: {e}"))?;
     }
     Ok(())
 }

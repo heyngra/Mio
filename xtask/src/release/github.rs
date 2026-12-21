@@ -59,11 +59,36 @@ pub(super) fn readiness(repo: &str) -> Result<String, String> {
     Ok(format!("Workflow {state}  ·  Signing {signing}"))
 }
 
-fn matching_run<'a>(runs: &'a Value, tag: &str, head: &str) -> Option<&'a Value> {
+fn titled<'a>(runs: &'a Value, title: &str) -> Option<&'a Value> {
     runs["workflow_runs"]
         .as_array()?
         .iter()
-        .find(|r| r["head_branch"] == tag && r["head_sha"] == head && r["event"] == "push")
+        .find(|r| r["display_title"] == title)
+}
+
+fn publish_title(tag: &str) -> String {
+    format!("Publish release/{tag}")
+}
+
+fn publish_run(repo: &str, tag: &str) -> Result<Option<Value>, String> {
+    let runs = api(
+        repo,
+        "actions/workflows/publish.yml/runs?event=pull_request_target&per_page=100",
+    )?;
+    Ok(titled(&runs, &publish_title(tag)).cloned())
+}
+
+fn build_run(repo: &str, head: &str) -> Result<Option<Value>, String> {
+    let runs = api(
+        repo,
+        &format!(
+            "actions/workflows/release.yml/runs?event=pull_request&head_sha={head}&per_page=1"
+        ),
+    )?;
+    Ok(runs["workflow_runs"]
+        .as_array()
+        .and_then(|runs| runs.first())
+        .cloned())
 }
 
 fn progress(run: &Value, jobs: &Value) -> String {
@@ -112,19 +137,16 @@ pub(super) fn history(repo: &str) -> Result<Vec<String>, String> {
     let releases = api(repo, "releases?per_page=30")?;
     let runs = api(
         repo,
-        "actions/workflows/release.yml/runs?event=push&per_page=100",
-    )?;
+        "actions/workflows/publish.yml/runs?event=pull_request_target&per_page=100",
+    )
+    .unwrap_or_default();
     let mut pages = vec![];
     for release in releases.as_array().ok_or("invalid release history")? {
         let Some(tag) = release["tag_name"].as_str() else {
             continue;
         };
         let Ok(v) = super::version(tag) else { continue };
-        let status = runs["workflow_runs"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|r| r["head_branch"] == tag)
+        let status = titled(&runs, &publish_title(tag))
             .and_then(|r| r["conclusion"].as_str().or_else(|| r["status"].as_str()))
             .unwrap_or("unknown");
         let files = super::artifacts::assets(release)?;
@@ -156,27 +178,27 @@ pub(super) fn history(repo: &str) -> Result<Vec<String>, String> {
     Ok(pages)
 }
 
-pub(super) fn retry(repo: &str, tag: &str, head: &str) -> Result<(), String> {
-    let runs = api(
-        repo,
-        &format!("actions/workflows/release.yml/runs?event=push&head_sha={head}&per_page=100"),
-    )?;
-    let run = matching_run(&runs, tag, head).ok_or("no matching release run")?;
+fn release_pr(repo: &str, tag: &str) -> Result<Value, String> {
+    super::pr::find(repo, tag)?.ok_or_else(|| format!("no release pull request for {tag}"))
+}
+
+pub(super) fn retry(repo: &str, tag: &str) -> Result<(), String> {
+    let pr = release_pr(repo, tag)?;
+    let run = if pr["state"] == "MERGED" {
+        publish_run(repo, tag)?
+    } else {
+        build_run(
+            repo,
+            pr["headRefOid"].as_str().ok_or("missing head commit")?,
+        )?
+    }
+    .ok_or("no matching release run")?;
     if run["conclusion"] != "failure" {
-        return Err("only a failed release can be retried".into());
+        return Err("only a failed run can be retried".into());
     }
     let id = run["id"].as_u64().ok_or("missing run ID")?;
-    let releases = api(repo, "releases?per_page=100")?;
-    if let Some(release) = releases
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|r| r["tag_name"] == tag)
-    {
-        if release["draft"] != true {
-            return Err("this release has already been published".into());
-        }
-        println!("Found unfinished draft for {tag}.");
+    if super::pr::published(repo, tag).is_ok() {
+        return Err("this release has already been published".into());
     }
     if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
         return Err("retry requires interactive confirmation".into());
@@ -203,49 +225,49 @@ pub(super) fn retry(repo: &str, tag: &str, head: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn watch(repo: &str, tag: &str, head: &str, verify: bool) -> Result<(), String> {
-    let path =
-        format!("actions/workflows/release.yml/runs?event=push&head_sha={head}&per_page=100");
+pub(super) fn watch(repo: &str, tag: &str, verify: bool) -> Result<(), String> {
     let mut last = String::new();
-    let mut id = None;
-    println!("Waiting for {repo} {tag}. Ctrl+C stops monitoring only.");
-    for attempt in 0.. {
-        let run = if let Some(id) = id {
-            api(repo, &format!("actions/runs/{id}"))?
-        } else {
-            let runs = api(repo, &path)?;
-            let Some(run) = matching_run(&runs, tag, head) else {
-                if attempt >= 24 {
-                    return Err(format!(
-                        "no matching run yet; see https://github.com/{repo}/actions/workflows/release.yml"
-                    ));
-                }
-                std::thread::sleep(Duration::from_secs(5));
-                continue;
-            };
-            println!("{}", run["html_url"].as_str().unwrap_or(""));
-            run.clone()
+    println!("Following {repo} {tag}. Ctrl+C stops monitoring only.");
+    loop {
+        let pr = release_pr(repo, tag)?;
+        let url = pr["url"].as_str().unwrap_or(tag);
+        let merged = pr["state"] == "MERGED";
+        let run = match pr["state"].as_str() {
+            Some("MERGED") => publish_run(repo, tag)?,
+            Some("OPEN") => build_run(
+                repo,
+                pr["headRefOid"].as_str().ok_or("missing head commit")?,
+            )?,
+            _ => return Err(format!("{url} was closed without merging")),
         };
-        let number = run["id"].as_u64().ok_or("missing workflow run ID")?;
-        id = Some(number);
-        let jobs = api(repo, &format!("actions/runs/{number}/jobs?per_page=100"))?;
-        let report = progress(&run, &jobs);
+        let mut report = if merged {
+            format!("Merged {url}")
+        } else {
+            format!("Open {url}")
+        };
+        if let Some(run) = &run {
+            let number = run["id"].as_u64().ok_or("missing workflow run ID")?;
+            let jobs = api(repo, &format!("actions/runs/{number}/jobs?per_page=100"))?;
+            report = format!("{report}\n{}", progress(run, &jobs));
+            if !merged && run["conclusion"] == "success" {
+                report.push_str("\nReady. Merge the pull request to publish.");
+            }
+        }
         if last != report {
             println!("{report}");
             last = report;
         }
-        if run["status"] == "completed" {
+        if merged
+            && let Some(run) = run
+            && run["status"] == "completed"
+        {
             if run["conclusion"] != "success" {
                 return Err(format!(
-                    "workflow finished with {}. Review the draft with cargo x release history and retry failed jobs with cargo x release retry {tag}",
+                    "publishing finished with {}. Retry failed jobs with cargo x release retry {tag}",
                     run["conclusion"]
                 ));
             }
-            let release = api(repo, &format!("releases/tags/{tag}"))?;
-            if release["draft"] != false {
-                return Err("workflow finished but release is still a draft".into());
-            }
-            println!("Published {}", release["html_url"].as_str().unwrap_or(tag));
+            println!("Published {}", super::pr::published(repo, tag)?);
             return if verify {
                 super::artifacts::verify(repo, tag)
             } else {
@@ -254,7 +276,6 @@ pub(super) fn watch(repo: &str, tag: &str, head: &str, verify: bool) -> Result<(
         }
         std::thread::sleep(Duration::from_secs(15));
     }
-    unreachable!()
 }
 
 #[cfg(test)]
@@ -262,13 +283,13 @@ mod tests {
     use super::*;
     use serde_json::json;
     #[test]
-    fn watches_only_the_matching_tag_and_commit() {
+    fn follows_only_the_matching_publish_run() {
         let runs = json!({"workflow_runs":[
-            {"event":"push","head_branch":"v1.0.0","head_sha":"other"},
-            {"event":"push","head_branch":"v1.0.0-rc.1","head_sha":"abc"},
-            {"id":5,"event":"push","head_branch":"v1.0.0","head_sha":"abc","status":"waiting"}
+            {"display_title":"Discard release/v1.0.0"},
+            {"display_title":"Publish release/v1.0.0-rc.1"},
+            {"id":5,"display_title":"Publish release/v1.0.0","status":"waiting"}
         ]});
-        let run = matching_run(&runs, "v1.0.0", "abc").unwrap();
+        let run = titled(&runs, &publish_title("v1.0.0")).unwrap();
         assert_eq!(run["id"], 5);
         let jobs = json!({"jobs":[{"name":"flasher / build","status":"in_progress","steps":[{"name":"Build","status":"in_progress"}]}]});
         let status = progress(run, &jobs);

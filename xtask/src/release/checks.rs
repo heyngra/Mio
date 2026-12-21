@@ -106,24 +106,6 @@ pub(super) fn run(
                 "warnings",
             ]),
         ));
-        if !require_act {
-            let mut tests = crate::cargo(&[
-                "test",
-                "--workspace",
-                "--exclude",
-                "mio-preview",
-                "--locked",
-                "--lib",
-                "--bins",
-                "--tests",
-                "--release",
-            ]);
-            for (k, v) in crate::RELEASE_PROFILE_ENV {
-                tests.env(k, v);
-            }
-            jobs.push(("Rust tests (release)", tests));
-            jobs.push(("Flasher tests", cargo_flasher(&["test", "--locked"])));
-        }
     }
     if require_act {
         jobs.push(("act · full release checks", act(head, &receipt)));
@@ -239,7 +221,7 @@ fn dashboard(
                     KeyCode::Esc => {
                         let _ = child.kill();
                         let _ = child.wait();
-                        return Err("cancelled before tagging".into());
+                        return Err("cancelled before the release was opened".into());
                     }
                     KeyCode::Char('l' | 'L') => expanded = !expanded,
                     KeyCode::PageUp => {

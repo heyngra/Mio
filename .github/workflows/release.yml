@@ -1,12 +1,12 @@
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
+  pull_request:
+    branches: [master]
 
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+  group: release-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -17,14 +17,61 @@ env:
   WORK: /var/tmp/mio-build
 
 jobs:
+  plan:
+    if: startsWith(github.head_ref, 'release/v') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.head_ref }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          tag="${BRANCH#release/}"
+          version="${tag#v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-(beta|rc)\.[0-9]+)?$'; then
+            echo "::error::the branch $BRANCH is not release/v<major>.<minor>.<patch>[-beta.N|-rc.N]"
+            exit 1
+          fi
+          if [ "$(gh pr view "$NUMBER" --json title --jq .title)" != "Mio $tag" ]; then
+            echo "::error::the pull request title must be 'Mio $tag'"
+            exit 1
+          fi
+          if ! gh pr view "$NUMBER" --json body --jq .body | grep -q '[^[:space:]]'; then
+            echo "::error::the pull request body holds the release notes and is empty"
+            exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" > /dev/null 2>&1; then
+            echo "::error::the tag $tag already exists"
+            exit 1
+          fi
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null); then
+            if [ "$draft" != true ]; then
+              echo "::error::$tag is already published"
+              exit 1
+            fi
+            gh release delete "$tag" --yes
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   builder:
+    needs: plan
     uses: ./.github/workflows/builder.yml
     permissions:
       contents: read
       packages: write
 
   release:
-    needs: builder
+    needs: [plan, builder]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -34,9 +81,6 @@ jobs:
     permissions:
       contents: write
       packages: read
-    outputs:
-      manifest: ${{ steps.files.outputs.manifest }}
-      sums: ${{ steps.files.outputs.sums }}
     container:
       image: ${{ needs.builder.outputs.image }}
       credentials:
@@ -48,48 +92,21 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
 
-      - id: version
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          version="${GITHUB_REF_NAME#v}"
-          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
-            echo "::error::the tag $GITHUB_REF_NAME is not v<major>.<minor>.<patch>[-<pre>]"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          tag="refs/tags/$GITHUB_REF_NAME"
-          tag_type=$(git for-each-ref --format='%(objecttype)' "$tag")
-          if [ "$tag_type" = "tag" ]; then
-            tag_msg=$(git for-each-ref --format='%(contents)' "$tag" | tr -d '\r')
-            tag_subject=$(printf '%s\n' "$tag_msg" | head -n 1)
-            if [ "$tag_subject" = "Mio $GITHUB_REF_NAME" ]; then
-              test "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse HEAD)"
-              printf '%s\n' "$tag_msg" | awk '
-                NR == 1 { next }
-                !started && /^[[:space:]]*$/ { next }
-                /^-----BEGIN PGP SIGNATURE-----$/ { exit }
-                { started = 1; print }
-              ' > release-notes.md
-              if grep -q '[^[:space:]]' release-notes.md; then
-                echo "notes=release-notes.md" >> "$GITHUB_OUTPUT"
-                echo "Extracted release notes from $tag ($(wc -l < release-notes.md) lines)"
-              fi
-            fi
-          fi
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - id: build
         uses: ./.github/actions/build-image
         env:
           MIO_BUILDER_IMAGE: ${{ needs.builder.outputs.image }}
         with:
-          version: ${{ steps.version.outputs.version }}
+          version: ${{ needs.plan.outputs.version }}
 
       - name: Rust tests
         run: cargo test --workspace --exclude mio-preview --lib --bins --tests --release --locked
 
       - name: Compress and checksum
-        id: files
         env:
           IMG: ${{ steps.build.outputs.image }}
         run: |
@@ -103,13 +120,13 @@ jobs:
           cd release
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
-          echo "manifest=$(sha256sum manifest.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           ls -lh
 
-      - if: ${{ !env.ACT }}
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
+          tag_name: ${{ needs.plan.outputs.tag }}
+          name: ${{ needs.plan.outputs.tag }}
+          target_commitish: ${{ github.event.pull_request.head.sha }}
           files: |
             release/*.img.xz
             release/SHA256SUMS
@@ -119,106 +136,68 @@ jobs:
             release/root.img
             release/root.chunks
           draft: true
-          body_path: ${{ steps.version.outputs.notes }}
-          generate_release_notes: ${{ steps.version.outputs.notes == '' }}
-          prerelease: ${{ contains(steps.version.outputs.version, '-') }}
+          body: "Draft built from #${{ github.event.pull_request.number }}"
+          prerelease: ${{ contains(needs.plan.outputs.version, '-') }}
           fail_on_unmatched_files: true
 
-  sign:
-    needs: release
-    if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    environment: release
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          sparse-checkout: crates/update/keys/ci-release.hex
-          sparse-checkout-cone-mode: false
-
-      - name: Require an approval rule on the release environment
-        if: ${{ !env.ACT }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/release" \
-            --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length')
-          if [ "$reviewers" -lt 1 ]; then
-            echo "::error::the release environment has no required reviewers, so the manifest is not signed"
-            exit 1
-          fi
-
-      - name: Sign the manifest and SHA256SUMS
-        env:
-          GH_TOKEN: ${{ github.token }}
-          KEY: ${{ secrets.MIO_SIGNING_KEY }}
-          MANIFEST: ${{ needs.release.outputs.manifest }}
-          SUMS: ${{ needs.release.outputs.sums }}
-        run: |
-          if [ -z "$KEY" ]; then
-            echo "::error::the release environment has no MIO_SIGNING_KEY"
-            exit 1
-          fi
-          umask 077
-          key="$RUNNER_TEMP/release.der"
-          trap 'rm -f "$key"' EXIT
-          printf '%s' "$KEY" | base64 -d > "$key"
-          public=$(openssl pkey -inform DER -in "$key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
-          if [ "$public" != "$(tr -d ' \n' < crates/update/keys/ci-release.hex)" ]; then
-            echo "::error::MIO_SIGNING_KEY is not the key in crates/update/keys/ci-release.hex"
-            exit 1
-          fi
-          if [ -n "${ACT:-}" ]; then
-            echo '{"version":"act"}' > manifest.json
-            echo "0000  mio-act.img.xz" > SHA256SUMS
-          else
-            gh release download "$GITHUB_REF_NAME" --pattern manifest.json --pattern SHA256SUMS --dir .
-          fi
-          if [ -z "${ACT:-}" ] && [ "$(sha256sum manifest.json | cut -d' ' -f1)" != "$MANIFEST" ]; then
-            echo "::error::the draft manifest is not the one the release job built"
-            exit 1
-          fi
-          if [ -z "${ACT:-}" ] && [ "$(sha256sum SHA256SUMS | cut -d' ' -f1)" != "$SUMS" ]; then
-            echo "::error::the draft SHA256SUMS is not the one the release job built"
-            exit 1
-          fi
-          openssl pkey -inform DER -in "$key" -pubout -out "$RUNNER_TEMP/release.pub"
-          for file in manifest.json SHA256SUMS; do
-            sig="${file%.json}.sig"
-            openssl pkeyutl -sign -keyform DER -inkey "$key" -rawin -in "$file" -out "$sig"
-            openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/release.pub" -rawin -in "$file" -sigfile "$sig"
-          done
-          if [ -z "${ACT:-}" ]; then
-            gh release upload "$GITHUB_REF_NAME" manifest.sig SHA256SUMS.sig
-          fi
-
   flasher:
-    needs: release
+    needs: [plan, release]
     uses: ./.github/workflows/flasher.yml
     with:
-      tag: ${{ github.ref_name }}
+      tag: ${{ needs.plan.outputs.tag }}
+      ref: ${{ github.event.pull_request.head.sha }}
     permissions:
       contents: write
 
-  publish:
-    needs: [release, sign, flasher]
-    if: ${{ always() && needs.release.result == 'success' && needs.flasher.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
+  record:
+    needs: [plan, release, flasher]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - name: Publish the release
+      - name: Record what was built
         env:
           GH_TOKEN: ${{ github.token }}
-          SIGNED: ${{ needs.sign.result }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ "$SIGNED" = skipped ]; then
-            echo "::warning::the repository is private, so the update manifest is not signed and the feed refuses this release"
+          assets=$(gh release view "$TAG" --json assets --jq '[.assets[] | {name, digest}] | sort_by(.name)')
+          tree=$(gh api "repos/$GH_REPO/git/commits/$SHA" --jq .tree.sha)
+          jq -n --arg sha "$SHA" --arg tree "$tree" --argjson assets "$assets" \
+            '{sha: $sha, tree: $tree, assets: $assets}' | tee release-record.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-record
+          path: release-record.json
+          if-no-files-found: error
+          overwrite: true
+
+  gate:
+    name: release gate
+    needs: [plan, builder, release, flasher, record]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ startsWith(github.head_ref, 'release/v') && github.event.pull_request.head.repo.full_name == github.repository }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$RELEASE" != true ]; then
+            exit 0
           fi
-          if [ -z "${ACT:-}" ]; then
-            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "::error::the release build did not succeed"
+              exit 1
+            fi
+          done
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/compare/master...$SHA" --jq .behind_by)" != 0 ]; then
+            echo "::error::master has moved on, merge it into this branch to rebuild"
+            exit 1
           fi
