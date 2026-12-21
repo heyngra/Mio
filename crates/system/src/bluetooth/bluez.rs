@@ -1,23 +1,27 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use zbus::blocking::{Connection, MessageIterator, Proxy};
-use zbus::message::Type as MessageType;
-use zbus::zvariant::{OwnedObjectPath, Value};
+use zbus::message::{Message, Type as MessageType};
+use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 use zbus::{MatchRule, interface};
 
 use crate::Cancel;
 use crate::dbus::{self, Managed, flag, string};
 
-use super::{Device, Event, OnEvent, Scan, Snapshot, address_of, kind_of, pin_for, roles};
+use super::{
+    A2DP_SINK_UUID, Device, Event, OnEvent, Snapshot, address_of, kind_of, pin_for, roles,
+};
 
 const SERVICE: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
 const DEVICE: &str = "org.bluez.Device1";
 const BATTERY: &str = "org.bluez.Battery1";
 const AGENT_PATH: &str = "/mio/agent";
+const ADVANCED_AUDIO_UUID: &str = "0000110d-0000-1000-8000-00805f9b34fb";
 
 static PAIRING: Mutex<Option<String>> = Mutex::new(None);
 static ANSWER: Mutex<Answer> = Mutex::new(Answer::Idle);
@@ -74,8 +78,35 @@ fn only_while_pairing(device: &OwnedObjectPath) -> Result<(), AgentError> {
 pub struct Handle {
     conn: Connection,
     on_event: Arc<OnEvent>,
-    discovering: Arc<Mutex<Option<Scan>>>,
+    discovery: Arc<Discovery>,
+    reconnect: Arc<Mutex<Reconnect>>,
     cancel: Cancel,
+}
+
+#[derive(Default)]
+struct Discovery {
+    requested: AtomicBool,
+    active: Mutex<bool>,
+}
+
+#[derive(Default)]
+struct Reconnect {
+    pending: HashSet<String>,
+    suppressed: HashSet<String>,
+}
+
+impl Reconnect {
+    fn begin(&mut self, address: &str) -> bool {
+        !self.is_suppressed(address) && self.pending.insert(address.to_owned())
+    }
+
+    fn is_suppressed(&self, address: &str) -> bool {
+        self.suppressed.contains(&address.to_ascii_uppercase())
+    }
+
+    fn allows_audio(&self, address: &str, bonded: bool, blocked: bool, uuids: &[String]) -> bool {
+        bonded && !blocked && reconnect_profile(uuids).is_some() && !self.is_suppressed(address)
+    }
 }
 
 #[derive(Debug, zbus::DBusError)]
@@ -86,9 +117,11 @@ enum AgentError {
     Rejected(String),
 }
 
+#[derive(Clone)]
 struct Agent {
     on_event: Arc<OnEvent>,
     latest: Arc<Mutex<Snapshot>>,
+    reconnect: Arc<Mutex<Reconnect>>,
 }
 
 fn random() -> u32 {
@@ -189,8 +222,39 @@ impl Agent {
         only_while_pairing(&device)
     }
 
-    fn authorize_service(&self, device: OwnedObjectPath, _uuid: String) -> Result<(), AgentError> {
-        only_while_pairing(&device)
+    async fn authorize_service(
+        &self,
+        device: OwnedObjectPath,
+        uuid: String,
+        #[zbus(connection)] conn: &zbus::Connection,
+    ) -> Result<(), AgentError> {
+        if pairing(&device) {
+            return Ok(());
+        }
+        let denied = || AgentError::Rejected("audio service not authorized".into());
+        if !uuid.eq_ignore_ascii_case(ADVANCED_AUDIO_UUID) {
+            return Err(denied());
+        }
+        let address = address_of(device.as_str()).ok_or_else(denied)?;
+        let proxy = zbus::Proxy::new(conn, SERVICE, device, DEVICE)
+            .await
+            .map_err(|_| denied())?;
+        let uuids = proxy
+            .get_property::<Vec<String>>("UUIDs")
+            .await
+            .unwrap_or_default();
+        let bonded = proxy.get_property::<bool>("Bonded").await.unwrap_or(false);
+        let blocked = proxy.get_property::<bool>("Blocked").await.unwrap_or(true);
+        if self
+            .reconnect
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .allows_audio(&address, bonded, blocked, &uuids)
+        {
+            Ok(())
+        } else {
+            Err(denied())
+        }
     }
 
     fn cancel(&self) {
@@ -237,15 +301,19 @@ fn snapshot(m: &Managed) -> Snapshot {
             let appearance = d
                 .get("Appearance")
                 .and_then(|v| u16::try_from(v.clone()).ok());
-            let name = string(d, "Name")?;
+            let address = string(d, "Address")?;
+            let paired = flag(d, "Paired") || flag(d, "Bonded");
+            let name = string(d, "Name").or_else(|| {
+                paired.then(|| string(d, "Alias").unwrap_or_else(|| address.clone()))
+            })?;
             let (audio, pad) = roles(class, &icon, appearance, &uuids);
             let keyboard = !pad && super::is_keyboard(class, &icon, appearance);
             let mouse = !pad && !keyboard && super::is_mouse(class, &icon, appearance);
             Some(Device {
-                address: string(d, "Address").unwrap_or_default(),
+                address,
                 name,
                 kind: kind_of(class, &icon),
-                paired: flag(d, "Paired") || flag(d, "Bonded"),
+                paired,
                 connected: flag(d, "Connected"),
                 battery: ifaces
                     .get(BATTERY)
@@ -269,19 +337,29 @@ fn snapshot(m: &Managed) -> Snapshot {
     }
 }
 
-fn device_path(conn: &Connection, address: &str) -> Option<OwnedObjectPath> {
-    let m = managed(conn).ok()?;
+fn device_path(m: &Managed, address: &str) -> Option<OwnedObjectPath> {
+    let adapter = adapter_path(m)?;
     m.iter()
-        .find(|(_, i)| {
-            i.get(DEVICE)
-                .and_then(|d| string(d, "Address"))
-                .is_some_and(|a| a.eq_ignore_ascii_case(address))
+        .find(|(path, i)| {
+            path.as_str()
+                .rsplit_once('/')
+                .is_some_and(|(parent, _)| parent == adapter.as_str())
+                && i.get(DEVICE)
+                    .and_then(|d| string(d, "Address"))
+                    .is_some_and(|a| a.eq_ignore_ascii_case(address))
         })
         .map(|(p, _)| p.clone())
 }
 
 fn connected(d: &Proxy<'_>) -> bool {
     d.get_property::<bool>("Connected").unwrap_or(false)
+}
+
+fn reconnect_profile(uuids: &[String]) -> Option<&'static str> {
+    uuids
+        .iter()
+        .any(|uuid| uuid.eq_ignore_ascii_case(A2DP_SINK_UUID))
+        .then_some(A2DP_SINK_UUID)
 }
 
 fn wait<T>(
@@ -369,12 +447,29 @@ fn register_agent(conn: &Connection, cancel: &Cancel) {
     }
 }
 
-fn watch(
-    mut conn: Connection,
-    on_event: Arc<OnEvent>,
-    latest: Arc<Mutex<Snapshot>>,
-    cancel: Cancel,
-) {
+fn state_changed(signal: &Message) -> bool {
+    let header = signal.header();
+    if header
+        .member()
+        .is_none_or(|m| m.as_str() != "PropertiesChanged")
+    {
+        return true;
+    }
+    let body = signal.body();
+    let Ok((interface, changed, invalidated)) =
+        body.deserialize::<(&str, HashMap<&str, OwnedValue>, Vec<&str>)>()
+    else {
+        return true;
+    };
+    interface != DEVICE
+        || changed
+            .keys()
+            .copied()
+            .chain(invalidated)
+            .any(|p| !matches!(p, "RSSI" | "TxPower" | "ManufacturerData" | "ServiceData"))
+}
+
+fn watch(mut conn: Connection, agent: Agent, cancel: Cancel) {
     let mut backoff = Duration::from_secs(1);
     loop {
         if cancel.is_cancelled() {
@@ -383,8 +478,8 @@ fn watch(
         let (dirty_tx, dirty_rx): (Sender<()>, Receiver<()>) = channel();
         let publisher = {
             let conn = conn.clone();
-            let on_event = on_event.clone();
-            let latest = latest.clone();
+            let on_event = agent.on_event.clone();
+            let latest = agent.latest.clone();
             std::thread::Builder::new()
                 .name("mio-bt-state".into())
                 .spawn(move || publish(conn, dirty_rx, on_event, latest))
@@ -401,7 +496,8 @@ fn watch(
         {
             backoff = Duration::from_secs(1);
             for msg in iter {
-                if cancel.is_cancelled() || msg.is_err() || dirty_tx.send(()).is_err() {
+                let Ok(msg) = msg else { break };
+                if cancel.is_cancelled() || (state_changed(&msg) && dirty_tx.send(()).is_err()) {
                     break;
                 }
             }
@@ -418,11 +514,7 @@ fn watch(
         }
         backoff = (backoff * 2).min(Duration::from_secs(30));
         if let Ok(fresh) = Connection::system() {
-            let agent = Agent {
-                on_event: on_event.clone(),
-                latest: latest.clone(),
-            };
-            let _ = fresh.object_server().at(AGENT_PATH, agent);
+            let _ = fresh.object_server().at(AGENT_PATH, agent.clone());
             register_agent(&fresh, &cancel);
             conn = fresh;
         }
@@ -462,29 +554,30 @@ impl Handle {
     pub fn start(on_event: OnEvent) -> Option<Handle> {
         let conn = Connection::system().ok()?;
         let on_event = Arc::new(on_event);
-        let latest = Arc::new(Mutex::new(Snapshot::default()));
+        let reconnect = Arc::new(Mutex::new(Reconnect::default()));
         let agent = Agent {
             on_event: on_event.clone(),
-            latest: latest.clone(),
+            latest: Arc::default(),
+            reconnect: reconnect.clone(),
         };
-        conn.object_server().at(AGENT_PATH, agent).ok()?;
+        conn.object_server().at(AGENT_PATH, agent.clone()).ok()?;
         let cancel = Cancel::new();
         {
             let conn = conn.clone();
-            let on_event = on_event.clone();
             let cancel = cancel.clone();
             std::thread::Builder::new()
                 .name("mio-bt".into())
                 .spawn(move || {
                     register_agent(&conn, &cancel);
-                    watch(conn, on_event, latest, cancel)
+                    watch(conn, agent, cancel)
                 })
                 .ok()?;
         }
         Some(Handle {
             conn,
             on_event,
-            discovering: Arc::new(Mutex::new(None)),
+            discovery: Arc::default(),
+            reconnect,
             cancel,
         })
     }
@@ -495,7 +588,7 @@ impl Handle {
     }
 
     fn device(&self, address: &str) -> Option<Proxy<'static>> {
-        let path = device_path(&self.conn, address)?;
+        let path = device_path(&managed(&self.conn).ok()?, address)?;
         Proxy::new(&self.conn, SERVICE, path, DEVICE).ok()
     }
 
@@ -503,7 +596,8 @@ impl Handle {
         let me = Handle {
             conn: self.conn.clone(),
             on_event: self.on_event.clone(),
-            discovering: self.discovering.clone(),
+            discovery: self.discovery.clone(),
+            reconnect: self.reconnect.clone(),
             cancel: self.cancel.clone(),
         };
         std::thread::spawn(move || f(&me));
@@ -525,38 +619,49 @@ impl Handle {
     }
 
     fn stop_discovery(&self) {
-        let Some(a) = self.adapter() else { return };
-        let mut active = self.discovering.lock().unwrap_or_else(|e| e.into_inner());
-        if active.take().is_some() || a.get_property::<bool>("Discovering").unwrap_or(false) {
+        let mut active = self
+            .discovery
+            .active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if std::mem::take(&mut *active)
+            && let Some(a) = self.adapter()
+        {
             let _: zbus::Result<()> = a.call("StopDiscovery", &());
         }
     }
 
-    pub fn discover(&self, scan: Option<Scan>) {
-        self.spawn(move |h| {
-            let Some(a) = h.adapter() else { return };
-            let mut active = h.discovering.lock().unwrap_or_else(|e| e.into_inner());
-            if *active == scan {
+    pub fn discover(&self, enabled: bool) {
+        self.discovery.requested.store(enabled, Ordering::Relaxed);
+        self.spawn(|h| {
+            let mut active = h.discovery.active.lock().unwrap_or_else(|e| e.into_inner());
+            let requested = h.discovery.requested.load(Ordering::Relaxed);
+            if !requested && !*active {
                 return;
             }
-            if active.take().is_some() || a.get_property::<bool>("Discovering").unwrap_or(false) {
-                let _: zbus::Result<()> = a.call("StopDiscovery", &());
-            }
-            let Some(scan) = scan else { return };
-            let transport = match scan {
-                Scan::Audio => "bredr",
-                Scan::Pads => "auto",
+            let Some(a) = h.adapter() else {
+                *active = false;
+                return;
             };
-            let mut filter: HashMap<&str, Value> = HashMap::new();
-            filter.insert("Transport", Value::from(transport));
-            let _: zbus::Result<()> = a.call("SetDiscoveryFilter", &(filter,));
-            if a.call::<_, _, ()>("StartDiscovery", &()).is_ok() {
-                *active = Some(scan);
+            if !requested {
+                *active = false;
+                let _: zbus::Result<()> = a.call("StopDiscovery", &());
+                return;
             }
+            if *active && a.get_property::<bool>("Discovering").unwrap_or(false) {
+                return;
+            }
+            let filter = HashMap::from([
+                ("Transport", Value::from("auto")),
+                ("DuplicateData", Value::from(false)),
+            ]);
+            let _: zbus::Result<()> = a.call("SetDiscoveryFilter", &(filter,));
+            *active = a.call::<_, _, ()>("StartDiscovery", &()).is_ok();
         });
     }
 
     pub fn pair(&self, address: String) {
+        self.allow_reconnect(&address);
         self.spawn(move |h| {
             h.stop_discovery();
             let Some(d) = h.device(&address) else {
@@ -597,6 +702,7 @@ impl Handle {
     }
 
     pub fn connect(&self, address: String) {
+        self.allow_reconnect(&address);
         self.spawn(move |h| {
             h.stop_discovery();
             let Some(d) = h.device(&address) else { return };
@@ -610,25 +716,71 @@ impl Handle {
             return;
         }
         self.spawn(move |h| {
-            h.stop_discovery();
+            let mut addresses = addresses;
+            {
+                let state = h.reconnect_state();
+                addresses.retain(|a| !state.pending.contains(a) && !state.is_suppressed(a));
+            }
+            if addresses.is_empty() || h.cancel.is_cancelled() {
+                return;
+            }
+            let Ok(devices) = managed(&h.conn) else {
+                return;
+            };
             for address in addresses {
-                if h.cancel.is_cancelled() {
-                    return;
-                }
-                let Some(d) = h.device(&address) else {
+                let Some(path) = device_path(&devices, &address) else {
                     continue;
                 };
-                if connected(&d) {
+                if !h.reconnect_state().begin(&address) {
                     continue;
                 }
-                if let Err(e) = d.call::<_, _, ()>("Connect", &()) {
-                    eprintln!("mio: bluetooth: reconnecting {address} failed: {e}");
-                }
+                h.spawn(move |h| {
+                    h.reconnect_device(path, &address);
+                    h.reconnect_state().pending.remove(&address);
+                });
             }
         });
     }
 
+    fn reconnect_device(&self, path: OwnedObjectPath, address: &str) {
+        let Ok(d) = Proxy::new(&self.conn, SERVICE, path, DEVICE) else {
+            return;
+        };
+        let paired = d.get_property::<bool>("Paired").unwrap_or(false)
+            || d.get_property::<bool>("Bonded").unwrap_or(false);
+        if !paired || connected(&d) || d.get_property::<bool>("Blocked").unwrap_or(false) {
+            return;
+        }
+        let uuids = d.get_property::<Vec<String>>("UUIDs").unwrap_or_default();
+        if self.cancel.is_cancelled() || self.reconnect_state().is_suppressed(address) {
+            return;
+        }
+        let _: zbus::Result<()> = match reconnect_profile(&uuids) {
+            Some(profile) => d.call("ConnectProfile", &(profile,)),
+            None => d.call("Connect", &()),
+        };
+    }
+
+    fn reconnect_state(&self) -> std::sync::MutexGuard<'_, Reconnect> {
+        self.reconnect
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn allow_reconnect(&self, address: &str) {
+        self.reconnect_state()
+            .suppressed
+            .remove(&address.to_ascii_uppercase());
+    }
+
+    fn suppress_reconnect(&self, address: &str) {
+        self.reconnect_state()
+            .suppressed
+            .insert(address.to_ascii_uppercase());
+    }
+
     pub fn disconnect(&self, address: String) {
+        self.suppress_reconnect(&address);
         self.spawn(move |h| {
             if let Some(d) = h.device(&address) {
                 let _: zbus::Result<()> = d.call("Disconnect", &());
@@ -637,8 +789,17 @@ impl Handle {
     }
 
     pub fn forget(&self, address: String) {
+        self.suppress_reconnect(&address);
         self.spawn(move |h| {
-            let (Some(a), Some(path)) = (h.adapter(), device_path(&h.conn, &address)) else {
+            let Ok(devices) = managed(&h.conn) else {
+                return;
+            };
+            let (Some(adapter), Some(path)) =
+                (adapter_path(&devices), device_path(&devices, &address))
+            else {
+                return;
+            };
+            let Ok(a) = Proxy::new(&h.conn, SERVICE, adapter, ADAPTER) else {
                 return;
             };
             if let Err(e) = a.call::<_, _, ()>("RemoveDevice", &(&path,)) {
@@ -651,6 +812,85 @@ impl Handle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_reconnect_only_holds_up_the_same_device() {
+        let mut state = Reconnect::default();
+        assert!(state.begin("headphones"));
+        assert!(!state.begin("headphones"));
+        assert!(state.begin("gamepad"));
+        state.pending.remove("headphones");
+        assert!(state.begin("headphones"));
+        state.pending.remove("gamepad");
+        state.suppressed.insert("GAMEPAD".into());
+        assert!(!state.begin("gamepad"));
+    }
+
+    #[test]
+    fn incoming_audio_requires_a_bonded_unblocked_and_enabled_sink() {
+        let mut state = Reconnect::default();
+        let uuids = [A2DP_SINK_UUID.to_owned()];
+        assert!(state.allows_audio("headphones", true, false, &uuids));
+        assert!(!state.allows_audio("headphones", false, false, &uuids));
+        assert!(!state.allows_audio("headphones", true, true, &uuids));
+        assert!(!state.allows_audio("headphones", true, false, &[]));
+        state.suppressed.insert("HEADPHONES".into());
+        assert!(!state.allows_audio("headphones", true, false, &uuids));
+    }
+
+    #[test]
+    fn reconnect_prefers_a2dp_when_the_remote_device_offers_it() {
+        let le_audio = "0000184e-0000-1000-8000-00805f9b34fb".to_owned();
+        assert_eq!(reconnect_profile(std::slice::from_ref(&le_audio)), None);
+        assert_eq!(
+            reconnect_profile(&[le_audio, A2DP_SINK_UUID.to_ascii_uppercase()]),
+            Some(A2DP_SINK_UUID)
+        );
+    }
+
+    #[test]
+    fn scan_updates_only_refresh_the_snapshot_when_device_state_changes() {
+        let changed = HashMap::from([("RSSI", Value::from(-55i16))]);
+        let signal = |invalidated: Vec<&str>| {
+            Message::signal(
+                "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF",
+                "org.freedesktop.DBus.Properties",
+                "PropertiesChanged",
+            )
+            .unwrap()
+            .build(&(DEVICE, &changed, invalidated))
+            .unwrap()
+        };
+        assert!(!state_changed(&signal(vec![])));
+        assert!(state_changed(&signal(vec!["Connected"])));
+    }
+
+    #[test]
+    fn a_paired_device_can_reconnect_without_a_reported_name() {
+        let address = "AA:BB:CC:DD:EE:FF";
+        let adapter = OwnedObjectPath::try_from("/org/bluez/hci0").unwrap();
+        let device = OwnedObjectPath::try_from("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF").unwrap();
+        let managed = HashMap::from([
+            (
+                adapter,
+                HashMap::from([(ADAPTER.to_owned(), HashMap::new())]),
+            ),
+            (
+                device,
+                HashMap::from([(
+                    DEVICE.to_owned(),
+                    HashMap::from([
+                        ("Address".into(), Value::from(address).try_into().unwrap()),
+                        ("Paired".into(), OwnedValue::from(true)),
+                    ]),
+                )]),
+            ),
+        ]);
+        let devices = snapshot(&managed).devices;
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].address, address);
+        assert!(devices[0].paired);
+    }
 
     #[test]
     fn the_agent_answers_only_for_the_device_being_paired() {

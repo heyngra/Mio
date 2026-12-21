@@ -5,6 +5,7 @@ mod mgmt;
 pub use mgmt::{format_mac, parse_mac, spoof_mac};
 
 pub const KEYS_DIR: &str = "/var/lib/bluetooth";
+const A2DP_SINK_UUID: &str = "0000110b-0000-1000-8000-00805f9b34fb";
 
 pub fn restore_keys(saved: Vec<(String, String)>) -> bool {
     if mio_helper::remote() {
@@ -149,12 +150,6 @@ impl Device {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scan {
-    Audio,
-    Pads,
-}
-
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Snapshot {
     pub adapter: Option<String>,
@@ -210,11 +205,11 @@ impl Bluetooth {
         let _ = on;
     }
 
-    pub fn discover(&self, scan: Option<Scan>) {
+    pub fn discover(&self, enabled: bool) {
         #[cfg(target_os = "linux")]
-        self.inner.discover(scan);
+        self.inner.discover(enabled);
         #[cfg(not(target_os = "linux"))]
-        let _ = scan;
+        let _ = enabled;
     }
 
     pub fn pair(&self, address: &str) {
@@ -269,7 +264,7 @@ impl Bluetooth {
 
 pub fn is_audio(class: Option<u32>, icon: &str, uuids: &[String]) -> bool {
     const AUDIO_UUIDS: [&str; 5] = [
-        "0000110b-0000-1000-8000-00805f9b34fb",
+        A2DP_SINK_UUID,
         "0000110d-0000-1000-8000-00805f9b34fb",
         "0000111e-0000-1000-8000-00805f9b34fb",
         "00001108-0000-1000-8000-00805f9b34fb",

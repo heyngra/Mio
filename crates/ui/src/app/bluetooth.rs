@@ -1,12 +1,14 @@
 pub(super) mod entry;
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
-use mio_system::bluetooth::{self, Bluetooth, Device, DeviceKind, Event, Scan, Snapshot};
+use mio_system::bluetooth::{self, Bluetooth, Device, DeviceKind, Event, Snapshot};
 use mio_system::keys::KeySource;
+use slint::{Timer, TimerMode};
 
 use super::picker::Pick;
-use super::{App, post};
+use super::{App, post, with_app};
 use crate::bluetooth::{PadsView, Pairing, pads_view, paired_pads};
 use crate::buttons::{self, Button, ButtonAction, DeviceButtons};
 use crate::overlays::{Kind as ToastKind, Modal, Toast};
@@ -16,6 +18,8 @@ use crate::settings::{BtDevice, BtPick, BtRow, BtView, Category, DevicePick, Ite
 
 const RADIO: &str = "bluetooth_radio";
 const DELAY_STEP: i32 = 50;
+const BLUETOOTH_TICK: Duration = Duration::from_secs(4);
+const SCAN_TICKS: u8 = 3;
 
 #[derive(Default)]
 pub(super) struct BtState {
@@ -24,9 +28,10 @@ pub(super) struct BtState {
     radio_on: bool,
     links: Pairing,
     pad_list: bool,
-    scanning: Option<Scan>,
+    scanning: bool,
+    scan_tick: u8,
+    timer: Timer,
     saved: HashMap<String, String>,
-    reconnected: bool,
     buttons: HashMap<String, DeviceButtons>,
     firmware_missing: Option<String>,
     passkey_for: Option<String>,
@@ -116,6 +121,7 @@ impl App {
 
     fn restore_bt_adapter(&mut self) {
         self.btstate.restoring = true;
+        self.bt_discovery();
         let saved = self.store.settings_with_prefix("bt.").unwrap_or_default();
         std::thread::spawn(move || {
             let restarted = bluetooth::restore_keys(saved);
@@ -132,7 +138,6 @@ impl App {
     fn bt_restored(&mut self, restarted: bool) {
         self.btstate.restoring = false;
         if restarted {
-            self.btstate.reconnected = false;
             self.btstate.bt = None;
             self.start_bluetooth();
             return;
@@ -205,7 +210,6 @@ impl App {
                 if self.settings.device.is_some() && self.open_device().is_none() {
                     self.close_bt_device();
                 }
-                self.bt_reconnect();
                 self.save_bt_keys(false);
                 self.bt_discovery();
             }
@@ -279,31 +283,26 @@ impl App {
     }
 
     pub(super) fn bt_resumed(&mut self) {
-        self.btstate.reconnected = false;
+        self.btstate.scan_tick = 0;
+        self.bt_discovery();
         self.bt_reconnect();
     }
 
     fn bt_reconnect(&mut self) {
-        if !self.btstate.snap.powered {
-            self.btstate.reconnected = false;
+        if !self.btstate.timer.running() || self.btstate.links.busy() {
             return;
         }
-        if self.btstate.reconnected {
-            return;
-        }
-        self.btstate.reconnected = true;
         let Some(bt) = &self.btstate.bt else { return };
-        let mut addresses: Vec<String> = self
+        let mut devices: Vec<_> = self
             .btstate
             .snap
             .devices
             .iter()
-            .filter(|d| d.audio && d.paired && !d.connected)
-            .map(|d| d.address.clone())
+            .filter(|d| d.paired && !d.connected && !d.address.is_empty())
             .collect();
-        addresses.sort_by_key(|a| self.sound.device_rank(a));
-        if !addresses.is_empty() {
-            bt.reconnect_all(addresses);
+        if !devices.is_empty() {
+            devices.sort_by_key(|d| (!d.audio, self.sound.device_rank(&d.address)));
+            bt.reconnect_all(devices.into_iter().map(|d| d.address.clone()).collect());
         }
     }
 
@@ -365,21 +364,50 @@ impl App {
         if !self.pads_page_open() {
             self.btstate.pad_list = false;
         }
-        let want = if !self.btstate.snap.powered || self.btstate.links.busy() {
-            None
-        } else if self.btstate.pad_list {
-            Some(Scan::Pads)
-        } else if self.bt_page_open() {
-            Some(Scan::Audio)
-        } else {
-            None
-        };
+        let active = self.btstate.radio_on
+            && self.btstate.snap.powered
+            && self.btstate.snap.adapter.is_some()
+            && !self.btstate.restoring
+            && self.btstate.bt.is_some();
+        let starting = active && !self.btstate.timer.running();
+        if starting {
+            self.btstate.scan_tick = 0;
+            self.btstate
+                .timer
+                .start(TimerMode::Repeated, BLUETOOTH_TICK, || {
+                    with_app(App::bt_tick);
+                });
+        } else if !active {
+            self.btstate.timer.stop();
+        }
+        let want = active
+            && !self.btstate.links.busy()
+            && (self.btstate.pad_list
+                || self.bt_page_open()
+                || self.btstate.scan_tick < SCAN_TICKS);
         if want != self.btstate.scanning
             && let Some(bt) = &self.btstate.bt
         {
             bt.discover(want);
             self.btstate.scanning = want;
         }
+        if starting {
+            self.bt_reconnect();
+        }
+    }
+
+    fn bt_tick(&mut self) {
+        self.btstate.scan_tick = (self.btstate.scan_tick + 1) % (SCAN_TICKS + 1);
+        let was_scanning = self.btstate.scanning;
+        self.bt_discovery();
+        if was_scanning
+            && self.btstate.scanning
+            && !self.btstate.snap.discovering
+            && let Some(bt) = &self.btstate.bt
+        {
+            bt.discover(true);
+        }
+        self.bt_reconnect();
     }
 
     pub(super) fn pads_view(&self) -> PadsView {
@@ -433,6 +461,7 @@ impl App {
         let Some(bt) = &self.btstate.bt else { return };
         bt.power(on);
         self.btstate.radio_on = on;
+        self.bt_discovery();
         self.persisted("the Bluetooth radio", self.store.set_flag(RADIO, on));
     }
 
@@ -564,6 +593,9 @@ impl App {
             BtPick::Scan => {
                 if self.btstate.snap.powered {
                     self.btstate.pad_list = !self.btstate.pad_list;
+                    if !self.btstate.pad_list {
+                        self.btstate.scan_tick = SCAN_TICKS;
+                    }
                 } else {
                     self.set_radio(true);
                     self.btstate.pad_list = true;
