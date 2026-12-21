@@ -163,7 +163,7 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .len();
     println!(
-        "Candidate in {dest} · root {} · compressed {}",
+        "Candidate in {dest}: root {}, compressed {}",
         artifacts::size(m.root.size),
         artifacts::size(size)
     );

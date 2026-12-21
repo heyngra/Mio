@@ -56,7 +56,7 @@ pub(super) fn readiness(repo: &str) -> Result<String, String> {
         Ok(_) => "missing approval rule",
         Err(_) => "approval rule unavailable",
     };
-    Ok(format!("Workflow {state}  ·  Signing {signing}"))
+    Ok(format!("Workflow {state}, signing {signing}"))
 }
 
 fn titled<'a>(runs: &'a Value, title: &str) -> Option<&'a Value> {

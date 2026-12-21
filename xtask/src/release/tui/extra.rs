@@ -31,7 +31,7 @@ impl Overlay {
         let area = f.area().inner(Margin::new(1, 1));
         match self {
             Self::Help => f.render_widget(
-                Paragraph::new(HELP).block(panel(" Shortcuts · Esc Close ")),
+                Paragraph::new(HELP).block(panel(" Shortcuts   Esc Close ")),
                 area,
             ),
             Self::History {
@@ -42,7 +42,7 @@ impl Overlay {
                 Paragraph::new(pages[*index].as_str())
                     .wrap(Wrap { trim: false })
                     .scroll((*scroll, 0))
-                    .block(panel(" History · ← → Release · ↑ ↓ Scroll · Esc Close ")),
+                    .block(panel(" History   ← → Release   ↑ ↓ Scroll   Esc Close ")),
                 area,
             ),
             Self::Picker { rows, index, edit } => {
@@ -59,7 +59,7 @@ impl Overlay {
                 f.render_stateful_widget(
                     List::new(items)
                         .block(panel(
-                            " Commit picker · Space Toggle · E Rewrite · Esc Cancel ",
+                            " Commit picker   Space Toggle   E Rewrite   Esc Cancel ",
                         ))
                         .highlight_style(Style::new().bg(ACCENT).fg(BG)),
                     list,
@@ -129,7 +129,7 @@ impl Ui {
                     Char(' ') => rows[*index].included = !rows[*index].included,
                     Char('e') => {
                         let mut editor = TextArea::from([rows[*index].text.as_str()]);
-                        editor.set_block(panel(" Rewrite · Enter Save "));
+                        editor.set_block(panel(" Rewrite   Enter Save "));
                         *edit = Some(Box::new(editor));
                     }
                     Enter => {

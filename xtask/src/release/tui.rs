@@ -120,7 +120,7 @@ impl Ui {
         f.render_widget(Line::from(tabs), title);
         let status = Line::from(repo.status()).fg(if repo.dirty { WARN } else { TEXT });
         if compact {
-            let heading = format!(" Repository · {} ", repo.sync);
+            let heading = format!(" Repository: {} ", repo.sync);
             f.render_widget(Paragraph::new(status).block(panel(&heading)), context);
         } else {
             let lines = Paragraph::new(vec![status, Line::from(repo.sync.clone()).fg(DIM)]);
@@ -149,7 +149,8 @@ impl Ui {
                             if i == self.selected { "▏" } else { "" }
                         )
                     } else {
-                        versions::next(&tags, name).map_or_else(|_| "—".into(), |v| format!("v{v}"))
+                        versions::next(&tags, name)
+                            .map_or_else(|_| "none".into(), |v| format!("v{v}"))
                     };
                     let line = Line::from(format!("  {name:8} {value}"));
                     lines.push(if i == self.selected {
@@ -172,11 +173,11 @@ impl Ui {
                 let mut info = vec![];
                 for c in Channel::ALL {
                     let last = |tags: &[Version]| {
-                        versions::latest(tags, c).map_or_else(|| "—".into(), |v| v.to_string())
+                        versions::latest(tags, c).map_or_else(|| "none".into(), |v| v.to_string())
                     };
                     info.push(Line::from(format!(" {} ", c.label())).fg(ACCENT));
                     info.push(Line::from(format!(
-                        " Local {}  ·  Remote {}",
+                        " Local {}   Remote {}",
                         last(&repo.local),
                         last(&repo.remote)
                     )));
@@ -260,17 +261,13 @@ impl Ui {
                     format!(
                         "release/{tag} → PR into {}/master{}",
                         opts.remote,
-                        if opts.watch {
-                            " · watch and verify"
-                        } else {
-                            ""
-                        }
+                        if opts.watch { ", watch and verify" } else { "" }
                     )
                 };
                 let row = |label: &'static str, value: String| {
                     Line::from(vec![format!(" {label:<12}").fg(DIM), value.fg(TEXT)])
                 };
-                let heading = format!(" Release plan · Mio {tag} ");
+                let heading = format!(" Release plan: Mio {tag} ");
                 f.render_widget(
                     Paragraph::new(vec![
                         row("Destination", destination),
@@ -307,7 +304,7 @@ impl Ui {
                         })
                         .collect::<Vec<_>>();
                     f.render_widget(
-                        Paragraph::new(rows).block(panel(" Update channels · current → planned ")),
+                        Paragraph::new(rows).block(panel(" Update channels, current → planned ")),
                         channels,
                     );
                 }
@@ -326,9 +323,9 @@ impl Ui {
             "A clean, checked-out branch is required".into()
         } else if self.tab == 2 && opts.dry {
             if opts.test {
-                "Tests ON  ·  Enter runs local checks  ·  No branch or PR".into()
+                "Tests ON.  Enter runs local checks.  No branch or PR.".into()
             } else {
-                "Tests OFF  ·  Enter prints the plan  ·  No branch or PR".into()
+                "Tests OFF.  Enter prints the plan.  No branch or PR.".into()
             }
         } else if self.tab == 2 {
             target.map_or_else(
@@ -402,7 +399,7 @@ impl CardPreview {
         );
         if !summary.headline.is_empty() {
             if intro.len() == room {
-                title = format!(" Update card · {} ", summary.headline);
+                title = format!(" Update card: {} ", summary.headline);
             } else {
                 lines.push(Line::from(format!(" {}", summary.headline)).bold().fg(TEXT));
             }

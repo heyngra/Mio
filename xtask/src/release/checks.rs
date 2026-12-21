@@ -108,7 +108,7 @@ pub(super) fn run(
         ));
     }
     if require_act {
-        jobs.push(("act · full release checks", act(head, &receipt)));
+        jobs.push(("act, full release checks", act(head, &receipt)));
     }
     if jobs.is_empty() {
         return Ok(());
