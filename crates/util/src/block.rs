@@ -2,8 +2,32 @@ use std::fmt::Display;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+const BOOT_RECORD: &str = "/run/mio/root";
+
 pub fn boot_partition() -> Option<PathBuf> {
-    boot_partition_in(Path::new("/run/mio/root"), Path::new("/sys/class/block"))
+    boot_partition_in(Path::new(BOOT_RECORD), Path::new("/sys/class/block"))
+}
+
+pub fn record_boot_partition(partition: &str) -> std::io::Result<()> {
+    record_boot_partition_in(
+        Path::new(BOOT_RECORD),
+        Path::new("/sys/class/block"),
+        partition,
+    )
+}
+
+fn record_boot_partition_in(record: &Path, sys: &Path, partition: &str) -> std::io::Result<()> {
+    if !record.exists() {
+        return Ok(());
+    }
+    let uevent = fs::read_to_string(sys.join(partition).join("uevent"))?;
+    let seq = uevent
+        .lines()
+        .find_map(|line| line.strip_prefix("DISKSEQ="))
+        .ok_or(std::io::ErrorKind::InvalidData)?;
+    let next = record.with_extension("new");
+    fs::write(&next, format!("{partition} {seq}\n"))?;
+    fs::rename(&next, record)
 }
 
 fn boot_partition_in(record: &Path, sys: &Path) -> Option<PathBuf> {
@@ -38,7 +62,7 @@ pub fn partition_path(disk: &str, number: impl Display) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{boot_partition_in, partition_path};
+    use super::{boot_partition_in, partition_path, record_boot_partition_in};
     use std::fs;
     use std::path::Path;
 
@@ -64,6 +88,25 @@ mod tests {
         assert_eq!(boot_partition_in(&record, &sys), None);
         fs::write(&record, "sdc2 9\n").unwrap();
         assert_eq!(boot_partition_in(&record, &sys), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_reconnected_stick_is_recorded_again() {
+        let dir = std::env::temp_dir().join(format!("mio-boot-record-{}", std::process::id()));
+        let sys = dir.join("sys");
+        fs::create_dir_all(sys.join("sdc2")).unwrap();
+        fs::write(sys.join("sdc2/uevent"), "DEVNAME=sdc2\nDISKSEQ=12\n").unwrap();
+        let record = dir.join("root");
+        record_boot_partition_in(&record, &sys, "sdc2").unwrap();
+        assert!(!record.exists());
+        fs::write(&record, "sdb2 9\n").unwrap();
+        record_boot_partition_in(&record, &sys, "sdc2").unwrap();
+        assert_eq!(
+            boot_partition_in(&record, &sys).as_deref(),
+            Some(Path::new("/dev/sdc2"))
+        );
+        assert!(record_boot_partition_in(&record, &sys, "sdd2").is_err());
         fs::remove_dir_all(&dir).unwrap();
     }
 

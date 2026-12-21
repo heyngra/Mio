@@ -701,6 +701,7 @@ mod linux {
             mount,
             "rw,noatime,nodev,nosuid,noexec,errors=remount-ro,commit=5",
         )?;
+        record_reconnected_root();
         let diskseq = disk_seq(name);
         Ok(Stick {
             mount: mount.to_path_buf(),
@@ -709,6 +710,20 @@ mod linux {
             id,
             diskseq,
         })
+    }
+
+    fn record_reconnected_root() {
+        let by_uuid =
+            mio_util::cmdline::value("mio.root").is_some_and(|v| v.starts_with("PARTUUID="));
+        let Some(root) = boot_root().filter(|_| by_uuid) else {
+            return;
+        };
+        let Some(name) = root.file_name().and_then(|n| n.to_str()) else {
+            return;
+        };
+        if let Err(e) = mio_util::block::record_boot_partition(name) {
+            eprintln!("mio: cannot record where the stick is now: {e}");
+        }
     }
 
     fn run_mount(device: &Path, mount: &Path, options: &str) -> Result<()> {
