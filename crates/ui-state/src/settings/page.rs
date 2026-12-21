@@ -27,6 +27,7 @@ fn groups_of(state: &SettingsState, view: &SettingsView) -> Vec<(&'static str, V
     } else {
         Vec::new()
     };
+    let bt_refresh = (bluetooth.present && bluetooth.powered).then_some(Item::BtRefresh);
     let wifi = view.wifi_radio;
     let vpn = view.vpn.names.len();
     match state.category() {
@@ -69,7 +70,10 @@ fn groups_of(state: &SettingsState, view: &SettingsView) -> Vec<(&'static str, V
                 "Output",
                 (0..view.outputs.len()).map(Item::Output).collect(),
             ),
-            ("Bluetooth", bt_header),
+            (
+                "Bluetooth",
+                bt_header.into_iter().chain(bt_refresh).collect(),
+            ),
             (
                 "Paired",
                 (0..bluetooth.paired.len())
@@ -168,6 +172,7 @@ fn groups_of(state: &SettingsState, view: &SettingsView) -> Vec<(&'static str, V
                     .into_iter()
                     .chain((0..view.pads.paired.len()).map(Item::PadPaired))
                     .chain((bluetooth.present || !bt_missing).then_some(Item::PadScan))
+                    .chain(bt_refresh)
                     .collect(),
             ),
             (
@@ -718,6 +723,14 @@ impl SettingsState {
                 }
             }
             Item::BtRadio => row.toggle("bluetooth", "Bluetooth", view.bluetooth.powered),
+            Item::BtRefresh => PageRow {
+                icon: "bluetooth",
+                title: "Nearby devices".into(),
+                button: "Refresh",
+                button_icon: "refresh-cw",
+                locked: view.bluetooth.busy,
+                ..row
+            },
             Item::BtMissing => row.label(
                 "bluetooth-off",
                 "Bluetooth firmware missing for this adapter",

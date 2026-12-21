@@ -85,6 +85,7 @@ pub enum Item {
     DevControl,
     DevPaired(usize),
     BtRadio,
+    BtRefresh,
     BtMissing,
     DevButtons,
     DevButton(usize),
@@ -200,6 +201,7 @@ pub struct PadPage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BtPick {
     Radio,
+    Refresh,
     Paired(usize),
     Found(usize),
     Scan,
@@ -228,6 +230,7 @@ pub struct BtView {
     pub present: bool,
     pub powered: bool,
     pub searching: bool,
+    pub busy: bool,
     pub paired: Vec<BtRow>,
     pub found: Vec<BtRow>,
     pub firmware_missing: String,

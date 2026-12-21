@@ -212,6 +212,11 @@ impl Bluetooth {
         let _ = enabled;
     }
 
+    pub fn refresh(&self) {
+        #[cfg(target_os = "linux")]
+        self.inner.refresh();
+    }
+
     pub fn pair(&self, address: &str) {
         #[cfg(target_os = "linux")]
         self.inner.pair(address.to_owned());

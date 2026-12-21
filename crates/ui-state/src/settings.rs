@@ -62,6 +62,7 @@ mod tests {
         present: false,
         powered: false,
         searching: false,
+        busy: false,
         paired: Vec::new(),
         found: Vec::new(),
         firmware_missing: String::new(),
@@ -613,6 +614,40 @@ mod tests {
         assert!(state.items.contains(&Item::BtMissing));
         let page = state.page(&view(&prefs, &[]));
         assert!(page.groups.iter().all(|g| g.title != "Bluetooth"));
+    }
+
+    #[test]
+    fn sound_refresh_is_available_with_a_powered_bluetooth_adapter() {
+        let mut prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        state.select_category(
+            Category::ALL
+                .iter()
+                .position(|c| *c == Category::Sound)
+                .unwrap(),
+        );
+        let mut bluetooth = BtView {
+            present: true,
+            ..NO_BT.clone()
+        };
+        state.page(&SettingsView {
+            bluetooth: &bluetooth,
+            ..view(&prefs, &[])
+        });
+        assert!(!state.items.contains(&Item::BtRefresh));
+
+        bluetooth.powered = true;
+        let page = state.page(&SettingsView {
+            bluetooth: &bluetooth,
+            ..view(&prefs, &[])
+        });
+        let group = page.groups.iter().find(|g| g.title == "Bluetooth").unwrap();
+        let refresh = &group.rows[0];
+        assert_eq!(refresh.button, "Refresh");
+        assert_eq!(
+            state.activate(refresh.id, &mut prefs),
+            Some(Outcome::Bluetooth(BtPick::Refresh))
+        );
     }
 
     #[test]
@@ -1489,6 +1524,7 @@ mod tests {
                 Item::BtRadio,
                 Item::PadPaired(0),
                 Item::PadScan,
+                Item::BtRefresh,
                 Item::PadFound(0)
             ]
         );
@@ -1506,6 +1542,7 @@ mod tests {
             ("Connected", "80%", "trash-2")
         );
         assert_eq!(group.rows[1].title, "Searching for devices");
+        assert_eq!(group.rows[2].button, "Refresh");
         assert_eq!(page.groups[3].rows[0].trailing_icon, "loader-circle");
         assert_eq!(
             state.activate(4, &mut prefs),
@@ -1521,6 +1558,10 @@ mod tests {
         );
         assert_eq!(
             state.activate(7, &mut prefs),
+            Some(Outcome::Bluetooth(BtPick::Refresh))
+        );
+        assert_eq!(
+            state.activate(8, &mut prefs),
             Some(Outcome::Bluetooth(BtPick::PadFound(0)))
         );
     }

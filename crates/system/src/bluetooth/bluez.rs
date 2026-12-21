@@ -86,6 +86,7 @@ pub struct Handle {
 #[derive(Default)]
 struct Discovery {
     requested: AtomicBool,
+    refresh: AtomicBool,
     active: Mutex<bool>,
 }
 
@@ -633,9 +634,19 @@ impl Handle {
 
     pub fn discover(&self, enabled: bool) {
         self.discovery.requested.store(enabled, Ordering::Relaxed);
+        self.sync_discovery();
+    }
+
+    pub fn refresh(&self) {
+        self.discovery.refresh.store(true, Ordering::Relaxed);
+        self.discover(true);
+    }
+
+    fn sync_discovery(&self) {
         self.spawn(|h| {
             let mut active = h.discovery.active.lock().unwrap_or_else(|e| e.into_inner());
             let requested = h.discovery.requested.load(Ordering::Relaxed);
+            let refresh = h.discovery.refresh.swap(false, Ordering::Relaxed);
             if !requested && !*active {
                 return;
             }
@@ -648,8 +659,12 @@ impl Handle {
                 let _: zbus::Result<()> = a.call("StopDiscovery", &());
                 return;
             }
-            if *active && a.get_property::<bool>("Discovering").unwrap_or(false) {
-                return;
+            if *active {
+                if refresh {
+                    let _: zbus::Result<()> = a.call("StopDiscovery", &());
+                } else if a.get_property::<bool>("Discovering").unwrap_or(false) {
+                    return;
+                }
             }
             let filter = HashMap::from([
                 ("Transport", Value::from("auto")),

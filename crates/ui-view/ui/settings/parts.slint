@@ -303,6 +303,7 @@ export component SettingsRow inherits Rectangle {
                     text: root.button-text;
                     icon: root.button-icon;
                     small: true;
+                    enabled: !root.disabled;
                     clicked => {
                         root.button-clicked();
                     }

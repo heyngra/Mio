@@ -530,6 +530,7 @@ impl App {
             present: s.bt.is_some() && s.snap.adapter.is_some(),
             powered: s.snap.powered,
             searching: s.snap.discovering,
+            busy: s.links.busy(),
             paired,
             found,
             firmware_missing: s.firmware_missing.clone().unwrap_or_default(),
@@ -581,6 +582,19 @@ impl App {
         }
         match pick {
             BtPick::Radio => self.set_radio(!self.btstate.snap.powered),
+            BtPick::Refresh => {
+                if self.btstate.timer.running()
+                    && !self.btstate.links.busy()
+                    && let Some(bt) = &self.btstate.bt
+                {
+                    if self.pads_page_open() {
+                        self.btstate.pad_list = true;
+                    }
+                    self.btstate.scan_tick = 0;
+                    self.btstate.scanning = true;
+                    bt.refresh();
+                }
+            }
             BtPick::Paired(i) => {
                 if let Some(address) = self.bt_devices(true).get(i).map(|d| d.address.clone()) {
                     self.open_bt_device(address);

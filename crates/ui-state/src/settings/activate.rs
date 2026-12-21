@@ -120,6 +120,7 @@ impl SettingsState {
             Item::DevControl => Some(Outcome::Action(Action::RemoteControl)),
             Item::DevPaired(i) => Some(Outcome::Action(Action::ForgetPairing(i))),
             Item::BtRadio => Some(Outcome::Bluetooth(BtPick::Radio)),
+            Item::BtRefresh => Some(Outcome::Bluetooth(BtPick::Refresh)),
             Item::BtPaired(i) => Some(Outcome::Bluetooth(BtPick::Paired(i))),
             Item::BtFound(i) => Some(Outcome::Bluetooth(BtPick::Found(i))),
             Item::PadPaired(i) => Some(Outcome::Bluetooth(BtPick::Pad(i))),
