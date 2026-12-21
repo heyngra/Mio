@@ -18,3 +18,11 @@ Pin-Priority: 600
 Package: src:mesa
 Pin: release n=trixie-backports
 Pin-Priority: 600
+
+Package: src:alsa-lib
+Pin: release n=trixie-backports
+Pin-Priority: 600
+
+Package: src:alsa-ucm-conf
+Pin: release n=trixie-backports
+Pin-Priority: 600

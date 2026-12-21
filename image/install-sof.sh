@@ -32,7 +32,10 @@ tar -xzf "$archive" -C "$stage" --wildcards \
     "$bundle/sof-ipc4/ptl/intel-signed/sof-ptl.ri" \
     "$bundle/sof-ipc4-tplg/sof-ptl-*.tplg" \
     "$bundle/sof-ipc4-tplg/sof-sdca-*.tplg" \
-    "$bundle/sof-ipc4-tplg/sof-sdw-generic.tplg"
+    "$bundle/sof-ipc4-tplg/sof-sdw-generic.tplg" \
+    "$bundle/sof-ipc4-tplg/sof-hdmi-pcm5-*.tplg" \
+    "$bundle/sof-ipc4-tplg/sof-uaol-*.tplg" \
+    "$bundle/sof-ipc4-tplg/sof-dmic-*.tplg"
 
 firmware=$root/usr/lib/firmware/intel
 install -Dm644 "$stage/$bundle/sof-ipc4/ptl/intel-signed/sof-ptl.ri" \
