@@ -1,0 +1,23 @@
+Subject: [PATCH] repeater: keep the scroll offset within a row
+
+---
+diff --git a/model/repeater.rs b/model/repeater.rs
+--- a/model/repeater.rs
++++ b/model/repeater.rs
+@@ -330,8 +330,14 @@
+     {
+         // Jumping more than 1.5 screens: random seek.
+         ops.splice(0, ops.len(), 0);
+-        state.offset = ((-content_y_value / element_height).floor() as usize).min(row_count - 1);
+-        (state.offset, 0 as Coord)
++        let row = (-content_y_value / element_height).floor() as usize;
++        state.offset = row.min(row_count - 1);
++        let within_row = if row < row_count && element_height > 0 as Coord {
++            content_y_value % element_height
++        } else {
++            0 as Coord
++        };
++        (state.offset, within_row)
+     } else if content_y_value < state.previous_content_y {
+         // Scrolled down: find the new offset by walking existing instances.
+         let mut it_y = first_item_y + content_y_value;
