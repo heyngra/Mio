@@ -1,3 +1,4 @@
+import { FieldText } from "../components/field-text.slint";
 import { Theme } from "../theme.slint";
 import { DialogCard, Scrim } from "../components/dialog.slint";
 import { Button } from "../components/button.slint";
@@ -55,17 +56,13 @@ export component AddTorrentModal inherits Rectangle {
                 tint: root.link == "" ? Theme.dim : Theme.text;
                 size: 20px;
             }
-            Text {
+            FieldText {
                 x: 52.4px;
-                y: 0px;
                 width: parent.width - 71.6px;
-                height: parent.height;
-                text: root.link == "" ? @tr("Magnet link") : root.link + (root.osk ? "|" : "");
-                color: root.link == "" ? Theme.dim : Theme.text;
-                font-size: Theme.font;
-                font-weight: 400;
-                overflow: elide;
-                vertical-alignment: center;
+                text: root.link;
+                placeholder: @tr("Magnet link");
+                focused: root.focused == 0 || root.osk;
+                placeholder-color: Theme.dim;
             }
             TouchArea {
                 clicked => {

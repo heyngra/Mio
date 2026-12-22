@@ -1,3 +1,4 @@
+import { FieldText } from "../components/field-text.slint";
 import { Theme, Focus } from "../theme.slint";
 import { DialogCard, Scrim } from "../components/dialog.slint";
 import { Icon } from "../components/icon.slint";
@@ -533,14 +534,12 @@ export component EditSheetView inherits Scrim {
                 background: Theme.surface-2;
                 border-width: 1px;
                 border-color: Theme.line;
-                Text {
+                FieldText {
                     x: 20px;
                     width: parent.width - 40px;
-                    text: EditSheet.notes != "" ? EditSheet.notes + (EditSheet.focused == 6 ? "|" : "") : EditSheet.focused == 6 ? "|" : "Add a note";
-                    color: EditSheet.notes != "" || EditSheet.focused == 6 ? Theme.text : Theme.faint;
-                    font-size: Theme.font;
-                    vertical-alignment: center;
-                    overflow: elide;
+                    text: EditSheet.notes;
+                    placeholder: "Add a note";
+                    focused: EditSheet.focused == 6;
                 }
                 TouchArea {
                     clicked => {

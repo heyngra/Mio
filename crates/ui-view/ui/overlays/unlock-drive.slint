@@ -1,3 +1,4 @@
+import { FieldText } from "../components/field-text.slint";
 import { Overlay } from "state.slint";
 import { Theme } from "../theme.slint";
 import { DialogCard, Scrim } from "../components/dialog.slint";
@@ -101,23 +102,13 @@ export component UnlockDriveModal inherits Rectangle {
                 font-weight: 600;
                 vertical-alignment: center;
             }
-            value := Text {
+            FieldText {
                 x: box.lead;
                 width: count.x - box.lead - 12px;
-                height: parent.height;
-                text: root.text != "" ? root.text : root.recovery ? @tr("Recovery key") : root.passphrase-only ? @tr("Passphrase") : @tr("Password");
-                color: root.text != "" ? Theme.text : Theme.faint;
-                font-size: Theme.font;
-                letter-spacing: root.text != "" && !root.recovery ? 2px : 0px;
-                overflow: elide;
-                vertical-alignment: center;
-            }
-            if root.focused == 1: Rectangle {
-                x: box.lead + (root.text != "" ? min(value.preferred-width, value.width) + 2px : 0px);
-                y: (parent.height - self.height) / 2;
-                width: 2px;
-                height: 24px;
-                background: Theme.accent;
+                text: root.text;
+                placeholder: root.recovery ? @tr("Recovery key") : root.passphrase-only ? @tr("Passphrase") : @tr("Password");
+                secret: !root.recovery;
+                focused: root.focused == 1;
             }
             TouchArea {
                 clicked => {

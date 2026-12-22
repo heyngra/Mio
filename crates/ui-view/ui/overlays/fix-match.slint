@@ -1,3 +1,4 @@
+import { FieldText } from "../components/field-text.slint";
 import { Theme, Focus } from "../theme.slint";
 import { DialogCard, Scrim } from "../components/dialog.slint";
 import { Button } from "../components/button.slint";
@@ -136,23 +137,11 @@ export component FixMatchSheet inherits Rectangle {
                 tint: Theme.dim;
                 size: 20px;
             }
-            query := Text {
+            FieldText {
                 x: 52px;
-                y: 0px;
-                width: min(self.preferred-width, parent.width - 52px - hint.preferred-width - 40px);
-                height: parent.height;
+                width: parent.width - 52px - hint.preferred-width - 40px;
                 text: FixMatch.query;
-                color: Theme.text;
-                font-size: Theme.font;
-                overflow: elide;
-                vertical-alignment: center;
-            }
-            if FixMatch.part == 0: Rectangle {
-                x: query.x + query.width + 2px;
-                y: (parent.height - self.height) / 2;
-                width: 2px;
-                height: 24px;
-                background: Theme.accent;
+                focused: FixMatch.part == 0;
             }
             hint := Text {
                 x: parent.width - self.width - 20px;

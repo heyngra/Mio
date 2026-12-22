@@ -573,7 +573,9 @@ impl App {
         let g = ui.global::<Overlay>();
         g.set_repo_title(title.into());
         g.set_repo_sub(sub.into());
-        g.set_repo_text(s.text.as_str().into());
+        let (before, after) = field::split_at_caret(&s.text, s.caret);
+        g.set_repo_text(before.into());
+        g.set_repo_after(after.into());
         g.set_repo_action(action.into());
         g.set_repo_osk(s.osk);
         g.set_repo_error(s.error);
@@ -594,6 +596,7 @@ impl App {
         let s = &self.ext.sheet;
         (s.focus == FIELD).then(|| TextField {
             secret: matches!(s.target, Target::Setting { secret: true, .. }),
+            caret: true,
             ..TextField::plain(&s.text)
         })
     }
@@ -607,6 +610,9 @@ impl App {
                 } else {
                     self.close_sheet();
                 }
+            }
+            Key::Left | Key::Right | Key::Home | Key::End if focus == FIELD => {
+                self.type_into_field(input.key);
             }
             Key::Up | Key::Down | Key::Left | Key::Right => {
                 self.ext.sheet.focus = move_focus(focus, input.key);

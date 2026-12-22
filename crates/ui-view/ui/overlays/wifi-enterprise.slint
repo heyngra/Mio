@@ -1,3 +1,4 @@
+import { FieldText } from "../components/field-text.slint";
 import { Overlay } from "state.slint";
 import { Theme } from "../theme.slint";
 import { DialogCard, Scrim } from "../components/dialog.slint";
@@ -44,24 +45,13 @@ component EapField inherits Rectangle {
             tint: Theme.dim;
             size: 20px;
         }
-        value := Text {
+        FieldText {
             x: box.lead;
-            y: 0px;
-            width: parent.width - box.lead - 18px - 4px;
-            height: parent.height;
-            text: root.text != "" ? root.text : root.placeholder;
-            color: root.text != "" ? Theme.text : Theme.faint;
-            font-size: Theme.font;
-            letter-spacing: root.secret && root.text != "" ? 2px : 0px;
-            overflow: elide;
-            vertical-alignment: center;
-        }
-        if root.focused: Rectangle {
-            x: box.lead + (root.text != "" ? min(value.preferred-width, value.width) + 2px : 0px);
-            y: (parent.height - self.height) / 2;
-            width: 2px;
-            height: 24px;
-            background: Theme.accent;
+            width: parent.width - box.lead - 18px;
+            text: root.text;
+            placeholder: root.placeholder;
+            secret: root.secret;
+            focused: root.focused;
         }
         TouchArea {
             accessible-role: text-input;

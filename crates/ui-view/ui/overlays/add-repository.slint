@@ -1,3 +1,4 @@
+import { FieldText } from "../components/field-text.slint";
 import { Overlay } from "state.slint";
 import { Theme } from "../theme.slint";
 import { DialogCard, Scrim } from "../components/dialog.slint";
@@ -60,24 +61,12 @@ export component AddRepositoryModal inherits Rectangle {
             background: Theme.surface;
             border-width: 2px;
             border-color: root.error ? Theme.danger : root.focused == 0 ? Theme.accent : Theme.line;
-            text-view := Text {
+            FieldText {
                 x: 19.6px;
-                y: 0px;
-                width: parent.width - 39.2px - 4px;
-                height: parent.height;
+                width: parent.width - 39.2px;
                 text: root.text;
-                color: Theme.text;
-                font-size: Theme.font;
-                font-weight: 400;
-                overflow: elide;
-                vertical-alignment: center;
-            }
-            if root.focused == 0: Rectangle {
-                x: 19.6px + min(text-view.preferred-width, text-view.width) + 2px;
-                y: (parent.height - self.height) / 2;
-                width: 2px;
-                height: 24px;
-                background: Theme.accent;
+                after: Overlay.repo-after;
+                focused: root.focused == 0;
             }
             TouchArea {
                 clicked => {

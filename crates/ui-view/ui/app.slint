@@ -1,3 +1,4 @@
+import { FieldText } from "components/field-text.slint";
 import { Theme, RowData, Palette, Focus } from "theme.slint";
 import { ItemList } from "components/list-row.slint";
 import { Button } from "components/button.slint";
@@ -437,14 +438,13 @@ export component AppWindow inherits Window {
                         background: Theme.surface;
                         border-width: 2px;
                         border-color: root.osk-visible ? Theme.accent : Theme.surface-2;
-                        Text {
+                        FieldText {
                             x: Theme.gap;
                             width: parent.width - 2 * Theme.gap;
-                            text: root.search-text == "" ? root.input-hint : root.search-text + (root.osk-visible ? "|" : "");
-                            color: root.search-text == "" ? Theme.dim : Theme.text;
-                            font-size: Theme.font;
-                            vertical-alignment: center;
-                            overflow: elide;
+                            text: root.search-text;
+                            placeholder: root.input-hint;
+                            focused: root.osk-visible;
+                            placeholder-color: Theme.dim;
                         }
                         TouchArea {
                             clicked => {

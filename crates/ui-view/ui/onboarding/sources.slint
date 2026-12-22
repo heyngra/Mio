@@ -1,3 +1,4 @@
+import { FieldText } from "../components/field-text.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Button } from "../components/button.slint";
@@ -56,46 +57,12 @@ export component SourcesStep inherits OnboardingFrame {
             background: root.stop == 0 ? Theme.surface : Theme.surface-2;
             border-width: root.stop == 0 ? 2px : 1px;
             border-color: root.error ? Theme.danger : root.stop == 0 ? Theme.accent : Theme.line;
-            if root.stop != 0: Text {
+            FieldText {
                 x: 19.6px;
-                width: parent.width - 43.2px;
-                height: parent.height;
-                text: root.value + root.after;
-                color: Theme.text;
-                font-size: Theme.font;
-                overflow: elide;
-                vertical-alignment: center;
-            }
-            if root.stop == 0: Rectangle {
-                x: 19.6px;
-                width: parent.width - 43.2px;
-                height: parent.height;
-                clip: true;
-                before := Text {
-                    x: min(0px, parent.width - self.preferred-width - 4px);
-                    width: self.preferred-width;
-                    height: parent.height;
-                    text: root.value;
-                    color: Theme.text;
-                    font-size: Theme.font;
-                    vertical-alignment: center;
-                }
-                Rectangle {
-                    x: before.x + before.width + 1px;
-                    y: (parent.height - self.height) / 2;
-                    width: 2px;
-                    height: 24px;
-                    background: Theme.accent;
-                }
-                Text {
-                    x: before.x + before.width + 4px;
-                    width: self.preferred-width;
-                    height: parent.height;
-                    text: root.after;
-                    color: Theme.text;
-                    font-size: Theme.font;
-                    vertical-alignment: center;
-                }
+                width: parent.width - 39.2px;
+                text: root.value;
+                after: root.after;
+                focused: root.stop == 0;
             }
             TouchArea {
                 accessible-role: text-input;

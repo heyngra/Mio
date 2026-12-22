@@ -1,0 +1,43 @@
+import { Theme } from "../theme.slint";
+
+export component FieldText inherits Rectangle {
+    in property <string> text;
+    in property <string> after;
+    in property <string> placeholder;
+    in property <bool> focused;
+    in property <bool> secret;
+    in property <color> placeholder-color: Theme.faint;
+    clip: true;
+
+    private property <bool> empty: root.text == "" && root.after == "";
+    private property <length> spacing: root.secret && !root.empty ? 2px : 0px;
+    private property <length> tail-room: min(tail.width, root.width / 2);
+    label := Text {
+        x: root.focused && !root.empty ? min(0px, parent.width - 4px - self.width - root.tail-room) : 0px;
+        width: root.focused && !root.empty ? (root.text == "" ? 0px : self.preferred-width) : parent.width;
+        height: parent.height;
+        text: root.empty ? root.placeholder : root.focused ? root.text : root.text + root.after;
+        color: root.empty ? root.placeholder-color : Theme.text;
+        letter-spacing: root.spacing;
+        font-size: Theme.font;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.focused: Rectangle {
+        x: root.empty ? 0px : label.x + label.width + 2px;
+        y: (parent.height - self.height) / 2;
+        width: 2px;
+        height: 24px;
+        background: Theme.accent;
+    }
+    tail := Text {
+        x: label.x + label.width + 4px;
+        width: self.text == "" ? 0px : self.preferred-width;
+        height: parent.height;
+        text: root.focused ? root.after : "";
+        color: Theme.text;
+        letter-spacing: root.spacing;
+        font-size: Theme.font;
+        vertical-alignment: center;
+    }
+}
