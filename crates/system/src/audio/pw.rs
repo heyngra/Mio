@@ -21,6 +21,7 @@ use super::{Kind, OnChange, Output, to_cubic, to_linear};
 const RETRY_MIN: Duration = Duration::from_secs(1);
 const RETRY_MAX: Duration = Duration::from_secs(60);
 const RETRY_STABLE: Duration = Duration::from_secs(10);
+const DISCONNECTED: i32 = -32;
 
 pub enum Cmd {
     Select(String),
@@ -140,8 +141,8 @@ fn session(
     let lost = main_loop.downgrade();
     let _core_listener = core
         .add_listener_local()
-        .error(move |id, _seq, _res, message| {
-            if id == 0 {
+        .error(move |id, _seq, res, message| {
+            if id == 0 && res == DISCONNECTED {
                 eprintln!("mio: audio: core error: {message}");
                 if let Some(l) = lost.upgrade() {
                     l.quit();
