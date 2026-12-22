@@ -1,0 +1,86 @@
+import { RowData } from "../theme.slint";
+
+export struct SlideData {
+    kicker: string,
+    title: string,
+    detail: string,
+    art: image,
+    poster: image,
+    c1: color,
+    c2: color,
+    playable: bool,
+    openable: bool,
+}
+
+export struct ScreenRect {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    zoom: float,
+}
+
+export struct ChoiceRow {
+    label: string,
+    value: string,
+    icon: image,
+    switch-state: int,
+    slider: float,
+}
+
+export struct ShowInfo {
+    title: string,
+    score: string,
+    season: string,
+    studio: string,
+    list: string,
+    genres: [string],
+    description: string,
+    cover: image,
+}
+
+export global Second {
+    in property <bool> playing;
+    in property <[RowData]> episodes;
+    in property <int> current-episode: -1;
+    in property <string> episode-note;
+    in property <string> playing-on;
+    in property <[ChoiceRow]> chips;
+    in property <[ChoiceRow]> companion-chips;
+    in property <int> slide-focus: -1;
+
+    in property <int> remote-zone: -1;
+    in property <int> remote-index;
+
+    in property <int> tab;
+    in property <int> focus-zone: -1;
+    in property <int> focus-index;
+    in property <ShowInfo> info;
+    in property <[ChoiceRow]> settings;
+    in property <string> menu-title;
+    in property <[string]> menu;
+    in property <int> menu-current: -1;
+    in property <int> menu-focus: -1;
+
+    in property <string> clock;
+    in property <string> date;
+    in property <[SlideData]> slides;
+    in property <int> slide;
+
+    callback episode-picked(int);
+    callback transport(int);
+    callback chip(int);
+    callback companion-chip(int);
+    callback sheet-tab(int);
+    callback close-sheet();
+    callback slide-play(int);
+    callback slide-open(int);
+    callback slide-picked(int);
+    callback open-remote();
+    callback tab-picked(int);
+    callback setting-picked(int);
+    callback setting-slid(int, float);
+    callback menu-picked(int);
+    callback menu-closed();
+    callback wake();
+}

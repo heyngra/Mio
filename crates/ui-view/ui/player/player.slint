@@ -177,7 +177,8 @@ export component PlayerScreen inherits Rectangle {
     in property <StatusData> status;
     callback open-quick();
     callback open-mixer();
-    private property <length> avail: root.width - (Player.sheet-open ? 480px : 0px);
+    private property <bool> sheet-here: Player.sheet-open && Player.sheet-on == 0;
+    private property <length> avail: root.width - (root.sheet-here ? 480px : 0px);
     private property <bool> chrome: Player.controls && !Player.scrub-open;
 
     Image {
@@ -187,7 +188,7 @@ export component PlayerScreen inherits Rectangle {
         image-fit: cover;
     }
     video-touch := TouchArea {
-        mouse-cursor: !Player.touch && (Player.controls || Player.sheet-open || Player.next-open) ? MouseCursor.default : MouseCursor.none;
+        mouse-cursor: !Player.touch && (Player.controls || root.sheet-here || Player.next-open) ? MouseCursor.default : MouseCursor.none;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 Player.video-down(video-touch.mouse-x, video-touch.mouse-y);
@@ -541,7 +542,7 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if Player.next-open && !Player.controls && !Player.sheet-open: Rectangle {
+    if Player.next-open && !Player.controls && !root.sheet-here: Rectangle {
         x: 0px;
         y: 0px;
         width: parent.width;
@@ -623,7 +624,7 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if root.chrome && !Player.sheet-open && !Player.buffering: HorizontalLayout {
+    if root.chrome && !root.sheet-here && !Player.buffering: HorizontalLayout {
         x: (root.avail - self.width) / 2;
         y: (root.height - self.height) / 2;
         spacing: 56px;
@@ -932,7 +933,7 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if Player.skip-visible && !Player.next-open && !Player.sheet-open && !Player.speed-open && !Player.sleep-open: SkipButton {
+    if Player.skip-visible && !Player.next-open && !root.sheet-here && !Player.speed-open && !Player.sleep-open: SkipButton {
         x: root.avail - self.width - 32px;
         y: parent.height - self.height - (root.chrome ? 190px : 150px) - Player.hint-room;
         label: Player.skip-label;
@@ -940,7 +941,7 @@ export component PlayerScreen inherits Rectangle {
             Player.skip();
         }
     }
-    if Player.next-open && !Player.controls && !Player.sheet-open: VerticalLayout {
+    if Player.next-open && !Player.controls && !root.sheet-here: VerticalLayout {
         x: root.avail - 460px - 40px;
         y: max(0px, parent.height - self.height - 60px);
         width: 460px;
@@ -1135,7 +1136,7 @@ export component PlayerScreen inherits Rectangle {
         height: parent.height;
     }
 
-    if Player.sheet-open: Sheet {
+    if root.sheet-here: Sheet {
         x: parent.width - self.width;
         height: parent.height;
         tab: Player.sheet-tab;

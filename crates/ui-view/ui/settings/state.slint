@@ -1,4 +1,5 @@
-import { SettingsGroupData } from "parts.slint";
+import { SettingsGroupData, SettingsRowData } from "parts.slint";
+import { ScreenBox } from "screens.slint";
 import { AccountData } from "accounts.slint";
 import { UpdateCard } from "updates.slint";
 import { PadShape, PadMark, PadCallout } from "pad.slint";
@@ -63,4 +64,17 @@ export global Settings {
     callback source-back();
     callback device-back();
     callback theme-picked(int);
+    in property <int> theme-id;
+    in property <bool> screens;
+    in property <[ScreenBox]> screen-boxes;
+    in property <float> screen-map-w: 1;
+    in property <float> screen-map-h: 1;
+    in property <bool> screen-moving;
+    in property <int> screen-map-id;
+    in property <int> screen-identify-id;
+    in property <string> screen-name;
+    in property <string> screen-mode;
+    in property <[SettingsRowData]> screen-rows;
+    callback screen-picked(int);
+    callback screen-dragged(int, float, float);
 }

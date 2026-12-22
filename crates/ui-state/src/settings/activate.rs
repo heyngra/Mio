@@ -71,6 +71,12 @@ impl SettingsState {
             return Some(Outcome::PrefsChanged);
         }
         match item {
+            Item::ScreenMap => Some(Outcome::Action(Action::MoveScreen)),
+            Item::ScreenIdentify => Some(Outcome::Action(Action::IdentifyScreens)),
+            Item::ScreenRole => Some(Outcome::Action(Action::ChooseScreenRole)),
+            Item::ScreenSize => Some(Outcome::Action(Action::ChooseScreenSize)),
+            Item::ScreenRate => Some(Outcome::Action(Action::ChooseScreenRate)),
+            Item::ScreenMain => Some(Outcome::Action(Action::MakeScreenMain)),
             Item::Timezone => Some(Outcome::Action(Action::OpenTimezone)),
             Item::DevButtons => Some(Outcome::Device(DevicePick::Buttons)),
             Item::DevButton(i) => Some(Outcome::Device(DevicePick::Button(i))),

@@ -26,6 +26,7 @@ impl App {
         };
         let (rows, heading, note) = self.sheet_rows(*menu);
         let (steps, options, switches) = self.sheet_controls(*menu);
+        p.set_sheet_on(i32::from(self.second.sheet_on));
         p.set_sheet_tab(menu.tab());
         p.set_sheet_heading(heading.into());
         p.set_sheet_note(note.into());
@@ -37,7 +38,7 @@ impl App {
         p.set_sheet_open(true);
     }
 
-    pub(super) fn rows_with_stills(&self, rows: &[Row]) -> ModelRc<crate::RowData> {
+    pub(in crate::app) fn rows_with_stills(&self, rows: &[Row]) -> ModelRc<crate::RowData> {
         let model = to_model(rows);
         for (i, row) in rows.iter().enumerate().filter(|(_, r)| !r.still.is_empty()) {
             let Some(mut data) = model.row_data(i) else {
@@ -63,7 +64,7 @@ impl App {
             .then_some((id, episode, show))
     }
 
-    pub(super) fn has_episodes(&self) -> bool {
+    pub(in crate::app) fn has_episodes(&self) -> bool {
         self.live
             .playing
             .as_ref()
@@ -83,6 +84,7 @@ impl App {
 
     pub(crate) fn episodes_changed(&mut self) {
         self.sync_player();
+        self.sync_second();
         if matches!(&self.view.menu, Some((Menu::Episodes, _))) {
             self.sync_menu();
         }
@@ -272,7 +274,7 @@ impl App {
         }
     }
 
-    pub(super) fn sheet_rows(&self, menu: Menu) -> (Vec<Row>, String, String) {
+    pub(in crate::app) fn sheet_rows(&self, menu: Menu) -> (Vec<Row>, String, String) {
         if let Some(browser) = self.view.sub_files.as_ref().filter(|_| menu == Menu::Subs) {
             return Self::subtitle_file_rows(browser);
         }
@@ -435,6 +437,9 @@ impl App {
 
     pub(crate) fn open_sheet(&mut self, menu: Menu) {
         let menu = self.available_menu(menu);
+        if self.view.menu.is_none() {
+            self.second.sheet_on = self.sheet_home();
+        }
         self.view.sub_files = None;
         self.view.popup = None;
         if menu == Menu::Episodes
@@ -466,6 +471,7 @@ impl App {
     }
 
     pub(crate) fn tracks_changed(&mut self) {
+        self.sync_second();
         if self.view.sub_files.is_some() {
             return;
         }
@@ -516,30 +522,34 @@ impl App {
                 return;
             }
             Menu::Episodes => {
-                if let Some((id, current, _)) = self.stream_show() {
-                    let episode = index as u32 + 1;
-                    self.close_menu();
-                    if episode != current && !self.torrent_play_episode(episode) {
-                        self.open_find(id, episode, false);
-                    }
-                    return;
-                }
-                let target = self
-                    .live
-                    .playing
-                    .as_ref()
-                    .and_then(|p| p.series)
-                    .and_then(|i| self.library.series.get(i).map(|s| (i, s)))
-                    .and_then(|(i, s)| s.episodes.get(index).map(|e| (i, e.file.path.clone())));
-                if let Some((series, path)) = target {
-                    self.close_menu();
-                    self.start(path, Some(series));
-                }
+                self.play_episode_at(index);
                 return;
             }
             Menu::Video => {}
         }
         self.sync_menu();
+    }
+
+    pub(crate) fn play_episode_at(&mut self, index: usize) {
+        if let Some((id, current, _)) = self.stream_show() {
+            let episode = index as u32 + 1;
+            self.close_menu();
+            if episode != current && !self.torrent_play_episode(episode) {
+                self.open_find(id, episode, false);
+            }
+            return;
+        }
+        let target = self
+            .live
+            .playing
+            .as_ref()
+            .and_then(|p| p.series)
+            .and_then(|i| self.library.series.get(i).map(|s| (i, s)))
+            .and_then(|(i, s)| s.episodes.get(index).map(|e| (i, e.file.path.clone())));
+        if let Some((series, path)) = target {
+            self.close_menu();
+            self.start(path, Some(series));
+        }
     }
 
     pub(crate) fn sheet_step(&mut self, index: usize, direction: i32) {

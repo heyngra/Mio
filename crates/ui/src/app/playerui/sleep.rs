@@ -7,7 +7,7 @@ use super::super::{App, with_app};
 use super::Popup;
 use crate::input::{Input, Key};
 use crate::nav::ListNav;
-use crate::screen::{Action, Screen};
+use crate::screen::Action;
 use crate::sleep::{CHOICES, CardChoice, SleepTimer};
 use crate::{Player, SleepRow, fmt};
 
@@ -25,6 +25,17 @@ impl App {
         let position = self.player.position()?;
         (duration > 0.0)
             .then(|| Duration::from_secs_f64((duration - position).max(0.0) / self.live.tune.speed))
+    }
+
+    pub(in crate::app) fn sleep_choices(&self) -> (Vec<String>, usize) {
+        let items = self
+            .live
+            .sleep
+            .rows(Instant::now(), self.episode_left())
+            .into_iter()
+            .map(|r| crate::fmt::dots([r.label.to_owned(), r.trailing]))
+            .collect();
+        (items, self.live.sleep.choice())
     }
 
     pub(crate) fn sleep_label(&self) -> String {
@@ -86,7 +97,7 @@ impl App {
     }
 
     pub(crate) fn arm_sleep_label(&mut self) {
-        let shown = self.screen == Screen::Player && self.overlay_visible();
+        let shown = self.watching() && self.overlay_visible();
         match self.live.sleep.label_wait(Instant::now()).filter(|_| shown) {
             Some(wait) => {
                 self.live.sleep_label_timer.start(
@@ -110,7 +121,7 @@ impl App {
         if !self.live.sleep.active() || self.live.sleep.ends_with_episode() {
             return;
         }
-        if self.screen == Screen::Player {
+        if self.watching() {
             self.go_to_sleep();
         } else {
             self.sleep_now();

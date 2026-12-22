@@ -84,6 +84,13 @@ fn is_out(show: &Show) -> bool {
 }
 
 impl App {
+    pub(super) fn following(&self) -> impl Iterator<Item = i64> {
+        self.entries_by_update()
+            .into_iter()
+            .filter(|e| active(e.status) || e.status == ListStatus::Planning)
+            .map(|e| e.media)
+    }
+
     fn entries_by_update(&self) -> Vec<&Entry> {
         let mut entries: Vec<&Entry> = self
             .primary_list()

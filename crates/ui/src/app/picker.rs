@@ -20,6 +20,11 @@ pub(super) enum Pick {
     VpnProfile(usize),
     VpnScope,
     BtPad(usize),
+    ScreenRole,
+    ScreenSize,
+    ScreenRate,
+    RemoteSpeed,
+    RemoteSleep,
 }
 
 pub(super) struct PickerState {
@@ -121,6 +126,11 @@ impl App {
             Pick::VpnProfile(profile) => self.vpn_profile_picked(profile, index),
             Pick::VpnScope => self.vpn_scope_picked(index),
             Pick::BtPad(pad) => self.bt_pad_picked(pad, index),
+            Pick::ScreenRole => self.screen_role_chosen(index),
+            Pick::ScreenSize => self.screen_size_chosen(index),
+            Pick::ScreenRate => self.screen_rate_chosen(index),
+            Pick::RemoteSpeed => self.speed_pick(index),
+            Pick::RemoteSleep => self.sleep_pick(index),
         }
     }
 

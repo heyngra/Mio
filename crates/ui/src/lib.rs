@@ -19,6 +19,7 @@ mod models;
 mod png;
 mod theme;
 mod video;
+mod wlr_outputs;
 pub use app::{Deps, Remote, refresh, run};
 pub use metrics::{Counters, process_cpu_time};
 pub use mio_ui_state::data_state::DataState;

@@ -165,6 +165,11 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
     ("eye-off", include_bytes!("../ui/icons/eye-off.svg"), false),
     ("file", include_bytes!("../ui/icons/file.svg"), false),
     (
+        "file-badge",
+        include_bytes!("../ui/icons/file-badge.svg"),
+        false,
+    ),
+    (
         "file-plus",
         include_bytes!("../ui/icons/file-plus.svg"),
         false,
@@ -221,6 +226,11 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
     (
         "layout-grid",
         include_bytes!("../ui/icons/layout-grid.svg"),
+        false,
+    ),
+    (
+        "layout-panel-left",
+        include_bytes!("../ui/icons/layout-panel-left.svg"),
         false,
     ),
     ("library", include_bytes!("../ui/icons/library.svg"), false),
@@ -327,6 +337,7 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
     ),
     ("route", include_bytes!("../ui/icons/route.svg"), false),
     ("scaling", include_bytes!("../ui/icons/scaling.svg"), false),
+    ("scan", include_bytes!("../ui/icons/scan.svg"), false),
     ("scroll", include_bytes!("../ui/icons/scroll.svg"), false),
     ("search", include_bytes!("../ui/icons/search.svg"), false),
     (

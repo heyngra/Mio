@@ -186,6 +186,7 @@ impl App {
         self.sync_status();
         self.sync_sheet();
         self.sync_timezone();
+        self.sync_second_clock();
     }
 
     pub(super) fn status_info(&self) -> Status {
@@ -228,7 +229,7 @@ impl App {
     }
 
     pub(super) fn push_toast(&mut self, toast: Toast) {
-        let playing = self.screen == Screen::Player;
+        let playing = self.video_on_main();
         self.overlays.toast(toast, Instant::now(), playing);
         self.sync_overlays();
     }
@@ -335,7 +336,12 @@ impl App {
                 return true;
             }
             Key::Escape | Key::Backspace => {
-                self.modal_choice(self.overlays.safe_button() as i32);
+                let back = if self.overlays.modal().and_then(|m| m.key) == Some("screens") {
+                    1
+                } else {
+                    self.overlays.safe_button()
+                };
+                self.modal_choice(back as i32);
                 return true;
             }
             _ => {}
@@ -463,7 +469,7 @@ impl App {
     pub(super) fn leave_screen(&mut self) {
         match self.screen {
             Screen::Wifi => self.leave_wifi(),
-            Screen::Player => self.stop(),
+            Screen::Player if !self.split() => self.stop(),
             _ => {}
         }
     }

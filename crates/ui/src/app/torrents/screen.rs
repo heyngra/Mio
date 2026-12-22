@@ -107,7 +107,7 @@ impl App {
 
     pub(super) fn torrent_data_visible(&self) -> bool {
         match self.screen {
-            Screen::Player => {
+            Screen::Player if !self.split() => {
                 self.view.overlay_shown
                     || self.live.state.buffering
                     || (self.upnext.wants_stats() && self.next_card().is_some())
@@ -139,7 +139,7 @@ impl App {
     fn arm_idle_pause(&mut self) {
         let stream = StreamUse {
             open: self.torrents.is_open(),
-            in_player: self.torrent_playing() && self.screen == Screen::Player,
+            in_player: self.torrent_playing() && self.watching(),
             prebuffering: self.upnext.holds(),
             paused: self.torrents.paused,
         };
@@ -202,7 +202,8 @@ impl App {
         self.upnext_progress();
         if self.screen == Screen::Torrents {
             self.sync_torrents();
-        } else if self.screen == Screen::Player {
+        }
+        if self.watching() {
             if self.upnext.wants_stats() {
                 self.sync_player();
             } else {

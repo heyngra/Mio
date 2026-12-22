@@ -36,7 +36,7 @@ impl App {
     }
 
     pub(crate) fn auto_skip_now(&mut self) {
-        if self.screen == crate::screen::Screen::Player {
+        if self.watching() {
             let position = self.player.position().unwrap_or(0.0);
             self.auto_skip(position);
         }
@@ -210,7 +210,7 @@ impl App {
     pub(super) fn next_wait(&self) -> Option<Duration> {
         self.live.playing.as_ref()?.next.as_ref()?;
         if self.view.next_cancelled
-            || self.screen != crate::screen::Screen::Player
+            || !self.watching()
             || !self.live.state.loaded
             || self.live.state.paused
             || self.live.state.ended
@@ -230,9 +230,10 @@ impl App {
     pub(crate) fn retime(&mut self) {
         let playing = self.live.state.loaded && !self.live.state.paused && !self.live.state.ended;
         let card = self.next_card().is_some();
-        let needed = self.screen == crate::screen::Screen::Player
+        let second = self.split() || self.companion_shown();
+        let needed = self.follows_playback()
             && playing
-            && (card || self.overlay_visible() || self.show_stats);
+            && (card || self.overlay_visible() || self.show_stats || second);
         if needed && !self.live.tick_timer.running() {
             self.live.tick_timer.start(TimerMode::Repeated, TICK, || {
                 with_app(App::tick);
@@ -240,7 +241,7 @@ impl App {
         } else if !needed {
             self.live.tick_timer.stop();
         }
-        let watch = self.screen == crate::screen::Screen::Player && playing;
+        let watch = self.watching() && playing;
         if watch && !self.view.watch_timer.running() {
             self.view.watch = (
                 self.counters.video_draws.load(Ordering::Relaxed),

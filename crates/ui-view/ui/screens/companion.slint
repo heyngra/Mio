@@ -1,0 +1,384 @@
+import { Theme, Focus } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Toggle } from "../components/toggle.slint";
+import { Slider } from "../components/slider.slint";
+import { Player } from "../player/state.slint";
+import { Second, ChoiceRow } from "state.slint";
+import { SeekRow, Transport, EpisodeList, Chips, ControlSheet } from "parts.slint";
+
+component SettingLine inherits Rectangle {
+    in property <ChoiceRow> data;
+    in property <bool> focused;
+    in property <length> unit: 1px;
+    callback clicked();
+    callback slid(float);
+    height: 64 * root.unit;
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+    Image {
+        x: 20 * root.unit;
+        y: (parent.height - self.height) / 2;
+        width: 24 * root.unit;
+        height: self.width;
+        source: root.data.icon;
+        colorize: Theme.dim;
+    }
+    Text {
+        x: 60 * root.unit;
+        width: parent.width * 0.4;
+        height: parent.height;
+        text: root.data.label;
+        color: Theme.text;
+        font-size: 16 * root.unit;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.data.value != "": Text {
+        x: parent.width - self.width - 20 * root.unit;
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.data.value;
+        color: Theme.dim;
+        font-size: 16 * root.unit;
+        vertical-alignment: center;
+    }
+    if root.data.switch-state > 0: Toggle {
+        x: parent.width - self.width - 20 * root.unit;
+        y: (parent.height - self.height) / 2;
+        on: root.data.switch-state == 2;
+        label: root.data.label;
+        toggled(v) => {
+            root.clicked();
+        }
+    }
+    if root.data.slider >= 0: Slider {
+        x: parent.width - self.width - 20 * root.unit;
+        y: (parent.height - self.height) / 2;
+        width: min(360 * root.unit, parent.width * 0.45);
+        value: root.data.slider;
+        label: root.data.label;
+        scrub(v) => {
+            root.slid(v);
+        }
+    }
+    if root.focused && Focus.visible: Rectangle {
+        border-radius: 12 * root.unit;
+        border-width: 3px;
+        border-color: Theme.accent;
+    }
+}
+
+export component CompanionView inherits Rectangle {
+    private property <length> unit: clamp(min(self.width / 1536, self.height / 864), 0.6px, 3px);
+    private property <length> pad: 32 * root.unit;
+    background: Theme.bg;
+    clip: true;
+
+    HorizontalLayout {
+        x: root.pad;
+        y: 20 * root.unit;
+        width: self.preferred-width;
+        height: 48 * root.unit;
+        spacing: 4 * root.unit;
+        for item[i] in [
+            { icon: Icons.list, text: @tr("Episodes") },
+            { icon: Icons.info, text: @tr("Info") },
+            { icon: Icons.settings, text: @tr("Settings") },
+        ]: Rectangle {
+            width: tab-row.preferred-width;
+            border-radius: 10 * root.unit;
+            background: Second.tab == i ? Theme.surface-3 : area.pressed ? Theme.surface-2 : transparent;
+            accessible-role: tab;
+            accessible-label: item.text;
+            tab-row := HorizontalLayout {
+                padding-left: 18 * root.unit;
+                padding-right: 18 * root.unit;
+                spacing: 8 * root.unit;
+                alignment: center;
+                Image {
+                    width: 20 * root.unit;
+                    source: item.icon;
+                    colorize: Second.tab == i ? Theme.text : Theme.dim;
+                }
+                Text {
+                    text: item.text;
+                    color: Second.tab == i ? Theme.text : Theme.dim;
+                    font-size: 16 * root.unit;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+            area := TouchArea {
+                clicked => {
+                    Second.tab-picked(i);
+                }
+            }
+            if Focus.visible && Second.focus-zone == 0 && Second.tab == i: Rectangle {
+                border-radius: parent.border-radius;
+                border-width: 3px;
+                border-color: Theme.accent;
+            }
+        }
+    }
+    Text {
+        x: parent.width - self.width - root.pad;
+        y: 20 * root.unit;
+        width: self.preferred-width;
+        height: 48 * root.unit;
+        text: Second.clock;
+        color: Theme.text;
+        font-size: 20 * root.unit;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    content := Rectangle {
+        x: root.pad;
+        y: 92 * root.unit;
+        width: parent.width - 2 * root.pad;
+        height: parent.height - self.y - 28 * root.unit;
+
+        if Second.tab == 0 && Second.episodes.length == 0 && !Second.playing: Text {
+            text: Second.episode-note;
+            color: Theme.dim;
+            font-size: 20 * root.unit;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if Second.tab == 0 && (Second.episodes.length > 0 || Second.playing): Rectangle {
+            if Second.episodes.length == 0: Text {
+                text: Second.episode-note;
+                color: Theme.dim;
+                font-size: 20 * root.unit;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Text {
+                y: 0px;
+                width: parent.width;
+                height: 44 * root.unit;
+                text: Second.playing ? Player.title : "";
+                color: Theme.text;
+                font-size: 32 * root.unit;
+                font-weight: 700;
+                overflow: elide;
+            }
+            EpisodeList {
+                y: 56 * root.unit;
+                width: parent.width;
+                height: parent.height - self.y - (Second.playing ? 196 * root.unit : 0px);
+                columns: parent.width > 900 * root.unit ? 2 : 1;
+                unit: root.unit;
+                focused: Second.focus-zone == 1 ? Second.focus-index : -1;
+            }
+            if Second.playing: SeekRow {
+                y: parent.height - 180 * root.unit;
+                width: parent.width;
+                unit: root.unit;
+                focused: Second.focus-zone == 2;
+            }
+            if Second.playing: Transport {
+                y: parent.height - 116 * root.unit;
+                width: parent.width;
+                unit: root.unit;
+                focused: Second.focus-zone == 3 ? Second.focus-index : -1;
+            }
+            if Second.playing: Chips {
+                y: parent.height - 48 * root.unit;
+                width: parent.width;
+                unit: root.unit;
+                chips: Second.companion-chips;
+                compact: parent.width < 800 * root.unit;
+                focused: Second.focus-zone == 4 ? Second.focus-index : -1;
+                picked(i) => {
+                    Second.companion-chip(i);
+                }
+            }
+        }
+        if Second.tab == 1: Rectangle {
+            private property <length> cover-w: min(320 * root.unit, parent.width * 0.28);
+            if Second.info.title == "": Text {
+                text: Second.episode-note;
+                color: Theme.dim;
+                font-size: 20 * root.unit;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if Second.info.cover.width > 0: Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.cover-w;
+                height: min(parent.height, self.width * 1.42);
+                border-radius: 16 * root.unit;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: Second.info.cover;
+                    image-fit: cover;
+                }
+            }
+            VerticalLayout {
+                x: Second.info.cover.width > 0 ? parent.cover-w + 28 * root.unit : 0px;
+                width: parent.width - self.x;
+                height: parent.height;
+                alignment: start;
+                spacing: 14 * root.unit;
+                Text {
+                    text: Second.info.title;
+                    color: Theme.text;
+                    font-size: 44 * root.unit;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 14 * root.unit;
+                    if Second.info.score != "": Text {
+                        text: "★ " + Second.info.score;
+                        color: Theme.warn;
+                        font-size: 18 * root.unit;
+                        font-weight: 700;
+                    }
+                    if Second.info.season != "": Text {
+                        text: Second.info.season;
+                        color: Theme.dim;
+                        font-size: 18 * root.unit;
+                    }
+                    if Second.info.studio != "": Text {
+                        text: Second.info.studio;
+                        color: Theme.dim;
+                        font-size: 18 * root.unit;
+                    }
+                    if Second.info.list != "": Text {
+                        text: Second.info.list;
+                        color: Theme.accent;
+                        font-size: 18 * root.unit;
+                        font-weight: 700;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8 * root.unit;
+                    for genre in Second.info.genres: Rectangle {
+                        width: name.preferred-width + 28 * root.unit;
+                        height: 36 * root.unit;
+                        border-radius: 10 * root.unit;
+                        background: Theme.surface-2;
+                        name := Text {
+                            text: genre;
+                            color: Theme.text;
+                            font-size: 16 * root.unit;
+                        }
+                    }
+                }
+                Text {
+                    vertical-stretch: 1;
+                    text: Second.info.description;
+                    color: Theme.dim;
+                    font-size: 20 * root.unit;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+            }
+        }
+        if Second.tab == 2: Rectangle {
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: 0px;
+                width: min(980 * root.unit, parent.width);
+                height: Second.settings.length * 64 * root.unit + 2px;
+                border-radius: 14 * root.unit;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                for line[i] in Second.settings: SettingLine {
+                    x: 1px;
+                    y: 1px + i * 64 * root.unit;
+                    width: parent.width - 2px;
+                    unit: root.unit;
+                    data: line;
+                    focused: Second.focus-zone == 1 && Second.focus-index == i;
+                    clicked => {
+                        Second.setting-picked(i);
+                    }
+                    slid(v) => {
+                        Second.setting-slid(i, v);
+                    }
+                }
+            }
+        }
+    }
+    if Player.sheet-open && Player.sheet-on == 2: ControlSheet {
+        width: parent.width;
+        height: parent.height;
+    }
+    if Second.menu.length > 0: Rectangle {
+        background: Theme.scrim;
+        TouchArea {
+            clicked => {
+                Second.menu-closed();
+            }
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(560 * root.unit, parent.width - 2 * root.pad);
+            height: min((Second.menu.length * 56 + 72) * root.unit, parent.height - 2 * root.pad);
+            border-radius: 16 * root.unit;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.line;
+            TouchArea { }
+            Text {
+                x: 20 * root.unit;
+                y: 12 * root.unit;
+                height: 40 * root.unit;
+                text: Second.menu-title;
+                color: Theme.text;
+                font-size: 20 * root.unit;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            list := Flickable {
+                x: 8 * root.unit;
+                y: 60 * root.unit;
+                width: parent.width - 16 * root.unit;
+                height: parent.height - self.y - 8 * root.unit;
+                content-height: Second.menu.length * 56 * root.unit;
+                content-y: -clamp(Second.menu-focus * 56 * root.unit - self.height / 2, 0px, max(0px, Second.menu.length * 56 * root.unit - self.height));
+                for label[i] in Second.menu: Rectangle {
+                    y: i * 56 * root.unit;
+                    width: list.width;
+                    height: 52 * root.unit;
+                    border-radius: 10 * root.unit;
+                    background: i == Second.menu-current ? Theme.accent-soft : pick.pressed ? Theme.surface-2 : transparent;
+                    Text {
+                        x: 16 * root.unit;
+                        width: parent.width - 32 * root.unit;
+                        height: parent.height;
+                        text: label;
+                        color: i == Second.menu-current ? Theme.accent : Theme.text;
+                        font-size: 16 * root.unit;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    pick := TouchArea {
+                        clicked => {
+                            Second.menu-picked(i);
+                        }
+                    }
+                    if Focus.visible && Second.menu-focus == i: Rectangle {
+                        border-radius: parent.border-radius;
+                        border-width: 3px;
+                        border-color: Theme.accent;
+                    }
+                }
+            }
+        }
+    }
+}

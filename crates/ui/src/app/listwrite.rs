@@ -10,7 +10,7 @@ use mio_anilist::pace::Priority;
 use super::accountsui::Paced;
 use super::{App, with_app};
 use crate::overlays::{Kind as ToastKind, Toast};
-use crate::screen::{Action, Screen};
+use crate::screen::Action;
 
 const RETRY_FLOOR: u64 = 1;
 const UNSURE_LAST_SECONDS: f64 = 5.0;
@@ -354,7 +354,7 @@ impl App {
     }
 
     pub(super) fn show_undo(&mut self) {
-        if self.screen == Screen::Player {
+        if self.video_on_main() {
             return;
         }
         let Some(undo) = self.accounts.undo.as_mut().filter(|u| !u.shown) else {
@@ -452,7 +452,7 @@ impl App {
     }
 
     pub(super) fn show_ask(&mut self) {
-        if self.screen == Screen::Player {
+        if self.video_on_main() {
             return;
         }
         let Some(ask) = self.accounts.ask.as_mut().filter(|a| !a.shown) else {

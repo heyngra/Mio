@@ -1,0 +1,357 @@
+import { Theme, Focus, RowData } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Icon } from "../components/icon.slint";
+import { Player } from "../player/state.slint";
+import { SeekBar } from "../player/seekbar.slint";
+import { Sheet } from "../player/sheet.slint";
+import { Second, ChoiceRow } from "state.slint";
+
+export component RoundButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> name;
+    in property <bool> primary;
+    in property <bool> focused;
+    in property <length> unit: 1px;
+    callback clicked();
+    width: (root.primary ? 112 : 56) * root.unit;
+    height: 56 * root.unit;
+    border-radius: 12 * root.unit;
+    background: root.primary ? (area.pressed ? Theme.paper.darker(0.12) : Theme.paper) : (area.pressed || area.has-hover ? Theme.surface-3 : Theme.surface-2);
+    accessible-role: button;
+    accessible-label: root.name;
+    Image {
+        width: (root.primary ? 28 : 24) * root.unit;
+        height: self.width;
+        source: root.icon;
+        colorize: root.primary ? Theme.on-paper : Theme.text;
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+    if root.focused && Focus.visible: Rectangle {
+        x: -6px;
+        y: -6px;
+        width: parent.width + 12px;
+        height: parent.height + 12px;
+        border-radius: 18 * root.unit;
+        border-width: 3px;
+        border-color: Theme.accent;
+    }
+}
+
+export component Pill inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> focused;
+    in property <length> unit: 1px;
+    in property <string> name: root.text;
+    callback clicked();
+    width: row.preferred-width;
+    height: 44 * root.unit;
+    border-radius: 10 * root.unit;
+    background: area.pressed || area.has-hover ? Theme.surface-3 : Theme.surface-2;
+    accessible-role: button;
+    accessible-label: root.name;
+    row := HorizontalLayout {
+        padding-left: 14 * root.unit;
+        padding-right: 14 * root.unit;
+        spacing: 8 * root.unit;
+        alignment: center;
+        Rectangle {
+            width: 20 * root.unit;
+            Image {
+                width: 20 * root.unit;
+                height: self.width;
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                colorize: Theme.text;
+            }
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 16 * root.unit;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+    if root.focused && Focus.visible: Rectangle {
+        x: -5px;
+        y: -5px;
+        width: parent.width + 10px;
+        height: parent.height + 10px;
+        border-radius: 15 * root.unit;
+        border-width: 3px;
+        border-color: Theme.accent;
+    }
+}
+
+export component SeekRow inherits Rectangle {
+    in property <length> unit: 1px;
+    in property <bool> focused;
+    height: 52 * root.unit;
+    Text {
+        y: 0px;
+        width: parent.width;
+        height: 18 * root.unit;
+        text: Player.scrub-open ? Player.scrub-chapter : Player.chapter;
+        color: Theme.dim;
+        font-size: 14 * root.unit;
+        font-weight: 600;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    HorizontalLayout {
+        y: 20 * root.unit;
+        width: parent.width;
+        height: 32 * root.unit;
+        spacing: 12 * root.unit;
+        Text {
+            text: Player.scrub-open ? Player.scrub-time : Player.time-now;
+            color: Theme.text;
+            font-size: 16 * root.unit;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            SeekBar {
+                width: parent.width;
+                height: parent.height;
+                segs: Player.segs;
+                value: Player.scrub-open ? Player.scrub-pos : Player.position;
+                buffered: Player.buffered;
+                rail: Theme.surface-3;
+                loaded: Theme.faint;
+                knob: Theme.paper;
+                scrub(v) => {
+                    Player.seek-scrub(v);
+                }
+                commit(v) => {
+                    Player.seek-commit(v);
+                }
+            }
+            if root.focused && Focus.visible: Rectangle {
+                x: -8px;
+                width: parent.width + 16px;
+                border-radius: 12px;
+                border-width: 3px;
+                border-color: Theme.accent;
+            }
+        }
+        Text {
+            text: Player.time-total;
+            color: Theme.dim;
+            font-size: 16 * root.unit;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Chips inherits HorizontalLayout {
+    in property <[ChoiceRow]> chips;
+    in property <int> focused: -1;
+    in property <bool> compact;
+    in property <length> unit: 1px;
+    callback picked(int);
+    alignment: center;
+    spacing: 8 * root.unit;
+    height: 44 * root.unit;
+    for chip[i] in root.chips: Pill {
+        unit: root.unit;
+        icon: chip.icon;
+        name: chip.label;
+        text: root.compact ? "" : chip.label;
+        focused: root.focused == i;
+        clicked => {
+            root.picked(i);
+        }
+    }
+    if Player.skip-visible: Pill {
+        unit: root.unit;
+        icon: Icons.skip-forward;
+        text: Player.skip-label;
+        focused: root.focused == root.chips.length;
+        clicked => {
+            root.picked(root.chips.length);
+        }
+    }
+}
+
+export component ControlSheet inherits Rectangle {
+    background: #000000a0;
+    TouchArea {
+        clicked => {
+            Second.close-sheet();
+        }
+    }
+    Sheet {
+        x: parent.width - self.width;
+        height: parent.height;
+        tab: Player.sheet-tab;
+        heading: Player.sheet-heading;
+        note: Player.sheet-note;
+        rows: Player.sheet-rows;
+        selected: Player.sheet-selected;
+        steps: Player.sheet-steps;
+        options: Player.sheet-options;
+        switches: Player.sheet-switches;
+        episodes: Player.has-episodes;
+        subs: Player.has-subs;
+        open(t) => {
+            Second.sheet-tab(t);
+        }
+        pick(i) => {
+            Player.sheet-pick(i);
+        }
+        step(i, d) => {
+            Player.sheet-step(i, d);
+        }
+        option(i, j) => {
+            Player.sheet-option(i, j);
+        }
+        switched(i, v) => {
+            Player.sheet-switch(i, v);
+        }
+    }
+}
+
+export component Transport inherits HorizontalLayout {
+    in property <length> unit: 1px;
+    in property <int> focused: -1;
+    alignment: center;
+    spacing: 16 * root.unit;
+    height: 56 * root.unit;
+    for button[i] in [
+        { icon: Icons.skip-back, name: @tr("Previous episode") },
+        { icon: Icons.rotate-ccw, name: @tr("Back 10 seconds") },
+        { icon: Player.paused ? Icons.play : Icons.pause, name: @tr("Play or pause") },
+        { icon: Icons.rotate-cw, name: @tr("Forward 10 seconds") },
+        { icon: Icons.skip-forward, name: @tr("Next episode") },
+    ]: RoundButton {
+        unit: root.unit;
+        icon: button.icon;
+        name: button.name;
+        primary: i == 2;
+        focused: root.focused == i;
+        clicked => {
+            Second.transport(i);
+        }
+    }
+}
+
+export component EpisodeRow inherits Rectangle {
+    in property <RowData> data;
+    in property <bool> current;
+    in property <bool> focused;
+    in property <length> unit: 1px;
+    callback clicked();
+    height: 84 * root.unit;
+    border-radius: 14 * root.unit;
+    background: root.current ? Theme.accent-soft : area.pressed || area.has-hover ? Theme.surface-2 : transparent;
+    accessible-role: button;
+    accessible-label: root.data.title;
+    Rectangle {
+        x: 12 * root.unit;
+        y: (parent.height - self.height) / 2;
+        width: 112 * root.unit;
+        height: 63 * root.unit;
+        border-radius: 8 * root.unit;
+        background: Theme.surface-3;
+        clip: true;
+        if root.data.thumb.width > 0: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.data.thumb;
+            image-fit: cover;
+        }
+        if root.data.thumb.width == 0: Image {
+            width: 24 * root.unit;
+            height: self.width;
+            source: root.data.icon;
+            colorize: Theme.dim;
+        }
+    }
+    VerticalLayout {
+        x: 140 * root.unit;
+        width: parent.width - self.x - 48 * root.unit;
+        alignment: center;
+        spacing: 2 * root.unit;
+        Text {
+            text: root.data.kicker != "" ? @tr("Episode {}", root.data.kicker) : root.data.title;
+            color: root.current ? Theme.accent : Theme.text;
+            font-size: 16 * root.unit;
+            font-weight: 700;
+            overflow: elide;
+        }
+        Text {
+            text: root.data.kicker != "" ? root.data.title : root.data.subtitle;
+            color: Theme.dim;
+            font-size: 14 * root.unit;
+            overflow: elide;
+        }
+    }
+    if root.current || root.data.marker >= 2: Image {
+        x: parent.width - self.width - 16 * root.unit;
+        y: (parent.height - self.height) / 2;
+        width: 20 * root.unit;
+        height: self.width;
+        source: root.current ? Icons.volume-2 : Icons.check;
+        colorize: root.current ? Theme.accent : Theme.faint;
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+    if root.focused && Focus.visible: Rectangle {
+        border-radius: parent.border-radius;
+        border-width: 3px;
+        border-color: Theme.accent;
+    }
+}
+
+export component EpisodeList inherits Flickable {
+    in property <int> focused: -1;
+    in property <int> columns: 1;
+    in property <length> unit: 1px;
+    private property <length> row-h: 88 * root.unit;
+    private property <int> anchor: root.focused >= 0 ? root.focused : Second.current-episode;
+    private property <length> cell-w: (self.width - (root.columns - 1) * 24 * root.unit) / root.columns;
+    content-width: self.width;
+    content-height: max(self.height, ceil(Second.episodes.length / root.columns) * root.row-h);
+    function reveal() {
+        if root.anchor >= 0 {
+            root.content-y = -clamp(floor(root.anchor / root.columns) * root.row-h - (root.height - root.row-h) / 2, 0px, max(0px, ceil(Second.episodes.length / root.columns) * root.row-h - root.height));
+        }
+    }
+    init => {
+        root.reveal();
+    }
+    changed anchor => {
+        root.reveal();
+    }
+    changed height => {
+        root.reveal();
+    }
+    for row[i] in Second.episodes: EpisodeRow {
+        x: mod(i, root.columns) * (root.cell-w + 24 * root.unit);
+        y: floor(i / root.columns) * root.row-h;
+        width: root.cell-w;
+        unit: root.unit;
+        data: row;
+        current: i == Second.current-episode;
+        focused: i == root.focused;
+        clicked => {
+            Second.episode-picked(i);
+        }
+    }
+}

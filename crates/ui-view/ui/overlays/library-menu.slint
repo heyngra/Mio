@@ -18,13 +18,14 @@ export component LibraryMenuSheet inherits PopupSheet {
     private property <length> menu-w: 280px;
     private property <length> gap: 12px;
     private property <length> edge: 16px;
-    private property <length> after: LibraryMenu.card-x + LibraryMenu.card-w + root.gap;
-    private property <length> before: LibraryMenu.card-x - root.gap - root.menu-w;
+    private property <length> at-x: LibraryMenu.card-x - root.absolute-position.x;
+    private property <length> after: root.at-x + LibraryMenu.card-w + root.gap;
+    private property <length> before: root.at-x - root.gap - root.menu-w;
     scrim: false;
     card-w: root.menu-w;
     card-h: box.preferred-height;
     card-x: root.after + root.menu-w + root.edge <= root.width ? root.after : max(root.edge, root.before);
-    card-y: clamp(LibraryMenu.card-y, root.edge, max(root.edge, root.height - root.card-h - root.edge));
+    card-y: clamp(LibraryMenu.card-y - root.absolute-position.y, root.edge, max(root.edge, root.height - root.card-h - root.edge));
     card-radius: 14px;
     card-blur: 60px;
     card-offset-y: 24px;

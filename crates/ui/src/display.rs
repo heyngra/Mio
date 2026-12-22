@@ -34,6 +34,43 @@ pub struct OutputMode {
     mhz: i32,
 }
 
+#[cfg(target_os = "linux")]
+static MAIN_OUTPUT: std::sync::Mutex<Option<OutputMode>> = std::sync::Mutex::new(None);
+
+#[cfg(target_os = "linux")]
+pub fn set_main_output(mode: Option<OutputMode>) {
+    *MAIN_OUTPUT.lock().unwrap_or_else(|e| e.into_inner()) = mode;
+}
+
+#[cfg(target_os = "linux")]
+pub fn main_output() -> Option<OutputMode> {
+    *MAIN_OUTPUT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(target_os = "linux")]
+impl OutputMode {
+    pub fn of_head(head: &mio_ui_state::screens::Head) -> Option<Self> {
+        let mode = head.modes.get(head.current?)?;
+        Some(Self {
+            id: 0,
+            panel: Panel {
+                width_px: mode.width,
+                height_px: mode.height,
+                width_mm: head.width_mm,
+                height_mm: head.height_mm,
+            },
+            mhz: mode.mhz,
+        })
+    }
+
+    pub fn paced_at(self, other: Option<Self>) -> Self {
+        Self {
+            mhz: other.map_or(self.mhz, |o| o.mhz),
+            ..self
+        }
+    }
+}
+
 #[cfg(any(target_os = "linux", test))]
 impl OutputMode {
     pub fn hz(self) -> Option<f64> {

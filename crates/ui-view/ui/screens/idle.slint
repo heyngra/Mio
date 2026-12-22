@@ -1,0 +1,150 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Second } from "state.slint";
+import { Pill } from "parts.slint";
+
+export component IdleCarousel inherits Rectangle {
+    in property <bool> keys;
+    private property <length> unit: self.height / 864;
+    background: #000000;
+    clip: true;
+    swipe := SwipeGestureHandler {
+        handle-swipe-left: true;
+        handle-swipe-right: true;
+        swiped => {
+            if Second.slides.length > 1 {
+                Second.slide-picked(mod(Second.slide + (self.current-position.x < self.pressed-position.x ? 1 : -1), Second.slides.length));
+            }
+        }
+        TouchArea {
+            clicked => {
+                Second.wake();
+            }
+        }
+    }
+    for slide[i] in Second.slides: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        opacity: i == Second.slide ? 1 : 0;
+        visible: self.opacity > 0;
+        background: @linear-gradient(135deg, slide.c1 0%, slide.c2 100%);
+        animate opacity {
+            duration: Theme.reduce-motion ? 0ms : 600ms;
+            easing: ease-in-out;
+        }
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: slide.art;
+            image-fit: cover;
+        }
+        Rectangle {
+            background: @linear-gradient(0deg, #000000e6 0%, #00000030 60%, #00000080 100%);
+        }
+        if slide.poster.width > 0: Rectangle {
+            x: parent.width - self.width - 96 * root.unit;
+            y: parent.height - self.height - 88 * root.unit;
+            width: 330 * root.unit;
+            height: 492 * root.unit;
+            drop-shadow-color: #000000a0;
+            drop-shadow-blur: 48 * root.unit;
+            drop-shadow-offset-y: 16 * root.unit;
+            border-radius: 16 * root.unit;
+            clip: true;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: slide.poster;
+                image-fit: cover;
+            }
+        }
+        VerticalLayout {
+            x: 48 * root.unit;
+            y: parent.height - self.height - 48 * root.unit;
+            width: parent.width - (slide.poster.width > 0 ? 522 : 96) * root.unit;
+            height: self.preferred-height;
+            spacing: 6 * root.unit;
+            Text {
+                text: slide.kicker;
+                color: Theme.accent;
+                font-size: 18 * root.unit;
+                font-weight: 700;
+            }
+            Text {
+                text: slide.title;
+                color: #ffffff;
+                font-size: 44 * root.unit;
+                font-weight: 700;
+                overflow: elide;
+            }
+            Text {
+                text: slide.detail;
+                color: #ffffffc0;
+                font-size: 20 * root.unit;
+                overflow: elide;
+            }
+            if i == Second.slide && (slide.playable || slide.openable): HorizontalLayout {
+                alignment: start;
+                spacing: 12 * root.unit;
+                padding-top: 12 * root.unit;
+                if slide.playable: Pill {
+                    unit: root.unit;
+                    icon: Icons.play;
+                    text: @tr("Resume");
+                    focused: root.keys && Second.slide-focus == 0;
+                    clicked => {
+                        Second.slide-play(i);
+                    }
+                }
+                if slide.openable: Pill {
+                    unit: root.unit;
+                    icon: Icons.info;
+                    text: @tr("Details");
+                    focused: root.keys && Second.slide-focus == 1;
+                    clicked => {
+                        Second.slide-open(i);
+                    }
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        x: parent.width - self.width - 48 * root.unit;
+        y: Second.slides.length > 0 ? 40 * root.unit : (parent.height - self.height) / 2;
+        width: Second.slides.length > 0 ? 520 * root.unit : parent.width;
+        height: self.preferred-height;
+        Text {
+            text: Second.clock;
+            color: #ffffff;
+            font-size: 128 * root.unit;
+            font-weight: 700;
+            horizontal-alignment: Second.slides.length > 0 ? right : center;
+        }
+        Text {
+            text: Second.date;
+            color: #ffffffc0;
+            font-size: 24 * root.unit;
+            font-weight: 600;
+            horizontal-alignment: Second.slides.length > 0 ? right : center;
+        }
+    }
+    if Second.slides.length > 1: HorizontalLayout {
+        x: parent.width - self.width - 48 * root.unit;
+        y: parent.height - 56 * root.unit;
+        width: self.preferred-width;
+        height: 8 * root.unit;
+        spacing: 8 * root.unit;
+        for slide[i] in Second.slides: Rectangle {
+            width: (i == Second.slide ? 28 : 8) * root.unit;
+            border-radius: self.height / 2;
+            background: i == Second.slide ? Theme.accent : #ffffff60;
+            TouchArea {
+                y: -16 * root.unit;
+                height: parent.height + 32 * root.unit;
+                clicked => {
+                    Second.slide-picked(i);
+                }
+            }
+        }
+    }
+}

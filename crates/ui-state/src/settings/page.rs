@@ -46,7 +46,22 @@ fn groups_of(state: &SettingsState, view: &SettingsView) -> Vec<(&'static str, V
             if view.prefs.night.schedule == Schedule::Hours {
                 night.extend([Item::NightFrom, Item::NightTo]);
             }
+            let mut screens = Vec::new();
+            if let Some(view) = view.screens {
+                screens.extend([Item::ScreenMap, Item::ScreenIdentify]);
+                if !view.main {
+                    screens.push(Item::ScreenRole);
+                }
+                if view.size.is_some() {
+                    screens.push(Item::ScreenSize);
+                }
+                if view.rate.is_some() {
+                    screens.push(Item::ScreenRate);
+                }
+                screens.push(Item::ScreenMain);
+            }
             vec![
+                ("", screens),
                 ("", vec![Item::Theme]),
                 ("Display", display),
                 ("Night light", night),
@@ -551,7 +566,19 @@ impl SettingsState {
                 self.items.push(item);
                 self.switches.push(None);
                 match item {
-                    Item::Theme => page.cards = true,
+                    Item::Theme => {
+                        page.cards = true;
+                        page.theme = id;
+                    }
+                    Item::ScreenMap => page.screens.get_or_insert_default().map = id,
+                    Item::ScreenIdentify => page.screens.get_or_insert_default().identify = id,
+                    Item::ScreenRole | Item::ScreenSize | Item::ScreenRate | Item::ScreenMain => {
+                        let row = self.row(id, item, view);
+                        if !row.locked {
+                            self.switches[id] = row.switch;
+                        }
+                        page.screens.get_or_insert_default().rows.push(row);
+                    }
                     Item::CheckUpdates | Item::AddRepository | Item::Account(_) => {}
                     Item::Update(button) => {
                         if let Some(header) = page.update.as_mut() {
@@ -617,7 +644,33 @@ impl SettingsState {
             ..PageRow::default()
         };
         match item {
-            Item::Theme | Item::Account(_) | Item::PadButton(_) => row,
+            Item::Theme
+            | Item::ScreenMap
+            | Item::ScreenIdentify
+            | Item::Account(_)
+            | Item::PadButton(_) => row,
+            Item::ScreenRole => row.link(
+                "layout-panel-left",
+                "Use this screen as",
+                view.screens.map_or("", |s| s.role),
+            ),
+            Item::ScreenSize => row.link(
+                "maximize",
+                "Resolution",
+                view.screens.and_then(|s| s.size.as_deref()).unwrap_or(""),
+            ),
+            Item::ScreenRate => row.link(
+                "gauge",
+                "Refresh rate",
+                view.screens.and_then(|s| s.rate.as_deref()).unwrap_or(""),
+            ),
+            Item::ScreenMain => {
+                let main = view.screens.is_some_and(|s| s.main);
+                PageRow {
+                    locked: main,
+                    ..row.toggle("star", "Main screen", main)
+                }
+            }
             Item::Scale => row.link(
                 "scaling",
                 "Interface size",

@@ -6,7 +6,6 @@ use mio_core::media::MediaKey;
 
 use super::App;
 use super::latest::Latest;
-use crate::screen::Screen;
 
 #[derive(Default)]
 pub(super) struct SkipTimes {
@@ -99,7 +98,7 @@ impl App {
         }
         self.view.fetched = fetched;
         self.refresh_skips();
-        if self.screen == Screen::Player {
+        if self.watching() {
             self.auto_skip_now();
             self.sync_player();
             self.retime();

@@ -180,13 +180,18 @@ impl Video {
 
     pub fn before_rendering(&mut self, ui: &AppWindow, player: &Player, counters: &Counters) {
         counters.ui_passes.fetch_add(1, Ordering::Relaxed);
-        let visible = ui.get_player_screen();
+        let visible = ui.get_video_on();
         let entered = visible && !self.was_visible;
         self.was_visible = visible;
         if !visible {
             return;
         }
-        let size = ui.window().size();
+        let window = ui.window().size();
+        let part = |all: u32, part: f32| (all as f32 * part).round() as u32;
+        let size = slint::PhysicalSize::new(
+            part(window.width, ui.get_video_w()),
+            part(window.height, ui.get_video_h()),
+        );
         if size.width == 0 || size.height == 0 {
             return;
         }

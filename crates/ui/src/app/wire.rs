@@ -70,6 +70,55 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     ui.on_osk_close(|| {
         with_app(App::close_osk);
     });
+    let s = ui.global::<crate::Second>();
+    s.on_episode_picked(|i| {
+        with_app(move |a| a.second_episode_picked(i as usize));
+    });
+    s.on_transport(|i| {
+        with_app(move |a| a.second_transport(i as usize));
+    });
+    s.on_chip(|i| {
+        with_app(move |a| a.second_chip(i as usize, false));
+    });
+    s.on_companion_chip(|i| {
+        with_app(move |a| a.second_chip(i as usize, true));
+    });
+    s.on_sheet_tab(|i| {
+        with_app(move |a| a.sheet_tab(Menu::from_tab(i)));
+    });
+    s.on_close_sheet(|| {
+        with_app(App::close_menu);
+    });
+    s.on_slide_play(|i| {
+        with_app(move |a| a.slide_play(i as usize));
+    });
+    s.on_slide_open(|i| {
+        with_app(move |a| a.slide_open(i as usize));
+    });
+    s.on_slide_picked(|i| {
+        with_app(move |a| a.slide_picked(i as usize));
+    });
+    s.on_open_remote(|| {
+        with_app(App::open_remote);
+    });
+    s.on_tab_picked(|i| {
+        with_app(move |a| a.companion_tab_picked(i as usize));
+    });
+    s.on_setting_picked(|i| {
+        with_app(move |a| a.companion_setting_picked(i as usize));
+    });
+    s.on_setting_slid(|i, v| {
+        with_app(move |a| a.companion_setting_slid(i as usize, v));
+    });
+    s.on_menu_picked(|i| {
+        with_app(move |a| a.companion_menu_picked(i as usize));
+    });
+    s.on_menu_closed(|| {
+        with_app(App::companion_menu_closed);
+    });
+    s.on_wake(|| {
+        with_app(App::carousel_touched);
+    });
     let p = ui.global::<crate::Player>();
     p.on_pointer_moved(|| {
         with_app(App::pointer_moved);
@@ -129,7 +178,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         with_app(App::keep_watching);
     });
     p.on_open_sheet(|i| {
-        with_app(move |a| a.toggle_menu(Menu::from_tab(i)));
+        with_app(move |a| a.player_sheet(Menu::from_tab(i)));
     });
     p.on_sheet_pick(|i| {
         with_app(move |a| a.pick(i as usize));
@@ -156,7 +205,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         with_app(App::skip);
     });
     p.on_back(|| {
-        with_app(move |a| a.handle(Action::Back));
+        with_app(App::player_back);
     });
     p.on_next(|| {
         with_app(App::play_next);
@@ -318,6 +367,12 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     });
     ui.global::<crate::SettingsSwatches>().on_picked(|id, i| {
         with_app(move |a| a.settings_swatch(id as usize, i as usize));
+    });
+    settings.on_screen_picked(|i| {
+        with_app(move |a| a.select_screen(i as usize));
+    });
+    settings.on_screen_dragged(|i, dx, dy| {
+        with_app(move |a| a.drag_screen(i as usize, dx, dy));
     });
     settings.on_theme_picked(|i| {
         with_app(move |a| a.pick_theme(i as usize));

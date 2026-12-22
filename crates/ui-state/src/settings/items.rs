@@ -58,6 +58,12 @@ impl Category {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
+    ScreenMap,
+    ScreenIdentify,
+    ScreenRole,
+    ScreenSize,
+    ScreenRate,
+    ScreenMain,
     Theme,
     Scale,
     Brightness,
@@ -304,6 +310,24 @@ pub struct SettingsView<'a> {
     pub pads: &'a crate::bluetooth::PadsView,
     pub pad_page: Option<&'a PadPage>,
     pub mal: bool,
+    pub screens: Option<&'a ScreensView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScreensView {
+    pub name: String,
+    pub mode: String,
+    pub role: &'static str,
+    pub main: bool,
+    pub size: Option<String>,
+    pub rate: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ScreenRows {
+    pub map: usize,
+    pub identify: usize,
+    pub rows: Vec<PageRow>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -434,6 +458,8 @@ pub struct Page {
     pub pad: Option<PadDiagram>,
     pub device: Option<BtDevice>,
     pub cards: bool,
+    pub theme: usize,
+    pub screens: Option<ScreenRows>,
     pub groups: Vec<PageGroup>,
     pub checking: bool,
     pub update: Option<crate::updates::Header>,

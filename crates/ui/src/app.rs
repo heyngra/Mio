@@ -74,6 +74,8 @@ mod preview;
 mod releases;
 mod scan;
 mod schedule;
+mod screensui;
+mod secondui;
 mod settingsui;
 mod sharesui;
 mod sheets;
@@ -479,6 +481,8 @@ pub struct App {
     meta: metaui::MetaUi,
     energy: shell::Energy,
     night: night::Night,
+    screens: screensui::ScreensState,
+    second: secondui::SecondState,
     system_info: (
         Option<crate::settings::Category>,
         crate::settings::SystemInfo,
@@ -564,7 +568,7 @@ impl App {
         if let Some(state) = self.player.poll_state() {
             self.apply_state(state);
         }
-        if self.screen == Screen::Player
+        if self.watching()
             && self.player.frame_pending()
             && let Some(ui) = self.ui()
         {
@@ -585,7 +589,7 @@ impl App {
         self.refresh_skips();
         self.after_state();
         self.torrent_subtitles_next();
-        if self.screen == Screen::Player {
+        if self.follows_playback() {
             if tracks_added {
                 self.follow_languages();
             }
@@ -1026,6 +1030,7 @@ impl App {
 
     fn show_screen(&mut self) {
         self.end_parked_playback();
+        self.sync_surfaces();
         self.bt_discovery();
         self.sync_hints();
         if !matches!(
@@ -1410,6 +1415,9 @@ impl App {
         if self.input_modals(input) {
             return;
         }
+        if self.input_second(input) {
+            return;
+        }
         if self.screen == Screen::Player {
             if let Some(action) = self.input_player(input) {
                 self.handle(action);
@@ -1583,18 +1591,17 @@ impl App {
         }
     }
 
-    fn tap_released(&mut self, y: f32) {
+    fn tap_released(&mut self, x: f32, y: f32) {
         let Some(ui) = self.ui() else { return };
         if !ui.get_osk_visible() || self.choices.osk_kept {
             return;
         }
-        let top = ui
-            .window()
-            .size()
-            .to_logical(ui.window().scale_factor())
-            .height
-            - ui.global::<crate::Theme>().get_osk_h();
-        if y < top {
+        let size = ui.window().size().to_logical(ui.window().scale_factor());
+        let left = size.width * ui.get_screen_x();
+        let right = left + size.width * ui.get_screen_w();
+        let above = size.height * ui.get_screen_y();
+        let top = above + size.height * ui.get_screen_h() - ui.global::<crate::Theme>().get_osk_h();
+        if (left..right).contains(&x) && (above..top).contains(&y) {
             self.close_osk();
         }
     }
@@ -1662,7 +1669,7 @@ impl App {
                 self.refresh_drives();
             }
             Action::OpenSettings => {
-                if self.screen == Screen::Player {
+                if self.video_on_main() {
                     self.park(Screen::Settings);
                 }
                 self.settings =
@@ -1727,6 +1734,7 @@ impl App {
                 self.show_screen();
             }
             Action::Back => match self.screen {
+                Screen::Player if self.split() => self.go_home(),
                 Screen::Player => self.stop(),
                 Screen::Browser
                     if self
@@ -1891,7 +1899,16 @@ impl App {
             | Action::PickCert(..)
             | Action::Vpn(..)
             | Action::RemoveFolder(..)
-            | Action::Power(..) => {}
+            | Action::Power(..)
+            | Action::OpenScreenSettings
+            | Action::IdentifyScreens
+            | Action::MoveScreen
+            | Action::ChooseScreenRole
+            | Action::ChooseScreenSize
+            | Action::ChooseScreenRate
+            | Action::MakeScreenMain
+            | Action::KeepScreens
+            | Action::RevertScreens => {}
         }
     }
 

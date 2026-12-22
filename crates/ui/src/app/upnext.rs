@@ -6,7 +6,6 @@ use mio_torrent::Link;
 
 use super::torrents::{Target, batch_files};
 use super::{App, Next, post};
-use crate::screen::Screen;
 use crate::stream::{Step, has_next_episode, next_step, prebuffer_status, release_label};
 use mio_util::fmt::human_size;
 
@@ -303,7 +302,7 @@ impl App {
 
     pub(super) fn upnext_arm(&mut self) {
         let next = self.live.playing.as_ref().and_then(|p| p.next.clone());
-        let usable = self.screen == Screen::Player
+        let usable = self.watching()
             && self.live.state.loaded
             && !self.live.state.ended
             && self.live.state.duration > 0.0
@@ -403,7 +402,7 @@ impl App {
         if !self.upnext.arrived(token, found) {
             return;
         }
-        if self.screen == Screen::Player {
+        if self.watching() {
             self.sync_player();
             self.retime();
         }
@@ -452,7 +451,7 @@ impl App {
             }
         }
         self.upnext_progress();
-        if self.screen == Screen::Player {
+        if self.watching() {
             self.sync_player();
         }
     }
@@ -501,7 +500,7 @@ impl App {
         } else if !waits {
             return;
         }
-        if self.screen == Screen::Player {
+        if self.watching() {
             self.sync_player();
             self.retime();
         }

@@ -2,6 +2,7 @@ import { Theme } from "../theme.slint";
 import { Settings, SettingsPageKind } from "state.slint";
 import { NetworkScreen } from "network.slint";
 import { ThemeCards } from "../components/theme-cards.slint";
+import { ScreensPanel } from "screens.slint";
 import { SettingsFrame, SettingsHeading } from "frame.slint";
 import { ExtensionsHeader } from "extensions.slint";
 import { AccountsHeader } from "accounts.slint";
@@ -31,7 +32,7 @@ export component SettingsScreen inherits Rectangle {
             Settings.row-picked(i);
         }
     }
-    if Settings.kind != SettingsPageKind.network: SettingsFrame {
+    if Settings.kind != SettingsPageKind.network: frame := SettingsFrame {
         width: parent.width;
         height: parent.height;
         active: Settings.page;
@@ -52,9 +53,39 @@ export component SettingsScreen inherits Rectangle {
         row-action(i) => {
             Settings.row-action(i);
         }
+        if Settings.kind == SettingsPageKind.appearance && Settings.screens: ScreensPanel {
+            boxes: Settings.screen-boxes;
+            map-w: Settings.screen-map-w;
+            map-h: Settings.screen-map-h;
+            moving: Settings.screen-moving;
+            map-id: Settings.screen-map-id;
+            identify-id: Settings.screen-identify-id;
+            name: Settings.screen-name;
+            mode: Settings.screen-mode;
+            rows: Settings.screen-rows;
+            key-stop: Settings.key-stop;
+            picked(i) => {
+                Settings.screen-picked(i);
+            }
+            dragged(i, dx, dy) => {
+                Settings.screen-dragged(i, dx, dy);
+            }
+            row-picked(id) => {
+                Settings.row-picked(id);
+            }
+            at-focus(y, h) => {
+                frame.reveal(y, h);
+            }
+        }
+        if Settings.kind == SettingsPageKind.appearance && Settings.screens: Rectangle {
+            height: 28px;
+        }
         if Settings.kind == SettingsPageKind.appearance && Settings.cards: ThemeCards {
             swatches: Theme.swatches;
-            focused: Settings.key-stop == 0;
+            focused: Settings.key-stop == Settings.theme-id;
+            at-focus(y, h) => {
+                frame.reveal(y, h);
+            }
             picked(i) => {
                 Settings.theme-picked(i);
             }

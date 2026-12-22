@@ -347,10 +347,12 @@ impl App {
         self.sync_fix();
         let icons = std::mem::take(&mut self.meta.icons)
             && matches!(self.screen, Screen::Settings | Screen::ExtensionSource);
-        if self.screen == Screen::Player {
+        if self.follows_playback() {
             self.episodes_changed();
-        } else {
+        }
+        if self.screen != Screen::Player {
             self.sync_screen(icons);
         }
+        self.sync_second();
     }
 }

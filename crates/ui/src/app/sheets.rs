@@ -170,7 +170,7 @@ impl App {
         if self.bt_tile().is_some() {
             stops.push(BT_DEVICES);
         }
-        if self.screen == Screen::Player {
+        if self.watching() {
             stops.extend([1, 2]);
         }
         stops
@@ -348,7 +348,7 @@ impl App {
             .collect();
         g.set_outputs(ModelRc::new(VecModel::from(outputs)));
         g.set_bt_devices(self.bt_tile().is_some());
-        g.set_player_options(self.screen == Screen::Player);
+        g.set_player_options(self.watching());
         g.set_boost_on(self.live.tune.boost_on());
         g.set_boost_level(self.live.tune.boost_fraction());
         g.set_boost_text(self.live.tune.boost_text().into());
@@ -531,7 +531,7 @@ impl App {
 
     pub(super) fn save_before_power(&mut self) {
         self.close_sheet();
-        if self.screen == Screen::Player {
+        if self.watching() {
             self.save_progress(false);
         }
         self.save_prefs();
@@ -611,6 +611,7 @@ impl App {
     }
 
     pub(super) fn user_active(&mut self) {
+        self.second.stay = false;
         self.hero_turns.reset();
         self.arm_hero_timer(false);
         if let Some(percent) = self.energy.dimmed_from.take()

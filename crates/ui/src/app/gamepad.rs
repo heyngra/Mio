@@ -15,6 +15,7 @@ use crate::screen::Screen;
 use crate::settings::{PadPage, PadPick};
 use crate::tracks::Menu;
 use crate::{Focus, OverlayKind, Pad, PadGlyph, PadHint, Player, RailItem, Settings};
+use mio_ui_state::screens::Direction;
 
 const SECTIONS: [RailItem; 7] = [
     RailItem::Home,
@@ -39,6 +40,9 @@ pub(super) struct Gamepads {
     last: Option<u32>,
     listening: Option<usize>,
     held: Vec<PadButton>,
+    reset: [bool; 2],
+    select: Option<bool>,
+    start: Option<bool>,
 }
 
 pub(super) fn pad_glyph(g: crate::pad::Glyph) -> PadGlyph {
@@ -73,6 +77,19 @@ impl App {
             }
             self.show_held(self.pads.held.last().copied());
         }
+        if let PadEvent::Button {
+            pad,
+            button,
+            pressed,
+            ..
+        } = event
+            && let button @ (PadButton::Start | PadButton::Select) =
+                self.pad_map(pad).logical(button)
+        {
+            self.pads.reset[usize::from(button == PadButton::Select)] = pressed;
+            self.reset_screens_held(self.pads.reset == [true; 2]);
+        }
+        let both = self.pads.reset == [true; 2] && self.screens.heads.len() > 1;
         match event {
             PadEvent::Connected(info) => {
                 let key = padmap::key_of(&info);
@@ -92,6 +109,9 @@ impl App {
                     self.settings.pad = Some(open - 1);
                 }
                 self.pads.connected.retain(|p| p.id != id);
+                self.pads.reset = [false; 2];
+                self.pads.start = None;
+                self.reset_screens_held(false);
                 self.pads_changed();
             }
             PadEvent::Button {
@@ -112,6 +132,23 @@ impl App {
                     return;
                 }
                 self.pads.last = Some(pad);
+                if logical == PadButton::Start && self.screens.heads.len() > 1 {
+                    self.pads.start = Some(both);
+                    if both {
+                        self.pads.select = Some(true);
+                    }
+                    return;
+                }
+                if self.pad_focus_chord(logical) {
+                    if both {
+                        self.pads.select = Some(true);
+                        self.pads.start = Some(true);
+                    }
+                    return;
+                }
+                if false {
+                    return;
+                }
                 if self.screen == Screen::Settings
                     && self.open_pad().is_some_and(|p| p.id == pad)
                     && !matches!(
@@ -129,8 +166,51 @@ impl App {
                 }
                 self.pad_press(family, logical);
             }
-            PadEvent::Button { .. } => {}
+            PadEvent::Button {
+                pad,
+                family,
+                button,
+                pressed: false,
+                ..
+            } => {
+                let logical = self.pad_map(pad).logical(button);
+                let held = match logical {
+                    PadButton::Select => self.pads.select.take(),
+                    PadButton::Start => self.pads.start.take(),
+                    _ => None,
+                };
+                if held == Some(false) {
+                    self.pad_press(family, logical);
+                }
+            }
         }
+    }
+
+    fn pad_focus_chord(&mut self, button: PadButton) -> bool {
+        if self.screens.heads.len() < 2 {
+            self.pads.select = None;
+            return false;
+        }
+        if button == PadButton::Select {
+            self.pads.select = Some(false);
+            return true;
+        }
+        let direction = match button {
+            PadButton::Left => Direction::Left,
+            PadButton::Right => Direction::Right,
+            PadButton::Up => Direction::Up,
+            PadButton::Down => Direction::Down,
+            _ => return false,
+        };
+        if self.screens.areas.others.is_empty() {
+            return false;
+        }
+        let Some(used) = &mut self.pads.select else {
+            return false;
+        };
+        *used = true;
+        self.move_focus(direction);
+        true
     }
 
     fn pads_changed(&mut self) {
@@ -364,7 +444,7 @@ impl App {
             return;
         }
         let modal = self.modal_open();
-        let player = self.screen == Screen::Player && !modal;
+        let player = self.player_input() && !modal;
         if player && self.player_bare() {
             if self.pad_bar(button) {
                 return;
@@ -395,7 +475,11 @@ impl App {
             Some(PadAction::Quick) => self.open_status_sheet(OverlayKind::Quick),
             Some(PadAction::Search) => self.pad_search(),
             Some(PadAction::Section(next)) => self.step_section(next),
-            Some(PadAction::Home) => self.navigate(RailItem::Home),
+            Some(PadAction::Home) => {
+                if !self.pad_opens_remote() {
+                    self.navigate(RailItem::Home);
+                }
+            }
             Some(PadAction::Episode(next)) => {
                 self.poke_overlay(false);
                 if next {
@@ -489,7 +573,7 @@ impl App {
     }
 
     fn skip_shown(&self) -> bool {
-        self.screen == Screen::Player
+        self.watching()
             && self.player_bare()
             && self
                 .ui()

@@ -162,7 +162,7 @@ impl App {
         if self.modals.card_menu.take().is_none() {
             return;
         }
-        if self.screen != Screen::Player
+        if !self.watching()
             && let Some(thumbs) = self.live.thumbnails()
         {
             thumbs.open(None);
@@ -175,7 +175,7 @@ impl App {
     }
 
     pub(super) fn card_menu_frame(&mut self, image: &Image) -> bool {
-        if self.modals.card_menu.is_none() || self.screen == Screen::Player {
+        if self.modals.card_menu.is_none() || self.watching() {
             return false;
         }
         if let Some(ui) = self.ui() {

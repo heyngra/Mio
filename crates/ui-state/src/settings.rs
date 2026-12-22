@@ -7,8 +7,8 @@ mod page;
 pub use self::choose::{Choices, choices, choose};
 pub use self::items::{
     Adjusted, BtDevice, BtPick, BtRow, BtView, Category, DevicePick, Item, LICENCES, Outcome,
-    OutputExtra, PadCallout, PadDiagram, PadPage, PadPick, Page, PageGroup, PageRow, SettingsView,
-    SystemInfo, TorrentsView,
+    OutputExtra, PadCallout, PadDiagram, PadPage, PadPick, Page, PageGroup, PageRow, ScreenRows,
+    ScreensView, SettingsView, SystemInfo, TorrentsView,
 };
 pub use crate::data_state::DataState;
 pub use crate::folders::FoldersState;
@@ -125,6 +125,7 @@ mod tests {
             pads: &NO_PADS,
             pad_page: None,
             mal: true,
+            screens: None,
         }
     }
 

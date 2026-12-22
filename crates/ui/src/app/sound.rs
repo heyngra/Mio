@@ -243,9 +243,8 @@ impl App {
             }
             Reaction::Lost { title, fallback } => {
                 self.cancel_switches();
-                let paused = self.screen == Screen::Player
-                    && !self.live.state.paused
-                    && self.sound.pause_on_disconnect();
+                let paused =
+                    self.watching() && !self.live.state.paused && self.sound.pause_on_disconnect();
                 if paused {
                     self.player.set_pause(true);
                 }
@@ -275,7 +274,7 @@ impl App {
         }
         self.read_sink_volume();
         self.follow_output_delay();
-        if self.screen == Screen::Player && self.view.menu.is_some() {
+        if self.watching() && self.view.menu.is_some() {
             self.sync_menu();
         }
     }
@@ -354,7 +353,7 @@ impl App {
         }
         self.sound.delay_for = current;
         self.live.tune.audio_delay = self.sound.delay_now();
-        if self.screen == Screen::Player {
+        if self.watching() {
             self.player.set_property(
                 "audio-delay",
                 (self.live.tune.audio_delay as f64 / 1000.0).to_string(),
@@ -527,11 +526,13 @@ impl App {
     fn sync_sound_ui(&mut self) {
         self.sync_status();
         self.sync_sheet();
-        match self.screen {
-            Screen::Settings => self.sync_settings(),
-            Screen::Player => self.poke_overlay(false),
-            _ => {}
+        if self.screen == Screen::Settings {
+            self.sync_settings();
         }
+        if self.watching() {
+            self.poke_overlay(false);
+        }
+        self.sync_second();
     }
 }
 

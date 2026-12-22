@@ -23,8 +23,8 @@ export component ListMenuSheet inherits PopupSheet {
     scrim: !root.anchored;
     card-w: 280px;
     card-h: 16px + ListMenu.items.length * root.row-h + (ListMenu.removable ? 13px + root.row-h : 0px);
-    card-x: root.anchored ? min(ListMenu.anchor-x, root.width - root.card-w - 16px) : (root.width - root.card-w) / 2;
-    card-y: root.anchored ? max(16px, ListMenu.anchor-y - root.card-h - 14px) : (root.height - root.card-h) / 2;
+    card-x: root.anchored ? min(ListMenu.anchor-x - root.absolute-position.x, root.width - root.card-w - 16px) : (root.width - root.card-w) / 2;
+    card-y: root.anchored ? max(16px, ListMenu.anchor-y - root.absolute-position.y - root.card-h - 14px) : (root.height - root.card-h) / 2;
     card-radius: 14px;
     card-blur: 60px;
     card-offset-y: 24px;

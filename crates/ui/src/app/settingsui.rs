@@ -137,7 +137,9 @@ impl App {
     }
 
     pub(super) fn screen_info(&self) -> String {
-        let hz = f64::from_bits(self.live.display_hz.load(Ordering::Acquire));
+        let hz = self
+            .main_screen_hz()
+            .unwrap_or_else(|| f64::from_bits(self.live.display_hz.load(Ordering::Acquire)));
         let panel = self.panel_info();
         if hz.is_nan() {
             panel
@@ -147,6 +149,9 @@ impl App {
     }
 
     pub(super) fn panel_info(&self) -> String {
+        if let Some((width, height)) = self.main_screen_size() {
+            return format!("{width} × {height}");
+        }
         let Some(ui) = self.ui() else {
             return String::new();
         };
@@ -255,7 +260,7 @@ impl App {
         {
             return None;
         }
-        if self.settings.pad_step(input.key) {
+        if self.settings.pad_step(input.key) || self.input_screen_map(input) {
             return None;
         }
         if self.settings.nav.apply(input) {
@@ -395,6 +400,7 @@ impl App {
         let pppoe = self.pppoe_view();
         let gamepads = self.gamepad_rows();
         let pad_page = self.pad_page();
+        let screens = self.screens_view();
         let view = SettingsView {
             prefs: &self.prefs,
             folders,
@@ -436,6 +442,7 @@ impl App {
                 .list
                 .get(mio_accounts::Provider::Mal)
                 .is_some(),
+            screens: screens.as_ref(),
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {
@@ -457,6 +464,18 @@ impl App {
         );
         sync_pad(&settings, page.pad.as_ref());
         settings.set_cards(page.cards);
+        settings.set_theme_id(page.theme as i32);
+        let rows = page.screens.as_ref().zip(screens.as_ref());
+        settings.set_screens(rows.is_some());
+        if let Some((rows, view)) = rows {
+            settings.set_screen_map_id(rows.map as i32);
+            settings.set_screen_identify_id(rows.identify as i32);
+            settings.set_screen_name(view.name.as_str().into());
+            settings.set_screen_mode(view.mode.as_str().into());
+            let list = close(rows.rows.iter().map(to_row).collect());
+            settings.set_screen_rows(crate::models::reuse(&settings.get_screen_rows(), list));
+            self.sync_screen_map(&settings);
+        }
         settings.set_note(wifi_note.into());
         let wifi = page
             .groups

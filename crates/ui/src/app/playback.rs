@@ -107,7 +107,8 @@ impl App {
         };
         let (next, skipped) = self.skip_filler(next, series, &path);
         self.upnext_reset(stream.is_none());
-        let back_to = if self.live.playing.is_some() {
+        let stay = std::mem::take(&mut self.second.stay) && self.split();
+        let back_to = if self.live.playing.is_some() && (self.screen == Screen::Player || stay) {
             self.view.back_to
         } else {
             self.screen
@@ -139,10 +140,10 @@ impl App {
             skipped,
         });
         self.live.state = Arc::default();
-        self.screen = Screen::Player;
-        if let Some(ui) = self.ui() {
-            ui.set_player_screen(true);
+        if !stay {
+            self.screen = Screen::Player;
         }
+        self.sync_surfaces();
         self.view.auto_skipped = None;
         self.live.tune = crate::tune::Tune {
             audio_delay: self.sound.delay_now(),
@@ -235,13 +236,19 @@ impl App {
 
     pub(super) fn stop(&mut self) {
         self.torrents.cancel_pending();
-        self.end_playback(self.view.back_to);
+        self.second.stay = false;
+        let to = if self.split() && self.screen != Screen::Player {
+            self.screen
+        } else {
+            self.view.back_to
+        };
+        self.end_playback(to);
         self.show_screen();
         self.restart_for_stick();
     }
 
     pub(super) fn parked(&self) -> bool {
-        self.live.playing.is_some() && self.screen != Screen::Player
+        self.live.playing.is_some() && self.screen != Screen::Player && !self.split()
     }
 
     pub(super) fn end_parked_playback(&mut self) {
@@ -266,8 +273,8 @@ impl App {
         self.view.hold_timer.stop();
         self.live.overlay_timer.stop();
         self.screen = to;
+        self.sync_surfaces();
         if let Some(ui) = self.ui() {
-            ui.set_player_screen(false);
             let p = ui.global::<crate::Player>();
             p.set_scrub_open(false);
             p.set_hold(false);
@@ -278,9 +285,7 @@ impl App {
 
     pub(super) fn unpark(&mut self) {
         self.screen = Screen::Player;
-        if let Some(ui) = self.ui() {
-            ui.set_player_screen(true);
-        }
+        self.sync_surfaces();
         self.sync_status();
         self.show_screen();
         self.poke_overlay(true);
@@ -311,12 +316,14 @@ impl App {
         self.view.watch_timer.stop();
         self.view.next.stop();
         self.view.popup = None;
+        self.view.menu = None;
+        self.view.sub_files = None;
         self.clear_sleep();
         self.screen = to;
         self.show_ask();
         self.show_undo();
+        self.sync_surfaces();
         if let Some(ui) = self.ui() {
-            ui.set_player_screen(false);
             let p = ui.global::<crate::Player>();
             p.set_sheet_open(false);
             p.set_next_open(false);
@@ -384,7 +391,7 @@ impl App {
     }
 
     pub(super) fn after_state(&mut self) {
-        if self.screen != Screen::Player {
+        if !self.watching() {
             return;
         }
         let Some(playing) = &mut self.live.playing else {
@@ -413,6 +420,7 @@ impl App {
             if self.live.sleep.ends_with_episode() {
                 self.go_to_sleep();
             } else if has_next && !self.view.next_cancelled && self.prefs.plays_next() {
+                self.second.stay = self.screen != Screen::Player;
                 self.play_next();
             }
         } else if loaded && due {
@@ -510,7 +518,9 @@ impl App {
     }
 
     pub(super) fn overlay_visible(&self) -> bool {
-        self.view.menu.is_some() || self.view.popup.is_some() || self.view.overlay_shown
+        (self.view.menu.is_some() && self.second.sheet_on == super::secondui::SHEET_PLAYER)
+            || self.view.popup.is_some()
+            || self.view.overlay_shown
     }
 
     pub(super) fn poke_overlay(&mut self, force: bool) {
@@ -539,7 +549,7 @@ impl App {
     }
 
     pub(super) fn tick(&mut self) {
-        if self.screen != Screen::Player {
+        if !self.follows_playback() {
             return;
         }
         let playing = self.live.state.loaded && !self.live.state.paused && !self.live.state.ended;
@@ -576,7 +586,7 @@ impl App {
     }
 
     pub(super) fn pointer_moved(&mut self) {
-        if self.ignore_input || self.screen != Screen::Player {
+        if self.ignore_input || !self.watching() {
             return;
         }
         self.poke_overlay(false);
@@ -601,11 +611,13 @@ impl App {
     pub(super) fn volume_changed(&mut self) {
         self.apply_prefs_to_player();
         self.save_prefs_soon();
-        match self.screen {
-            Screen::Player => self.poke_overlay(true),
-            Screen::Settings => self.sync_settings(),
-            _ => {}
+        if self.screen == Screen::Settings {
+            self.sync_settings();
         }
+        if self.watching() {
+            self.poke_overlay(true);
+        }
+        self.sync_second();
         self.sync_status();
         self.sync_sheet();
     }

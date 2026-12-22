@@ -144,3 +144,10 @@ triangle
 clock
 sun-moon
 thermometer
+monitor
+layout-panel-left
+scan
+cpu
+file-badge
+laptop
+locate-fixed

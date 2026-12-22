@@ -1,0 +1,185 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Player } from "../player/state.slint";
+import { Second } from "state.slint";
+import { Pill, SeekRow, Transport, EpisodeList, Chips, ControlSheet } from "parts.slint";
+
+export component RemoteView inherits Rectangle {
+    private property <length> panel-w: min(460px, root.width * 0.34);
+    private property <bool> has-list: Second.episodes.length > 0;
+    private property <length> left-w: root.width - 80px - (root.has-list ? root.panel-w + 24px : 0px);
+    private property <length> controls-h: 270px;
+    private property <length> preview-h: min(root.left-w * 9 / 16, root.height - 72px - root.controls-h - 28px);
+    private property <length> preview-w: root.preview-h * 16 / 9;
+
+    Rectangle {
+        x: 40px;
+        y: 72px;
+        width: root.left-w;
+        height: root.height - self.y - 16px;
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+            width: root.preview-w;
+            height: root.preview-h;
+            background: #000000;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: Player.video;
+                image-fit: contain;
+            }
+            if Second.playing-on != "": Rectangle {
+                x: 14px;
+                y: 14px;
+                width: tag.preferred-width;
+                height: 32px;
+                border-radius: 8px;
+                background: #000000b0;
+                tag := HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    alignment: center;
+                    Image {
+                        width: 16px;
+                        source: Icons.tv;
+                        colorize: #ffffff;
+                    }
+                    Text {
+                        text: Second.playing-on;
+                        color: #ffffff;
+                        font-size: Theme.font-small;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            y: root.preview-h + 16px;
+            width: parent.width;
+            height: root.controls-h;
+            spacing: 14px;
+            alignment: start;
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: Player.title;
+                    color: Theme.text;
+                    font-size: Theme.font-title;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                Text {
+                    text: Player.subtitle;
+                    color: Theme.dim;
+                    font-size: Theme.font;
+                    overflow: elide;
+                }
+            }
+            SeekRow {
+                focused: Second.remote-zone == 0;
+            }
+            Transport {
+                focused: Second.remote-zone == 1 ? Second.remote-index : -1;
+            }
+            Chips {
+                chips: Second.chips;
+                compact: root.left-w < (Player.skip-visible ? 940px : 800px);
+                focused: Second.remote-zone == 2 ? Second.remote-index : -1;
+                picked(i) => {
+                    Second.chip(i);
+                }
+            }
+        }
+    }
+    if root.has-list: Rectangle {
+        x: root.width - self.width - 24px;
+        y: 72px;
+        width: root.panel-w;
+        height: root.height - self.y - 16px;
+        border-radius: 16px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        EpisodeList {
+            x: 8px;
+            y: 8px;
+            width: parent.width - 16px;
+            height: parent.height - 16px;
+            focused: Second.remote-zone == 3 ? Second.remote-index : -1;
+        }
+    }
+    if Player.sheet-open && Player.sheet-on == 1: ControlSheet {
+        width: parent.width;
+        height: parent.height;
+    }
+}
+
+export component NowPlayingBar inherits Rectangle {
+    background: Theme.surface;
+    Rectangle {
+        y: 0px;
+        height: 1px;
+        background: Theme.line;
+    }
+    TouchArea {
+        clicked => {
+            Second.open-remote();
+        }
+    }
+    Rectangle {
+        x: 16px;
+        y: (parent.height - self.height) / 2;
+        width: 96px;
+        height: 54px;
+        background: #000000;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: Player.video;
+            image-fit: contain;
+        }
+    }
+    VerticalLayout {
+        x: 128px;
+        width: parent.width - self.x - 180px;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: Player.title;
+            color: Theme.text;
+            font-size: Theme.font;
+            font-weight: 700;
+            overflow: elide;
+        }
+        Text {
+            text: Player.subtitle == "" ? Second.playing-on : Player.subtitle;
+            color: Theme.dim;
+            font-size: Theme.font-small;
+            overflow: elide;
+        }
+    }
+    Rectangle {
+        x: parent.width - self.width - 16px;
+        y: (parent.height - self.height) / 2;
+        width: 112px;
+        height: 56px;
+        Pill {
+            y: 6px;
+            icon: Player.paused ? Icons.play : Icons.pause;
+            text: Player.paused ? @tr("Play") : @tr("Pause");
+            clicked => {
+                Second.transport(2);
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        x: 0px;
+        height: 3px;
+        width: parent.width * clamp(Player.position, 0.0, 1.0);
+        background: Theme.accent;
+    }
+}

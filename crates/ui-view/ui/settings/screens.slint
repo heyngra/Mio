@@ -1,0 +1,191 @@
+import { Theme, Focus } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Button } from "../components/button.slint";
+import { SettingsRow, SettingsRowData } from "parts.slint";
+import { Picker } from "../overlays/picker.slint";
+
+export struct ScreenBox {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    number: int,
+    label: string,
+    selected: bool,
+}
+
+component MapBox inherits SwipeGestureHandler {
+    in property <ScreenBox> data;
+    in property <float> zoom;
+    in property <bool> moving;
+    callback picked();
+    callback dragged(float, float);
+    private property <length> dx: self.swiping ? self.current-position.x - self.pressed-position.x : 0px;
+    private property <length> dy: self.swiping ? self.current-position.y - self.pressed-position.y : 0px;
+    handle-swipe-left: true;
+    handle-swipe-right: true;
+    handle-swipe-up: true;
+    handle-swipe-down: true;
+    swiped => {
+        root.dragged((self.current-position.x - self.pressed-position.x) / 1px / root.zoom, (self.current-position.y - self.pressed-position.y) / 1px / root.zoom);
+    }
+    Rectangle {
+        x: root.dx;
+        y: root.dy;
+        width: parent.width;
+        height: parent.height;
+        border-radius: 12px;
+        background: root.data.selected ? Theme.accent : Theme.surface-3;
+        border-width: 1px;
+        border-color: Theme.surface;
+        if root.swiping || (root.moving && root.data.selected): Rectangle {
+            x: -6px;
+            y: -6px;
+            width: parent.width + 12px;
+            height: parent.height + 12px;
+            border-radius: 18px;
+            border-width: 2px;
+            border-color: Theme.accent;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.data.number;
+                color: root.data.selected ? Theme.on-accent : Theme.text;
+                font-size: parent.height < 80px ? 20px : 32px;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: root.data.label;
+                color: root.data.selected ? Theme.on-accent : Theme.dim;
+                font-size: Theme.font-small;
+                font-weight: 600;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+        TouchArea {
+            clicked => {
+                root.picked();
+            }
+        }
+    }
+}
+
+export component ScreensPanel inherits Rectangle {
+    in property <[ScreenBox]> boxes;
+    in property <float> map-w: 1;
+    in property <float> map-h: 1;
+    in property <bool> moving;
+    in property <int> map-id;
+    in property <int> identify-id;
+    in property <string> name;
+    in property <string> mode;
+    in property <[SettingsRowData]> rows;
+    in property <int> key-stop: -1;
+    callback picked(int);
+    callback dragged(int, float, float);
+    callback row-picked(int);
+    callback at-focus(length, length);
+    private property <length> map-room: 236px;
+    private property <float> zoom: min(0.105, min((root.width - 64px) / 1px / root.map-w, (root.map-room - 72px) / 1px / root.map-h));
+    height: 26px + 54.9px + root.map-room + (1 + root.rows.length) * 64px + 1.6px;
+    private property <bool> map-focused: root.key-stop == root.map-id;
+    changed map-focused => {
+        if Focus.visible && self.map-focused {
+            root.at-focus(panel.absolute-position.y, root.map-room);
+        }
+    }
+    Text {
+        x: 0px;
+        y: 16px;
+        height: 32px;
+        text: @tr("Screens");
+        color: Theme.text;
+        font-size: Theme.font-xl;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    panel := Rectangle {
+        y: 26px + 54.9px;
+        height: root.map-room + (1 + root.rows.length) * 64px + 1.6px;
+        background: Theme.surface;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.line;
+        for box[i] in root.boxes: MapBox {
+            data: box;
+            zoom: root.zoom;
+            moving: root.moving;
+            x: (panel.width - root.map-w * root.zoom * 1px) / 2 + box.x * root.zoom * 1px;
+            y: (root.map-room - root.map-h * root.zoom * 1px) / 2 + box.y * root.zoom * 1px;
+            width: box.w * root.zoom * 1px;
+            height: box.h * root.zoom * 1px;
+            picked => {
+                root.picked(i);
+            }
+            dragged(dx, dy) => {
+                root.dragged(i, dx, dy);
+            }
+        }
+        if Focus.visible && root.map-focused && !root.moving: Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: root.map-room;
+            border-radius: 14px;
+            border-width: 3px;
+            border-color: Theme.accent;
+        }
+        identify := Button {
+            x: parent.width - self.width - 16px;
+            y: root.map-room - self.height - 12px;
+            small: true;
+            icon: Icons.scan;
+            text: @tr("Identify");
+            focused: root.key-stop == root.identify-id;
+            clicked => {
+                root.row-picked(root.identify-id);
+            }
+        }
+        Rectangle {
+            y: root.map-room;
+            height: 0.8px;
+            background: Theme.line;
+        }
+        VerticalLayout {
+            x: 0.8px;
+            y: root.map-room + 0.8px;
+            width: parent.width - 1.6px;
+            height: (1 + root.rows.length) * 64px;
+            SettingsRow {
+                icon: Icons.monitor;
+                title: root.name;
+                sub: root.mode;
+                divider: root.rows.length > 0;
+            }
+            for row in root.rows: SettingsRow {
+                icon: row.icon;
+                title: row.title;
+                value: row.value;
+                chevron: row.chevron;
+                switch-state: row.switch-state;
+                divider: row.divider;
+                disabled: row.disabled;
+                focused: row.id == root.key-stop;
+                anchor: Picker.open && Picker.anchor == row.id;
+                clicked => {
+                    root.row-picked(row.id);
+                }
+                switched(v) => {
+                    root.row-picked(row.id);
+                }
+                at-focus(y, h) => {
+                    root.at-focus(y, h);
+                }
+            }
+        }
+    }
+}

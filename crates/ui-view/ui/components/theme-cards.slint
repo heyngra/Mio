@@ -1,4 +1,4 @@
-import { Theme, ThemeSwatch } from "../theme.slint";
+import { Theme, ThemeSwatch, Focus } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Icon } from "./icon.slint";
 import { FocusRing } from "./focus-ring.slint";
@@ -62,6 +62,12 @@ export component ThemeCards inherits Rectangle {
     in property <[ThemeSwatch]> swatches;
     in property <bool> focused: false;
     callback picked(int);
+    callback at-focus(length, length);
+    changed focused => {
+        if Focus.visible && self.focused {
+            root.at-focus(self.absolute-position.y, self.height);
+        }
+    }
     height: 163.3px;
     FocusRing {
         active: root.focused;

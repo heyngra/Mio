@@ -7,6 +7,9 @@ export component SeekBar inherits Rectangle {
     in property <float> buffered;
     in property <float> ghost: -1;
     in property <bool> big: false;
+    in property <color> rail: #ffffff40;
+    in property <color> loaded: #ffffff70;
+    in property <color> knob: #ffffff;
     callback scrub(float);
     callback commit(float);
     height: 44px;
@@ -22,12 +25,12 @@ export component SeekBar inherits Rectangle {
         width: max(4px, root.width * (seg.end - seg.start) - self.left-inset - self.right-inset);
         height: root.bar-h;
         border-radius: self.height / 2;
-        background: #ffffff40;
+        background: root.rail;
         clip: true;
         Rectangle {
             x: 0px;
             width: parent.width * clamp((root.buffered - seg.start) / max(seg.end - seg.start, 0.0001), 0.0, 1.0);
-            background: #ffffff70;
+            background: root.loaded;
         }
         Rectangle {
             x: 0px;
@@ -49,7 +52,7 @@ export component SeekBar inherits Rectangle {
         width: root.head;
         height: root.head;
         border-radius: root.head / 2;
-        background: #ffffff;
+        background: root.knob;
         drop-shadow-color: #00000088;
         drop-shadow-blur: 4px;
         drop-shadow-offset-y: 1px;

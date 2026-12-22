@@ -85,7 +85,12 @@ pub(crate) fn strings(list: impl IntoIterator<Item = String>) -> ModelRc<SharedS
 }
 
 impl App {
-    pub(super) fn cards_data(&self, cards: &[Card], cells: &[Cell], wide: bool) -> Vec<CardData> {
+    pub(in crate::app) fn cards_data(
+        &self,
+        cards: &[Card],
+        cells: &[Cell],
+        wide: bool,
+    ) -> Vec<CardData> {
         cards
             .iter()
             .enumerate()
@@ -109,7 +114,7 @@ impl App {
             .collect()
     }
 
-    pub(super) fn card_art(
+    pub(in crate::app) fn card_art(
         &self,
         card: &Card,
         cell: Option<&Cell>,

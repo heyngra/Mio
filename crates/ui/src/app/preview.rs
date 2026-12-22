@@ -168,7 +168,7 @@ impl App {
     pub(super) fn page_cols(&self, step: f32) -> usize {
         let Some(ui) = self.ui() else { return 1 };
         let window = ui.window();
-        let width = window.size().width as f32 / window.scale_factor().max(0.5);
+        let width = window.size().width as f32 * ui.get_screen_w() / window.scale_factor().max(0.5);
         (((width - 80.0 + 20.0) / step).floor() as usize).max(1)
     }
 
