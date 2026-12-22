@@ -7,6 +7,7 @@
 //! The `Flickable` item
 
 use super::{
+    SwipeGestureHandler,
     Item, ItemConsts, ItemRc, ItemRendererRef, KeyEventResult, PointerEventButton, RenderingResult,
     VoidArg,
 };
@@ -752,6 +753,7 @@ impl FlickableData {
                     {
                         if crate::animations::current_tick() - pressed_time <= DURATION_THRESHOLD
                             && Self::pans_along_dominant_axis(mouse_delta, flick, flick_rc)
+                            && !dragged_by_child(flick_rc, pressed_mouse_position)
                         {
                             do_intercept = true;
                         } else {
@@ -978,6 +980,38 @@ impl FlickableData {
             MouseEvent::DragMove { .. } | MouseEvent::Drop { .. } => InputEventResult::EventIgnored,
         }
     }
+}
+
+/// Whether the press landed on a SwipeGestureHandler that takes drags in every direction, which
+/// means the descendant is being moved around and the Flickable must not pan instead.
+fn dragged_by_child(item: &ItemRc, position: LogicalPoint) -> bool {
+    let mut next = item.first_child();
+    while let Some(child) = next {
+        if !child.is_visible() {
+            next = child.next_sibling();
+            continue;
+        }
+        let geometry = child.geometry();
+        let inside = position - geometry.origin.to_vector();
+        if geometry.contains(position)
+            && let Some(handler) = child.downcast::<SwipeGestureHandler>()
+        {
+            let handler = handler.as_pin_ref();
+            if handler.enabled()
+                && handler.handle_swipe_left()
+                && handler.handle_swipe_right()
+                && handler.handle_swipe_up()
+                && handler.handle_swipe_down()
+            {
+                return true;
+            }
+        }
+        if dragged_by_child(&child, inside) {
+            return true;
+        }
+        next = child.next_sibling();
+    }
+    false
 }
 
 fn abs(l: LogicalLength) -> LogicalLength {
