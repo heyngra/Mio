@@ -386,6 +386,20 @@ impl Core {
         );
     }
 
+    fn log_drops(&self) {
+        let get = |name: &str| self.mpv.get_string(name).unwrap_or_else(|| "-".into());
+        if self.mpv.get_f64("container-fps").is_none() {
+            return;
+        }
+        eprintln!(
+            "mio-player: frames dropped={} decoder={} delayed={} display-fps={}",
+            get("frame-drop-count"),
+            get("decoder-frame-drop-count"),
+            get("vo-delayed-frame-count"),
+            get("display-fps"),
+        );
+    }
+
     fn track_run(&self, position: Option<f64>, restarted: bool) {
         let Some(at) = position.filter(|p| p.is_finite()) else {
             return;
@@ -464,6 +478,7 @@ impl Core {
                 result
             }
             Command::Stop => {
+                self.log_drops();
                 self.pending_subs.lock().unwrap().clear();
                 Arc::make_mut(&mut self.state.lock().unwrap()).reset_for_load();
                 self.notify();
