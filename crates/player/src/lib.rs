@@ -697,12 +697,18 @@ impl Player {
         let core = &self.inner.core;
         let fp = core.frame_pending.clone();
         let wake = core.wake.clone();
+        let renderer = renderer_name(&get_proc_address);
         core.mpv
             .create_render_context(get_proc_address, display, move || {
                 if !fp.swap(true, Ordering::AcqRel) {
                     wake();
                 }
-            })
+            })?;
+        if software_renderer(&renderer) {
+            eprintln!("mio-player: software graphics ({renderer}), using simple video rendering");
+            self.set_property("gpu-dumb-mode", "yes");
+        }
+        Ok(())
     }
 
     pub fn render(&self, fbo: i32, width: i32, height: i32) {
@@ -857,8 +863,42 @@ impl Player {
     }
 }
 
+fn renderer_name(resolve: &GlResolver) -> String {
+    const GL_RENDERER: u32 = 0x1F01;
+    let get_string = resolve(c"glGetString");
+    if get_string.is_null() {
+        return String::new();
+    }
+    let get_string: unsafe extern "system" fn(u32) -> *const std::ffi::c_char =
+        unsafe { std::mem::transmute(get_string) };
+    let name = unsafe { get_string(GL_RENDERER) };
+    if name.is_null() {
+        return String::new();
+    }
+    unsafe { std::ffi::CStr::from_ptr(name) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn software_renderer(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["llvmpipe", "softpipe", "swrast"]
+        .iter()
+        .any(|software| name.contains(software))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_software_renderers_count_as_software() {
+        assert!(super::software_renderer("llvmpipe (LLVM 19.1.7, 256 bits)"));
+        assert!(super::software_renderer("softpipe"));
+        assert!(!super::software_renderer(
+            "Mesa Intel(R) UHD Graphics 620 (KBL GT2)"
+        ));
+        assert!(!super::software_renderer(""));
+    }
+
     #[test]
     fn a_small_step_back_keeps_the_run_and_a_seek_starts_a_new_one() {
         let mut runs = Vec::new();
