@@ -140,6 +140,15 @@ export component AppWindow inherits Window {
     private property <bool> layered: root.modal-open || Overlay.open != OverlayKind.none || CardMenu.open || Picker.open || Notes.open || LibraryMenu.open || StatusFacet.open || EditSheet.open || ListMenu.open || FixMatch.open;
     out property <bool> sheet-keyboard: FixMatch.open ? FixMatch.osk : EditSheet.open ? EditSheet.osk : (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust) || (Overlay.open == OverlayKind.wifi-enterprise && Overlay.eap-osk) || (Overlay.open == OverlayKind.pppoe && Overlay.pppoe-osk) || (Overlay.open == OverlayKind.unlock-drive && Overlay.unlock-osk) || (Overlay.open == OverlayKind.bt-passkey && Overlay.btkey-osk);
 
+    in property <bool> mouse-active: true;
+    private property <bool> pointer-on-player: (root.player-screen && !root.layered) || (root.video-playing && Player.over-video);
+    private property <bool> player-idle: root.pointer-on-player && !Player.controls && !Player.sheet-open && !Player.next-open && !Player.scrub-open;
+    private property <bool> native-pointer: root.mouse-active && !root.player-idle;
+    callback pointer-visibility(bool);
+    changed native-pointer => {
+        root.pointer-visibility(root.native-pointer);
+    }
+
     callback key(string, bool, bool) -> bool;
     callback row-clicked(int);
     callback toolbar-clicked(int);

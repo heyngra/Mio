@@ -352,10 +352,9 @@ impl App {
     }
 
     fn hide_cursor(&self) {
-        use slint::winit_030::WinitWindowAccessor;
         let Some(ui) = self.ui() else { return };
+        ui.set_mouse_active(false);
         let window = ui.window();
-        window.with_winit_window(|w| w.set_cursor_visible(false));
         window.dispatch_event(slint::platform::WindowEvent::PointerExited);
     }
 

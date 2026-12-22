@@ -12,7 +12,7 @@ export global Player {
     in property <bool> controls;
     in property <int> bar-focus: -1;
     out property <length> hint-room: Pad.active && Pad.hints.length > 0 && controls ? 64px : 0px;
-    in property <bool> touch;
+    in-out property <bool> over-video;
     in property <string> stats;
 
     in property <[Seg]> segs;

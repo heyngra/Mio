@@ -188,9 +188,13 @@ export component PlayerScreen inherits Rectangle {
         image-fit: cover;
     }
     video-touch := TouchArea {
-        mouse-cursor: !Player.touch && (Player.controls || root.sheet-here || Player.next-open) ? MouseCursor.default : MouseCursor.none;
+        changed has-hover => {
+            Player.over-video = self.has-hover;
+        }
         pointer-event(e) => {
-            if e.kind == PointerEventKind.down {
+            if e.kind == PointerEventKind.move && !video-touch.pressed {
+                Player.pointer-moved();
+            } else if e.kind == PointerEventKind.down {
                 Player.video-down(video-touch.mouse-x, video-touch.mouse-y);
             } else if e.kind == PointerEventKind.up {
                 Player.video-up(video-touch.mouse-x, video-touch.mouse-y, video-touch.width, video-touch.height);
@@ -200,11 +204,6 @@ export component PlayerScreen inherits Rectangle {
         }
         moved => {
             Player.video-move(video-touch.mouse-x, video-touch.mouse-y, video-touch.width, video-touch.height);
-        }
-        changed mouse-x => {
-            if !video-touch.pressed {
-                Player.pointer-moved();
-            }
         }
     }
 

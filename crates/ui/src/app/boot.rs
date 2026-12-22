@@ -581,11 +581,13 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
     let cursor = std::cell::Cell::new((0.0f64, 0.0f64));
     let touches = std::cell::RefCell::new(std::collections::HashSet::<u64>::new());
     let weak = ui.as_weak();
-    let set_touch = move |touch: bool| {
+    ui.on_pointer_visibility(move |visible| {
         if let Some(ui) = weak.upgrade() {
-            ui.global::<crate::Player>().set_touch(touch);
+            ui.window()
+                .with_winit_window(|w| w.set_cursor_visible(visible));
         }
-    };
+    });
+    let weak = ui.as_weak();
     let mut chord = Chord::default();
     ui.window().on_winit_window_event(move |window, event| {
         let mut press = None;
@@ -601,8 +603,9 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
         }
         match event {
             WindowEvent::Touch(touch) => {
-                set_touch(true);
-                window.with_winit_window(|w| w.set_cursor_visible(false));
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_mouse_active(false);
+                }
                 match touch.phase {
                     TouchPhase::Started => {
                         let mut active = touches.borrow_mut();
@@ -628,8 +631,9 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                set_touch(false);
-                window.with_winit_window(|w| w.set_cursor_visible(true));
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_mouse_active(true);
+                }
                 cursor.set((position.x, position.y));
                 with_app(App::user_active);
             }
@@ -675,4 +679,42 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
         }
         EventResult::Propagate
     });
+}
+
+#[cfg(all(test, feature = "dev-tree"))]
+#[test]
+fn stationary_pointer_follows_player_controls() {
+    use slint::platform::update_timers_and_animations;
+    use std::{cell::Cell, rc::Rc};
+
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = AppWindow::new().unwrap();
+    let visible = Rc::new(Cell::new(true));
+    let state = visible.clone();
+    ui.on_pointer_visibility(move |show| state.set(show));
+    let player = ui.global::<crate::Player>();
+    player.set_controls(true);
+    ui.set_player_screen(true);
+    update_timers_and_animations();
+    assert!(visible.get());
+
+    player.set_controls(false);
+    update_timers_and_animations();
+    assert!(!visible.get());
+    player.set_controls(true);
+    update_timers_and_animations();
+    assert!(visible.get());
+
+    player.set_controls(false);
+    player.set_next_open(true);
+    update_timers_and_animations();
+    assert!(visible.get());
+
+    ui.set_mouse_active(false);
+    ui.set_player_screen(false);
+    update_timers_and_animations();
+    assert!(!visible.get());
+    ui.set_mouse_active(true);
+    update_timers_and_animations();
+    assert!(visible.get());
 }
