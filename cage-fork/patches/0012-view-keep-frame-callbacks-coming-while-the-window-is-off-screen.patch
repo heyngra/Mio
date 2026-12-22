@@ -1,0 +1,85 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: heyngra <heyngra.wspolpraca@gmail.com>
+Date: Tue, 22 Dec 2026 07:30:00 +0100
+Subject: [PATCH] view: keep frame callbacks coming while the window is off
+ screen
+
+The window sits at the top-left corner of the box around all outputs. After a
+layout change the old, smaller buffer can lie outside every output, so no
+frame callback arrives and the client never draws the new size.
+---
+diff --git a/view.c b/view.c
+index 8cbeb5e..644d77f 100644
+--- a/view.c
++++ b/view.c
+@@ -12,8 +12,11 @@
+ #include <stdbool.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <time.h>
+ #include <wayland-server-core.h>
++#include <wlr/types/wlr_compositor.h>
+ #include <wlr/types/wlr_output.h>
++#include <wlr/types/wlr_output_layout.h>
+ #include <wlr/types/wlr_scene.h>
+ 
+ #include "output.h"
+@@ -88,6 +91,25 @@ view_center(struct cg_view *view, struct wlr_box *layout_box)
+ 	}
+ }
+ 
++static void
++surface_send_frame_done(struct wlr_surface *surface, int sx, int sy, void *data)
++{
++	wlr_surface_send_frame_done(surface, data);
++}
++
++void
++view_wake_if_offscreen(struct cg_view *view)
++{
++	if (!view->wlr_surface || !wl_list_empty(&view->wlr_surface->current_outputs) ||
++	    wl_list_empty(&view->server->output_layout->outputs)) {
++		return;
++	}
++
++	struct timespec now = {0};
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	wlr_surface_for_each_surface(view->wlr_surface, surface_send_frame_done, &now);
++}
++
+ void
+ view_position(struct cg_view *view)
+ {
+@@ -99,6 +121,8 @@ view_position(struct cg_view *view)
+ 	} else {
+ 		view_center(view, &layout_box);
+ 	}
++
++	view_wake_if_offscreen(view);
+ }
+ 
+ void
+diff --git a/view.h b/view.h
+index 9b2ab75..c049401 100644
+--- a/view.h
++++ b/view.h
+@@ -50,6 +50,7 @@ bool view_is_transient_for(struct cg_view *child, struct cg_view *parent);
+ void view_activate(struct cg_view *view, bool activate);
+ void view_position(struct cg_view *view);
+ void view_position_all(struct cg_server *server);
++void view_wake_if_offscreen(struct cg_view *view);
+ void view_unmap(struct cg_view *view);
+ void view_map(struct cg_view *view, struct wlr_surface *surface);
+ void view_destroy(struct cg_view *view);
+diff --git a/xdg_shell.c b/xdg_shell.c
+index cae6c90..5b109a8 100644
+--- a/xdg_shell.c
++++ b/xdg_shell.c
+@@ -225,6 +225,7 @@ handle_xdg_shell_surface_commit(struct wl_listener *listener, void *data)
+ 	struct cg_xdg_shell_view *xdg_shell_view = wl_container_of(listener, xdg_shell_view, commit);
+ 
+ 	if (!xdg_shell_view->xdg_toplevel->base->initial_commit) {
++		view_wake_if_offscreen(&xdg_shell_view->view);
+ 		return;
+ 	}
+ 
