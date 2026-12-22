@@ -548,6 +548,7 @@ impl<T: RepeatedItemTree> ModelChangeListener for RepeaterTracker<T> {
                 }
             } else {
                 c.0 = RepeatedInstanceState::Dirty;
+                self.is_dirty.set(true);
             }
         }
     }

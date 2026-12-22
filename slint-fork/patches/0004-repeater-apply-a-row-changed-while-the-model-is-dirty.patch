@@ -1,0 +1,18 @@
+Subject: [PATCH] repeater: apply a row change that arrives while the model binding is dirty
+
+A row changed between the model property being invalidated and re-evaluated was only marked
+Dirty. When the binding then returned the same model, nothing ran the update and the item kept
+its old data.
+---
+diff --git a/model/repeater.rs b/model/repeater.rs
+index 1145dd4e..fb55af91 100644
+--- a/model/repeater.rs
++++ b/model/repeater.rs
+@@ -548,6 +548,7 @@ impl<T: RepeatedItemTree> ModelChangeListener for RepeaterTracker<T> {
+                 }
+             } else {
+                 c.0 = RepeatedInstanceState::Dirty;
++                self.is_dirty.set(true);
+             }
+         }
+     }
