@@ -281,6 +281,7 @@ def main():
     ap.add_argument("--timeout", type=int, default=120, help="seconds for the boot, --wait-for and each command")
     ap.add_argument("--memory", default="3G")
     ap.add_argument("--size", default="1920x1080", metavar="WxH")
+    ap.add_argument("--outputs", type=int, default=1, metavar="N", help="give the VM N screens of --size each (up to 8)")
     ap.add_argument("--boot-key", action="append", default=[], metavar="SECONDS:KEY", help="press this key this long after QEMU starts")
     ap.add_argument("--boot-unplug", type=float, metavar="SECONDS", help="unplug the USB stick this long after QEMU starts")
     ap.add_argument("--dev", action="store_true", help=f"developer mode: start the app with developer mode on, a wired network and this machine's port {DEV_PORT} forwarded to devd (MIO_DEV_PORT changes it); drive it with `cargo x dev --host 127.0.0.1:{DEV_PORT}` from --script host steps")
@@ -340,6 +341,9 @@ def main():
             f.write(cpio(files))
         print(f"[vm] on top of the image: {', '.join(sorted(files))}")
 
+    if args.outputs > 1:
+        cmdline += "".join(f" video=Virtual-{n}:{SCREEN[0]}x{SCREEN[1]}e" for n in range(2, args.outputs + 1))
+
     serial_sock, qmp_sock = os.path.join(tmp, "serial.sock"), os.path.join(tmp, "qmp.sock")
     drive = f"if=none,id=stick,format=raw,file={args.image},snapshot=on"
     blockdev = False
@@ -365,7 +369,7 @@ def main():
         "-blockdev" if blockdev else "-drive", drive,
         "-device", "usb-storage,bus=xhci.0,drive=stick,id=stickdev",
         *extra_disks,
-        "-vga", "none", "-device", f"virtio-gpu-pci,xres={SCREEN[0]},yres={SCREEN[1]}", "-device", "usb-tablet",
+        "-vga", "none", "-device", f"virtio-gpu-pci,xres={SCREEN[0]},yres={SCREEN[1]},max_outputs={args.outputs}", "-device", "usb-tablet",
         "-audiodev", "none,id=snd0", "-device", "intel-hda", "-device", "hda-duplex,audiodev=snd0",
         "-nic", "user,model=virtio-net-pci" + "".join(f",hostfwd=tcp:127.0.0.1:{f.replace(':', '-:')}" for f in args.forward) if args.net else "none", "-display", "none",
         "-serial", f"unix:{serial_sock},server=on,wait=off", "-qmp", f"unix:{qmp_sock},server=on,wait=off",
