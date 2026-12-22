@@ -29,6 +29,8 @@ pub mod prefs;
 pub mod rematch;
 pub mod rows;
 pub mod screen;
+pub mod screens;
+pub mod second;
 pub mod series;
 pub mod settings;
 pub mod shares;

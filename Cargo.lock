@@ -4263,6 +4263,7 @@ dependencies = [
  "mio-update",
  "mio-util",
  "mio-vpn",
+ "serde",
  "serde_json",
  "tempfile",
 ]
