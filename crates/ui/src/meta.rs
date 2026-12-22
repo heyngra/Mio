@@ -13,7 +13,7 @@ use mio_core::parse::{Kind, episode_name, half_episode, parse_filename};
 use mio_store::WatchRecord;
 use slint::Image;
 
-pub(crate) const ART_BUDGET: usize = 64 << 20;
+pub(crate) const ART_BUDGET: usize = 96 << 20;
 pub(crate) const ART_IN_VIEW: Duration = Duration::from_secs(10);
 const ART_AGAIN: Duration = Duration::from_secs(60);
 const ART_MISSING_TTL: Duration = Duration::from_secs(3600);
@@ -1054,18 +1054,18 @@ mod tests {
             *used = long_ago + Duration::from_millis(n as u64);
         }
         art.images.get_mut(&key(0)).unwrap().2 = long_ago - Duration::from_secs(1);
-        for n in 3..6 {
+        for n in 3..10 {
             assert!(art.arrived(key(n), Some(big(n)), false));
         }
         assert!(art.bytes <= ART_BUDGET);
         assert!(!art.images.contains_key(&key(0)));
-        assert!(art.images.contains_key(&key(5)));
+        assert!(art.images.contains_key(&key(9)));
     }
 
     #[test]
     fn pictures_on_screen_are_kept_past_the_budget() {
         let mut art = ArtCache::default();
-        for n in 0..6u8 {
+        for n in 0..10u8 {
             let picture = Picture {
                 width: 2048,
                 height: 2048,
@@ -1074,7 +1074,7 @@ mod tests {
             };
             art.arrived((format!("u{n}"), ArtKind::Banner), Some(picture), false);
         }
-        assert_eq!(art.images.len(), 6);
+        assert_eq!(art.images.len(), 10);
     }
 
     #[test]

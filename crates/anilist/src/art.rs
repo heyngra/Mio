@@ -13,6 +13,7 @@ pub enum ArtKind {
     Banner,
     Still,
     Icon,
+    Slide,
 }
 
 impl ArtKind {
@@ -22,6 +23,7 @@ impl ArtKind {
             ArtKind::Banner => (1920, 640),
             ArtKind::Still => (480, 270),
             ArtKind::Icon => (96, 96),
+            ArtKind::Slide => (1920, 1080),
         }
     }
 }

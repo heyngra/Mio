@@ -76,6 +76,8 @@ pub struct Show {
     pub description: String,
     pub cover: String,
     pub banner: String,
+    pub fanart: String,
+    pub fanart_checked: bool,
     pub episode_info: BTreeMap<u32, EpisodeInfo>,
     pub fetched_at: i64,
     pub episodes_at: i64,
@@ -320,6 +322,8 @@ impl Show {
             self.episodes_at = other.episodes_at;
             self.kitsu_checked = other.kitsu_checked;
             self.stills_checked = other.stills_checked;
+            self.fanart.clone_from(&other.fanart);
+            self.fanart_checked = other.fanart_checked;
             self.jikan_details_checked = other.jikan_details_checked;
         } else {
             let described = other

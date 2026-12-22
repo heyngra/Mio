@@ -14,8 +14,17 @@ const KITSU_PAGES: u32 = 10;
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct AniZip {
+    images: Vec<AniZipImage>,
     episodes: BTreeMap<String, AniZipEpisode>,
     mappings: serde_json::Map<String, Value>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct AniZipImage {
+    #[serde(rename = "coverType")]
+    cover_type: String,
+    url: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -51,6 +60,7 @@ fn anizip_url(id: i64) -> String {
 pub struct Episodes {
     pub list: BTreeMap<u32, EpisodeInfo>,
     pub mappings: serde_json::Map<String, Value>,
+    pub fanart: String,
     pub kitsu: BTreeMap<u32, EpisodeInfo>,
     opens_with_compilation: bool,
 }
@@ -318,6 +328,12 @@ fn parse_anizip(bytes: &[u8]) -> Result<Episodes> {
     Ok(Episodes {
         list,
         mappings: data.mappings,
+        fanart: data
+            .images
+            .into_iter()
+            .find(|image| image.cover_type == "Fanart")
+            .map(|image| image.url)
+            .unwrap_or_default(),
         kitsu: BTreeMap::new(),
         opens_with_compilation,
     })

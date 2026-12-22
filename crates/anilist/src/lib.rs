@@ -774,6 +774,9 @@ impl Worker {
                 if !found.mappings.is_empty() {
                     show.mappings = found.mappings;
                 }
+                if !found.fanart.is_empty() {
+                    show.fanart = found.fanart;
+                }
                 let mut prior_synopses = Vec::new();
                 for (number, info) in found.list {
                     let old = show.episode_info.remove(&number).unwrap_or_default();
@@ -811,6 +814,7 @@ impl Worker {
                 show.episodes_at = now;
                 show.kitsu_checked = true;
                 show.stills_checked = true;
+                show.fanart_checked = true;
                 show.jikan_details_checked = false;
             }
             Err(e) if is_offline(&e) => return Err(Stop::Offline),
