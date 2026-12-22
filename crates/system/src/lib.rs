@@ -9,6 +9,7 @@ mod clock;
 #[cfg(target_os = "linux")]
 mod dbus;
 pub mod eap;
+mod gpu;
 mod keyboard;
 pub mod keys;
 pub mod machine;
@@ -30,6 +31,7 @@ pub use backlight::Backlight;
 pub use battery::{Battery, Flow, battery, watch_battery};
 pub use cancel::{Cancel, Waiter};
 pub use clock::{local_hm, millis_to_next_minute};
+pub use gpu::{GpuBoost, boost_gpu};
 pub use keyboard::{LAYOUTS, Layout, current_layout, request_layout};
 #[cfg(target_os = "linux")]
 pub use net::RouteWatcher;
