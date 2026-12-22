@@ -133,6 +133,22 @@ const SHOTS = [
   ["136-pad-pressed", "pad-map-pressed", "dusk", ...L],
   ["137-pad-nintendo", "pad-map-nintendo", "dusk", ...L],
   ["138-pad-small", "pad-map-xbox", "dusk", ...S],
+  ["139-screens-settings", "screens-settings", "dusk", ...L],
+  ["140-screens-role-menu", "screens-role-menu", "dusk", ...L],
+  ["141-screens-three", "screens-three", "dusk", ...L],
+  ["142-screens-confirm", "screens-confirm", "dusk", ...L],
+  ["143-screens-connected", "screens-connected", "dusk", ...L],
+  ["144-screens-reset", "screens-reset", "dusk", ...L],
+  ["145-screens-identify", "screens-identify", "dusk", ...L],
+  ["146-screens-remote", "screens-remote", "dusk", ...L],
+  ["147-screens-video-only", "screens-video-only", "dusk", ...L],
+  ["148-screens-companion-episodes", "screens-companion-episodes", "dusk", ...L],
+  ["149-screens-companion-info", "screens-companion-info", "dusk", ...L],
+  ["150-screens-companion-settings", "screens-companion-settings", "dusk", ...L],
+  ["151-screens-companion-clock", "screens-companion-clock", "dusk", ...L],
+  ["152-screens-idle-continue", "screens-idle-continue", "dusk", ...L],
+  ["153-screens-idle-airing", "screens-idle-airing", "dusk", ...L],
+  ["154-screens-focus", "screens-focus", "dusk", ...L],
 ];
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".ttf": "font/ttf", ".jpg": "image/jpeg", ".png": "image/png" };
