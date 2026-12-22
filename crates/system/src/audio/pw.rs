@@ -22,6 +22,7 @@ const RETRY_MIN: Duration = Duration::from_secs(1);
 const RETRY_MAX: Duration = Duration::from_secs(60);
 const RETRY_STABLE: Duration = Duration::from_secs(10);
 const DISCONNECTED: i32 = -32;
+const PENDING_FOR: Duration = Duration::from_secs(10);
 
 pub enum Cmd {
     Select(String),
@@ -55,6 +56,15 @@ struct Route {
     available: bool,
     port_type: String,
     devices: Vec<i32>,
+    profiles: Vec<i32>,
+    product: String,
+}
+
+#[derive(Default, Clone)]
+struct Profile {
+    index: i32,
+    priority: i32,
+    available: bool,
 }
 
 struct Sink {
@@ -71,11 +81,15 @@ struct Sink {
 }
 
 struct Dev {
+    name: String,
     description: String,
     bus: String,
     form_factor: String,
     routes: Vec<Route>,
+    profiles: Vec<Profile>,
     active: HashMap<i32, i32>,
+    asked: i32,
+    answered: i32,
     levels: HashMap<i32, (Vec<f32>, bool)>,
     proxy: Device,
     _listener: Option<DeviceListener>,
@@ -88,6 +102,7 @@ struct State {
     default_sink: Option<String>,
     metadata: Option<(u32, Metadata, MetadataListener)>,
     last: Option<Vec<Output>>,
+    pending: Option<(String, Instant)>,
 }
 
 fn run(rx: pw::channel::Receiver<Cmd>, on_change: OnChange) {
@@ -128,6 +143,7 @@ fn session(
     let emit: Rc<dyn Fn()> = {
         let state = state.clone();
         Rc::new(move || {
+            finish_pending(&mut state.borrow_mut());
             let outputs = outputs(&state.borrow());
             let mut s = state.borrow_mut();
             if s.last.as_ref() != Some(&outputs) {
@@ -276,10 +292,11 @@ fn session(
                         .add_listener_local()
                         .info(move |info| {
                             if info.change_mask().contains(DeviceChangeMask::PARAMS)
-                                && let Some(d) = s1.borrow().devices.get(&id)
+                                && let Some(d) = s1.borrow_mut().devices.get_mut(&id)
                             {
+                                d.asked += 1;
                                 for t in readable(info.params(), DEVICE_PARAMS) {
-                                    d.proxy.enum_params(0, Some(t), 0, u32::MAX);
+                                    d.proxy.enum_params(d.asked, Some(t), 0, u32::MAX);
                                 }
                             }
                             if !info.change_mask().contains(DeviceChangeMask::PROPS) {
@@ -293,6 +310,9 @@ fn session(
                                 {
                                     d.description = v.to_owned();
                                 }
+                                if let Some(v) = p.get("device.name") {
+                                    d.name = v.to_owned();
+                                }
                                 if let Some(v) = p.get("device.bus") {
                                     d.bus = v.to_owned();
                                 }
@@ -302,7 +322,7 @@ fn session(
                             }
                             e1();
                         })
-                        .param(move |_seq, kind, _index, _next, pod| {
+                        .param(move |seq, kind, _index, _next, pod| {
                             let Some(Value::Object(o)) = pod.and_then(parse) else {
                                 return;
                             };
@@ -320,15 +340,26 @@ fn session(
                                     }
                                 }
                                 ParamType::Route => {
-                                    if is_output(&o) {
-                                        let level = route_level(&o);
-                                        for dev in route_devices(&o) {
-                                            d.active.insert(dev, route.index);
-                                            if let Some(level) = &level {
-                                                d.levels.insert(dev, level.clone());
-                                            }
+                                    if d.answered != seq {
+                                        d.answered = seq;
+                                        d.active.clear();
+                                        d.levels.clear();
+                                    }
+                                    if !is_output(&o) {
+                                        return;
+                                    }
+                                    let level = route_level(&o);
+                                    for dev in route_devices(&o) {
+                                        d.active.insert(dev, route.index);
+                                        if let Some(level) = &level {
+                                            d.levels.insert(dev, level.clone());
                                         }
                                     }
+                                }
+                                ParamType::EnumProfile => {
+                                    let profile = profile_of(&o);
+                                    d.profiles.retain(|p| p.index != profile.index);
+                                    d.profiles.push(profile);
                                 }
                                 _ => return,
                             }
@@ -339,11 +370,15 @@ fn session(
                     st.borrow_mut().devices.insert(
                         id,
                         Dev {
+                            name: String::new(),
                             description: String::new(),
                             bus: String::new(),
                             form_factor: String::new(),
                             routes: Vec::new(),
+                            profiles: Vec::new(),
                             active: HashMap::new(),
+                            asked: 0,
+                            answered: 0,
                             levels: HashMap::new(),
                             proxy: device,
                             _listener: Some(listener),
@@ -394,7 +429,9 @@ fn session(
         .register();
 
     let st = state.clone();
-    let attached = rx.attach(main_loop.loop_(), move |cmd| command(&st.borrow(), cmd));
+    let attached = rx.attach(main_loop.loop_(), move |cmd| {
+        command(&mut st.borrow_mut(), cmd)
+    });
     main_loop.run();
     let rx = attached.deattach();
     drop(_registry_listener);
@@ -409,7 +446,11 @@ fn session(
 }
 
 const NODE_PARAMS: &[ParamType] = &[ParamType::Props, ParamType::Latency];
-const DEVICE_PARAMS: &[ParamType] = &[ParamType::EnumRoute, ParamType::Route];
+const DEVICE_PARAMS: &[ParamType] = &[
+    ParamType::EnumProfile,
+    ParamType::EnumRoute,
+    ParamType::Route,
+];
 
 fn readable(params: &[ParamInfo], wanted: &[ParamType]) -> Vec<ParamType> {
     params
@@ -466,6 +507,9 @@ fn route_of(o: &Object) -> Route {
             (ss::SPA_PARAM_ROUTE_devices, Value::ValueArray(ValueArray::Int(d))) => {
                 r.devices = d.clone()
             }
+            (ss::SPA_PARAM_ROUTE_profiles, Value::ValueArray(ValueArray::Int(p))) => {
+                r.profiles = p.clone()
+            }
             (ss::SPA_PARAM_ROUTE_info, Value::Struct(items)) => {
                 let strings: Vec<&str> = items
                     .iter()
@@ -475,10 +519,10 @@ fn route_of(o: &Object) -> Route {
                     })
                     .collect();
                 for pair in strings.chunks(2) {
-                    if let [k, v] = pair
-                        && *k == "port.type"
-                    {
-                        r.port_type = v.to_string();
+                    match pair {
+                        ["port.type", v] => r.port_type = v.to_string(),
+                        ["device.product.name", v] => r.product = v.to_string(),
+                        _ => {}
                     }
                 }
             }
@@ -486,6 +530,36 @@ fn route_of(o: &Object) -> Route {
         }
     }
     r
+}
+
+fn left_behind(active: &HashMap<i32, i32>, profile_device: i32) -> bool {
+    !active.is_empty() && !active.contains_key(&profile_device)
+}
+
+fn profile_of(o: &Object) -> Profile {
+    let mut profile = Profile {
+        available: true,
+        ..Profile::default()
+    };
+    for p in &o.properties {
+        match (p.key, &p.value) {
+            (ss::SPA_PARAM_PROFILE_index, Value::Int(i)) => profile.index = *i,
+            (ss::SPA_PARAM_PROFILE_priority, Value::Int(i)) => profile.priority = *i,
+            (ss::SPA_PARAM_PROFILE_available, Value::Id(spa::utils::Id(a))) => {
+                profile.available = *a != ss::SPA_PARAM_AVAILABILITY_no
+            }
+            _ => {}
+        }
+    }
+    profile
+}
+
+fn profile_for(profiles: &[Profile], route: &Route) -> Option<i32> {
+    profiles
+        .iter()
+        .filter(|p| p.available && route.profiles.contains(&p.index))
+        .max_by_key(|p| p.priority)
+        .map(|p| p.index)
 }
 
 fn kind_of(text: &str) -> Kind {
@@ -547,23 +621,32 @@ fn outputs(s: &State) -> Vec<Output> {
                 _ => Kind::Headphones,
             };
             let sub = "Bluetooth".to_owned();
-            list.push(Output {
-                id: sink.name.clone(),
-                title: if dev.description.is_empty() {
-                    sink.description.clone()
-                } else {
-                    dev.description.clone()
+            list.push((
+                (sink.name.clone(), 0),
+                Output {
+                    id: sink.name.clone(),
+                    title: if dev.description.is_empty() {
+                        sink.description.clone()
+                    } else {
+                        dev.description.clone()
+                    },
+                    sub,
+                    kind,
+                    bluetooth: true,
+                    codec: sink.codec.clone(),
+                    available: true,
+                    standby: false,
+                    selected: is_default,
+                    volume,
+                    mute: sink.mute,
+                    latency_ms: sink.latency_ns.map(latency_ms),
                 },
-                sub,
-                kind,
-                bluetooth: true,
-                codec: sink.codec.clone(),
-                available: true,
-                selected: is_default,
-                volume,
-                mute: sink.mute,
-                latency_ms: sink.latency_ns.map(latency_ms),
-            });
+            ));
+            continue;
+        }
+        if let (Some(dev), Some(pd)) = (dev, sink.profile_device)
+            && left_behind(&dev.active, pd)
+        {
             continue;
         }
         let routes: Vec<&Route> = match (dev, sink.profile_device) {
@@ -575,19 +658,23 @@ fn outputs(s: &State) -> Vec<Output> {
             _ => Vec::new(),
         };
         if routes.is_empty() {
-            list.push(Output {
-                id: sink.name.clone(),
-                title: sink.description.clone(),
-                sub: dev.map(|d| d.description.clone()).unwrap_or_default(),
-                kind: kind_of(&format!("{} {}", sink.name, sink.description)),
-                bluetooth: false,
-                codec: None,
-                available: true,
-                selected: is_default,
-                volume,
-                mute: sink.mute,
-                latency_ms: None,
-            });
+            list.push((
+                (sink.name.clone(), 0),
+                Output {
+                    id: sink.name.clone(),
+                    title: sink.description.clone(),
+                    sub: dev.map(|d| d.description.clone()).unwrap_or_default(),
+                    kind: kind_of(&format!("{} {}", sink.name, sink.description)),
+                    bluetooth: false,
+                    codec: None,
+                    available: true,
+                    standby: false,
+                    selected: is_default,
+                    volume,
+                    mute: sink.mute,
+                    latency_ms: None,
+                },
+            ));
             continue;
         }
         let dev = dev.expect("routes imply a device");
@@ -599,29 +686,85 @@ fn outputs(s: &State) -> Vec<Output> {
             .and_then(|pd| dev.levels.get(&pd))
             .map_or((volume, sink.mute), |(v, m)| (volume_of(v), *m));
         for r in routes {
-            let kind = kind_of(&format!("{} {} {}", r.port_type, r.name, r.description));
-            let sub = if r.available {
-                dev.description.clone()
-            } else {
-                "Unplugged".to_owned()
-            };
             let on = active == Some(r.index);
-            list.push(Output {
-                id: format!("{}|{}", sink.name, r.name),
-                title: r.description.clone(),
-                sub,
-                kind,
-                bluetooth: false,
-                codec: None,
-                available: r.available,
+            let output = Output {
                 selected: is_default && on,
                 volume: if on { volume } else { 0.0 },
                 mute: on && mute,
-                latency_ms: None,
-            });
+                ..route_output(dev, r, sink)
+            };
+            list.push((place(dev, &sink.name, r), output));
         }
     }
-    list
+    let mut devices: Vec<(&u32, &Dev)> = s.devices.iter().collect();
+    devices.sort_by(|a, b| a.1.name.cmp(&b.1.name));
+    for (id, dev) in devices {
+        if dev.bus == "bluetooth" {
+            continue;
+        }
+        for r in &dev.routes {
+            let live = s.sinks.values().any(|k| {
+                k.device == Some(*id)
+                    && !k.name.is_empty()
+                    && !k.volumes.is_empty()
+                    && k.profile_device
+                        .is_some_and(|pd| r.devices.contains(&pd) && !left_behind(&dev.active, pd))
+            });
+            if !live && r.available && profile_for(&dev.profiles, r).is_some() {
+                list.push((place(dev, "", r), standby_output(dev, r)));
+            }
+        }
+    }
+    list.sort_by(|a, b| a.0.cmp(&b.0));
+    list.into_iter().map(|(_, output)| output).collect()
+}
+
+fn place(dev: &Dev, sink: &str, r: &Route) -> (String, i32) {
+    let owner = if dev.name.is_empty() { sink } else { &dev.name };
+    (owner.to_owned(), r.index)
+}
+
+fn route_id(dev: &Dev, sink: &str, route: &str) -> String {
+    let owner = if dev.name.is_empty() { sink } else { &dev.name };
+    format!("{owner}|{route}")
+}
+
+fn route_output(dev: &Dev, r: &Route, sink: &Sink) -> Output {
+    Output {
+        id: route_id(dev, &sink.name, &r.name),
+        standby: false,
+        ..standby_output(dev, r)
+    }
+}
+
+fn standby_output(dev: &Dev, r: &Route) -> Output {
+    let kind = kind_of(&format!("{} {} {}", r.port_type, r.name, r.description));
+    let named = kind == Kind::Hdmi && !r.product.is_empty();
+    let sub = if !r.available {
+        "Unplugged".to_owned()
+    } else if named {
+        r.description.clone()
+    } else {
+        dev.description.clone()
+    };
+    Output {
+        id: route_id(dev, "", &r.name),
+        title: if named {
+            r.product.clone()
+        } else {
+            r.description.clone()
+        },
+        sub,
+        kind,
+        bluetooth: false,
+        codec: None,
+        available: r.available,
+        standby: true,
+        selected: false,
+        volume: 0.0,
+        mute: false,
+        latency_ms: None,
+    }
 }
 
 fn latency_of(o: &Object) -> Option<i64> {
@@ -696,38 +839,20 @@ fn split_id(id: &str) -> (&str, Option<&str>) {
     }
 }
 
-fn command(s: &State, cmd: Cmd) {
+fn command(s: &mut State, cmd: Cmd) {
     match cmd {
         Cmd::Select(id) => {
-            let (node, route) = split_id(&id);
-            let Some(sink) = s.sinks.values().find(|k| k.name == node) else {
-                return;
-            };
-            if let (Some(route), Some(dev), Some(pd)) = (
-                route,
-                sink.device.and_then(|d| s.devices.get(&d)),
-                sink.profile_device,
-            ) && let Some(r) = dev.routes.iter().find(|r| r.name == route)
-                && dev.active.get(&pd) != Some(&r.index)
-            {
-                set_device_route(dev, &route_param(r.index, pd, None));
-            }
-            if let Some((_, meta, _)) = &s.metadata {
-                let value = format!("{{\"name\":\"{}\"}}", node.replace('"', ""));
-                meta.set_property(
-                    0,
-                    "default.configured.audio.sink",
-                    Some("Spa:String:JSON"),
-                    Some(&value),
-                );
+            s.pending = None;
+            if !select(s, &id) && switch_profile(s, &id) {
+                s.pending = Some((id, Instant::now()));
             }
         }
         Cmd::Volume(id, volume, mute) => {
             let Some(target) = id.or_else(|| s.default_sink.clone()) else {
                 return;
             };
-            let (node, route) = split_id(&target);
-            let Some(sink) = s.sinks.values().find(|k| k.name == node) else {
+            let (owner, route) = split_id(&target);
+            let Some(sink) = find_sink(s, owner, route) else {
                 return;
             };
             let props = props_value(sink.volumes.len(), volume, mute);
@@ -746,6 +871,99 @@ fn command(s: &State, cmd: Cmd) {
             }
         }
     }
+}
+
+fn find_device<'a>(s: &'a State, owner: &str) -> Option<(u32, &'a Dev)> {
+    s.devices
+        .iter()
+        .find(|(_, d)| d.name == owner)
+        .map(|(id, d)| (*id, d))
+}
+
+fn find_sink<'a>(s: &'a State, owner: &str, route: Option<&str>) -> Option<&'a Sink> {
+    let Some((id, dev)) = find_device(s, owner) else {
+        return s.sinks.values().find(|k| k.name == owner);
+    };
+    let route = dev.routes.iter().find(|r| Some(r.name.as_str()) == route)?;
+    s.sinks.values().find(|k| {
+        k.device == Some(id)
+            && !k.name.is_empty()
+            && k.profile_device
+                .is_some_and(|pd| route.devices.contains(&pd) && !left_behind(&dev.active, pd))
+    })
+}
+
+fn select(s: &State, id: &str) -> bool {
+    let (owner, route) = split_id(id);
+    let Some(sink) = find_sink(s, owner, route) else {
+        return false;
+    };
+    if let (Some(route), Some(dev), Some(pd)) = (
+        route,
+        sink.device.and_then(|d| s.devices.get(&d)),
+        sink.profile_device,
+    ) && let Some(r) = dev.routes.iter().find(|r| r.name == route)
+        && dev.active.get(&pd) != Some(&r.index)
+    {
+        set_device_route(dev, &route_param(r.index, pd, None));
+    }
+    let Some((_, meta, _)) = &s.metadata else {
+        return false;
+    };
+    let value = format!("{{\"name\":\"{}\"}}", sink.name.replace('"', ""));
+    meta.set_property(
+        0,
+        "default.configured.audio.sink",
+        Some("Spa:String:JSON"),
+        Some(&value),
+    );
+    true
+}
+
+fn switch_profile(s: &State, id: &str) -> bool {
+    let (owner, route) = split_id(id);
+    let Some((_, dev)) = find_device(s, owner) else {
+        return false;
+    };
+    let Some(index) = dev
+        .routes
+        .iter()
+        .find(|r| Some(r.name.as_str()) == route)
+        .and_then(|r| profile_for(&dev.profiles, r))
+    else {
+        return false;
+    };
+    let value = Value::Object(Object {
+        type_: ss::SPA_TYPE_OBJECT_ParamProfile,
+        id: ss::SPA_PARAM_Profile,
+        properties: vec![
+            Property::new(ss::SPA_PARAM_PROFILE_index, Value::Int(index)),
+            Property::new(ss::SPA_PARAM_PROFILE_save, Value::Bool(true)),
+        ],
+    });
+    if let Some(bytes) = pod_bytes(&value)
+        && let Some(pod) = Pod::from_bytes(&bytes)
+    {
+        dev.proxy.set_param(ParamType::Profile, 0, pod);
+    }
+    true
+}
+
+fn finish_pending(s: &mut State) {
+    if let Some((id, since)) = s.pending.clone()
+        && (since.elapsed() > PENDING_FOR || !offered(s, &id) || select(s, &id))
+    {
+        s.pending = None;
+    }
+}
+
+fn offered(s: &State, id: &str) -> bool {
+    let (owner, route) = split_id(id);
+    find_device(s, owner).is_some_and(|(_, dev)| {
+        dev.routes
+            .iter()
+            .any(|r| Some(r.name.as_str()) == route && r.available)
+    })
 }
 
 fn route_index(
@@ -843,6 +1061,35 @@ mod tests {
             )])),
             None
         );
+    }
+
+    #[test]
+    fn picks_the_richest_available_profile_that_has_the_route() {
+        let profile = |index, priority, available| Profile {
+            index,
+            priority,
+            available,
+        };
+        let profiles = [
+            profile(1, 6565, true),
+            profile(3, 5965, true),
+            profile(4, 5900, true),
+            profile(9, 9000, false),
+        ];
+        let hdmi = Route {
+            profiles: vec![4, 3, 9],
+            ..Route::default()
+        };
+        assert_eq!(profile_for(&profiles, &hdmi), Some(3));
+        assert_eq!(profile_for(&profiles, &Route::default()), None);
+    }
+
+    #[test]
+    fn a_sink_without_an_active_route_is_left_behind() {
+        let active = HashMap::from([(7, 4)]);
+        assert!(!left_behind(&active, 7));
+        assert!(left_behind(&active, 6));
+        assert!(!left_behind(&HashMap::new(), 6));
     }
 
     #[test]

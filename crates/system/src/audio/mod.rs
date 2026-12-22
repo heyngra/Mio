@@ -26,6 +26,7 @@ pub struct Output {
     pub bluetooth: bool,
     pub codec: Option<String>,
     pub available: bool,
+    pub standby: bool,
     pub selected: bool,
     pub volume: f32,
     pub mute: bool,
@@ -90,7 +91,7 @@ pub fn best<'a>(outputs: &'a [Output], order: &[String]) -> Option<&'a Output> {
     outputs
         .iter()
         .filter(|o| o.available)
-        .min_by_key(|o| (rank(order, &o.id), !o.selected))
+        .min_by_key(|o| (rank(order, &o.id), o.standby, !o.selected))
 }
 
 pub fn react(before: Option<&[Output]>, now: &[Output], order: &[String]) -> Reaction {
@@ -115,6 +116,7 @@ pub fn react(before: Option<&[Output]>, now: &[Output], order: &[String]) -> Rea
     let arrived = now
         .iter()
         .filter(|o| o.available && !present(before, &o.id))
+        .filter(|o| !(o.standby && o.kind == Kind::Hdmi) || order.contains(&o.id))
         .min_by_key(|o| rank(order, &o.id));
     match arrived {
         Some(o) => Reaction::Switch {
@@ -218,6 +220,7 @@ mod tests {
             bluetooth: false,
             codec: None,
             available,
+            standby: false,
             selected,
             volume: 0.5,
             mute: false,
@@ -261,6 +264,22 @@ mod tests {
         assert_eq!(
             react(Some(&now), &now, &ids(&["spk", "bt"])),
             Reaction::Nothing
+        );
+    }
+
+    #[test]
+    fn a_display_with_speakers_waits_to_be_chosen() {
+        let before = [out("spk", Kind::Speakers, true, true)];
+        let mut tv = out("tv", Kind::Hdmi, true, false);
+        tv.standby = true;
+        let now = [before[0].clone(), tv];
+        assert_eq!(react(Some(&before), &now, &[]), Reaction::Nothing);
+        assert_eq!(
+            react(Some(&before), &now, &ids(&["tv", "spk"])),
+            Reaction::Switch {
+                id: "tv".into(),
+                announce: true
+            }
         );
     }
 

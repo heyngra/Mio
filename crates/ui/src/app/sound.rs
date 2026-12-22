@@ -14,6 +14,7 @@ const VOLUMES: &str = "sound_volumes";
 const PAUSE: &str = "pause_on_disconnect";
 const DELAYS: &str = "sound_delays";
 const SETTLE: Duration = Duration::from_secs(3);
+const CABLE_SETTLE: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub(super) struct Sound {
@@ -28,6 +29,9 @@ pub(super) struct Sound {
     since: Option<Instant>,
     keeper: Keeper,
     sink_mode: bool,
+    arriving: Option<(String, bool)>,
+    announcing: Option<(String, Option<String>)>,
+    arrival: slint::Timer,
 }
 
 impl Sound {
@@ -138,6 +142,17 @@ impl Sound {
             })
             .collect();
         self.pause_off = !store.flag(PAUSE, true);
+        for id in &mut self.order {
+            *id = by_card(id);
+        }
+        self.volumes = std::mem::take(&mut self.volumes)
+            .into_iter()
+            .map(|(id, v)| (by_card(&id), v))
+            .collect();
+        self.delays = std::mem::take(&mut self.delays)
+            .into_iter()
+            .map(|(id, v)| (by_card(&id), v))
+            .collect();
     }
 
     fn save(&self, store: &dyn Store) {
@@ -159,6 +174,14 @@ impl Sound {
         let _ = store.set_setting(VOLUMES, &volumes.join("\n"));
         let _ = store.set_flag(PAUSE, !self.pause_off);
     }
+}
+
+fn by_card(id: &str) -> String {
+    let card = id.split_once('|').and_then(|(node, route)| {
+        let (card, _profile) = node.strip_prefix("alsa_output.")?.rsplit_once('.')?;
+        Some(format!("alsa_card.{card}|{route}"))
+    });
+    card.unwrap_or_else(|| id.to_owned())
 }
 
 fn of_device(id: &str, address: &str) -> bool {
@@ -212,26 +235,14 @@ impl App {
         }
         match reaction {
             Reaction::Switch { id, announce } => {
-                let title = self.output_title(&id);
-                let back = self
-                    .sound
-                    .current()
-                    .filter(|c| c.id != id && c.available)
-                    .map(|c| c.id.clone());
-                self.select_output(&id, announce);
-                if announce {
-                    let mut toast = Toast::new(
-                        ToastKind::Ok,
-                        self.icon_for(&id),
-                        format!("Now playing on {title}"),
-                    );
-                    if let Some(back) = back {
-                        toast = toast.action("Switch back", Action::SelectOutput(back));
-                    }
-                    self.push_toast(toast);
+                if self.sound.outputs().iter().any(|o| o.id == id && o.standby) {
+                    self.switch_when_settled(id, announce);
+                } else {
+                    self.take_over(&id, announce);
                 }
             }
             Reaction::Lost { title, fallback } => {
+                self.cancel_switches();
                 let paused = self.screen == Screen::Player
                     && !self.live.state.paused
                     && self.sound.pause_on_disconnect();
@@ -254,6 +265,7 @@ impl App {
             }
             Reaction::Nothing => {}
         }
+        self.announce_switched();
         if self.sound.current().is_none() {
             self.sound.volume_for = None;
             self.sound.keeper.forget();
@@ -265,6 +277,73 @@ impl App {
         self.follow_output_delay();
         if self.screen == Screen::Player && self.view.menu.is_some() {
             self.sync_menu();
+        }
+    }
+
+    fn take_over(&mut self, id: &str, announce: bool) {
+        self.cancel_switches();
+        let back = self
+            .sound
+            .current()
+            .filter(|c| c.id != id && c.available)
+            .map(|c| c.id.clone());
+        let waiting = self.sound.outputs().iter().any(|o| o.id == id && o.standby);
+        self.select_output(id, announce);
+        if announce {
+            self.sound.announcing = Some((id.to_owned(), back));
+            if !waiting {
+                self.announce_switched();
+            }
+        }
+    }
+
+    fn announce_switched(&mut self) {
+        let Some((id, _)) = &self.sound.announcing else {
+            return;
+        };
+        if !self.sound.current().is_some_and(|c| c.id == *id) {
+            return;
+        }
+        let Some((id, back)) = self.sound.announcing.take() else {
+            return;
+        };
+        let mut toast = Toast::new(
+            ToastKind::Ok,
+            self.icon_for(&id),
+            format!("Now playing on {}", self.output_title(&id)),
+        );
+        if let Some(back) = back {
+            toast = toast.action("Switch back", Action::SelectOutput(back));
+        }
+        self.push_toast(toast);
+    }
+
+    fn cancel_switches(&mut self) {
+        self.sound.arriving = None;
+        self.sound.announcing = None;
+        self.sound.arrival.stop();
+    }
+
+    fn switch_when_settled(&mut self, id: String, announce: bool) {
+        self.sound.arriving = Some((id, announce));
+        self.sound
+            .arrival
+            .start(slint::TimerMode::SingleShot, CABLE_SETTLE, || {
+                super::with_app(App::switch_arrived);
+            });
+    }
+
+    fn switch_arrived(&mut self) {
+        let Some((id, announce)) = self.sound.arriving.take() else {
+            return;
+        };
+        if self
+            .sound
+            .outputs()
+            .iter()
+            .any(|o| o.id == id && o.available && !o.selected)
+        {
+            self.take_over(&id, announce);
         }
     }
 
@@ -323,6 +402,10 @@ impl App {
         audio.select(id);
         if promote {
             audio::promote(&mut self.sound.order, id);
+            self.save_sound();
+        }
+        if self.sound.outputs().iter().any(|o| o.id == id && o.standby) {
+            return;
         }
         if let Some(list) = self.sound.outputs.as_mut() {
             for o in list.iter_mut() {
@@ -418,6 +501,7 @@ impl App {
             .iter()
             .any(|o| o.id == id && o.available);
         if available {
+            self.cancel_switches();
             self.select_output(id, true);
         }
     }
@@ -482,6 +566,7 @@ mod tests {
             bluetooth: true,
             codec: None,
             available: true,
+            standby: false,
             selected: false,
             volume: 1.0,
             mute: false,
@@ -497,6 +582,19 @@ mod tests {
         assert_eq!(sound.device_latency("aa:bb:cc:dd:ee:ff"), Some(180));
         assert_eq!(sound.device_latency("11:22:33:44:55:66"), None);
         assert_eq!(sound.device_latency("01:02:03:04:05:06"), None);
+    }
+
+    #[test]
+    fn outputs_saved_by_sink_are_read_by_card() {
+        assert_eq!(
+            by_card("alsa_output.pci-0000_00_1f.3.analog-stereo|analog-output-speaker"),
+            "alsa_card.pci-0000_00_1f.3|analog-output-speaker"
+        );
+        assert_eq!(by_card("bluez_output.AA_BB.1"), "bluez_output.AA_BB.1");
+        assert_eq!(
+            by_card("alsa_card.pci|hdmi-output-0"),
+            "alsa_card.pci|hdmi-output-0"
+        );
     }
 
     #[test]
