@@ -303,6 +303,9 @@ impl App {
             || std::env::var_os("MIO_SKIP_ONBOARDING").is_some();
         let saved = self.store.setting(onboarding::STEP).ok().flatten();
         if let Some(step) = onboarding::start_step(onboarded, saved.as_deref()) {
+            if saved.is_none() {
+                self.default_to_amoled();
+            }
             self.begin_onboarding(step);
         }
         if self.data == DataState::Ventoy {
@@ -1209,6 +1212,15 @@ impl App {
     pub(super) fn remember_step(&self, step: Option<Step>) {
         let name = step.map_or("done", onboarding::saved_name);
         let _ = self.store.set_setting(onboarding::STEP, name);
+    }
+
+    fn default_to_amoled(&mut self) {
+        let chosen = self.store.setting("theme").ok().flatten().is_some();
+        if !chosen && mio_system::oled_panel() {
+            self.prefs.theme = crate::theme::Theme::Amoled;
+            self.apply_look();
+            self.save_prefs();
+        }
     }
 
     pub(super) fn begin_onboarding(&mut self, step: Step) {
