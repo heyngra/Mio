@@ -7,16 +7,18 @@ pub enum Theme {
     Midnight,
     Amethyst,
     Sakura,
+    Amoled,
     Daylight,
     Pastel,
 }
 
 impl Theme {
-    pub const ALL: [Theme; 6] = [
+    pub const ALL: [Theme; 7] = [
         Theme::Dusk,
         Theme::Midnight,
         Theme::Amethyst,
         Theme::Sakura,
+        Theme::Amoled,
         Theme::Daylight,
         Theme::Pastel,
     ];
@@ -27,6 +29,7 @@ impl Theme {
             Theme::Midnight => "Midnight",
             Theme::Amethyst => "Amethyst",
             Theme::Sakura => "Sakura",
+            Theme::Amoled => "AMOLED",
             Theme::Daylight => "Daylight",
             Theme::Pastel => "Pastel",
         }
@@ -38,6 +41,7 @@ impl Theme {
             Theme::Midnight => "midnight",
             Theme::Amethyst => "amethyst",
             Theme::Sakura => "sakura",
+            Theme::Amoled => "amoled",
             Theme::Daylight => "daylight",
             Theme::Pastel => "pastel",
         }
@@ -137,6 +141,26 @@ impl Theme {
                 danger: 0xff6f7fff,
                 scrim: 0x0b0509bf,
                 shadow: 0x00000090,
+            },
+            Theme::Amoled => Tokens {
+                bg: 0x000000ff,
+                surface: 0x0b0c0fff,
+                surface_2: 0x131419ff,
+                surface_3: 0x1f2129ff,
+                line: 0xffffff14,
+                text: 0xeceef4ff,
+                dim: 0xa3a8b8ff,
+                faint: 0x767b8cff,
+                accent: 0x5ec4cfff,
+                on_accent: 0x06282cff,
+                accent_soft: 0x5ec4cf24,
+                paper: 0xf1eee8ff,
+                on_paper: 0x121318ff,
+                ok: 0x5fd39aff,
+                warn: 0xf3b950ff,
+                danger: 0xff6b6bff,
+                scrim: 0x000000c0,
+                shadow: 0x000000a0,
             },
             Theme::Daylight => Tokens {
                 bg: 0xf3f4f8ff,
