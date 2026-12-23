@@ -1,0 +1,1 @@
+ACTION=="add|bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", DRIVER=="cdc_mbim|qmi_wwan", RUN+="/bin/sh -c '/usr/local/bin/mio-modem-off /sys%p >/dev/kmsg'"
