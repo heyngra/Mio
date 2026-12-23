@@ -1,0 +1,16 @@
+#!/bin/sh
+usb=$(dirname "$1")
+[ -r "$usb/idVendor" ] || exit 0
+id="$(cat "$usb/idVendor"):$(cat "$usb/idProduct")"
+removable=$(cat "$usb/removable" 2>/dev/null || echo unknown)
+say() { echo "mio: modem $id $*"; }
+
+if [ "$removable" != fixed ]; then
+	say "left on, port is $removable"
+elif [ ! -w "$usb/port/disable" ]; then
+	say "left on, port cannot be switched off"
+elif echo 1 >"$usb/port/disable"; then
+	say "switched off"
+else
+	say "left on, switching off failed"
+fi
