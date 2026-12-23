@@ -69,6 +69,7 @@ export component ThemeCards inherits Rectangle {
         }
     }
     height: 163.3px;
+    private property <length> card-w: min(144px, (root.width - (root.swatches.length - 1) * 16px) / max(1, root.swatches.length));
     FocusRing {
         active: root.focused;
         radius: 16px;
@@ -89,12 +90,14 @@ export component ThemeCards inherits Rectangle {
         spacing: 16px;
         alignment: start;
         for s[i] in root.swatches: Rectangle {
-            min-width: 144px;
-            max-width: 144px;
+            min-width: root.card-w;
+            max-width: root.card-w;
             height: parent.height;
             VerticalLayout {
                 spacing: 8px;
+                alignment: start;
                 Swatch {
+                    w: root.card-w;
                     data: s;
                     selected: s.on;
                     clicked => {

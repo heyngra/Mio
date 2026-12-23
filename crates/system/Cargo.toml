@@ -25,6 +25,7 @@ libc.workspace = true
 pipewire = "0.10"
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 async-io = "2.6"
+drm = "0.14.1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_SystemInformation"] }

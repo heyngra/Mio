@@ -4187,6 +4187,7 @@ dependencies = [
  "anyhow",
  "async-io",
  "base64",
+ "drm",
  "jiff 1.1.1",
  "libc",
  "mio-helper",

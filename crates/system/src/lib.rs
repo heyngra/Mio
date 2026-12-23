@@ -17,6 +17,7 @@ mod net;
 #[cfg(target_os = "linux")]
 mod netlink;
 pub mod pad;
+mod panel;
 mod power;
 pub mod pppoe;
 pub mod privileged;
@@ -36,6 +37,7 @@ pub use keyboard::{LAYOUTS, Layout, current_layout, request_layout};
 #[cfg(target_os = "linux")]
 pub use net::RouteWatcher;
 pub use net::{ppp_up, routed, wired_iface, wired_present, wired_up};
+pub use panel::oled_panel;
 pub use power::{Inhibit, Inhibitor, Power, SleepLock, inhibit, power, watch_sleep};
 pub use touchpad::set_natural_scroll;
 
