@@ -251,7 +251,7 @@ impl HomeState {
                         meta: fmt::left(left),
                         sub: String::new(),
                         on_art,
-                        progress: (r.duration > 0.0).then(|| (r.position / r.duration) as f32),
+                        progress: (r.duration > 0.0).then_some((r.position / r.duration) as f32),
                         art: title,
                         ..Card::default()
                     };
