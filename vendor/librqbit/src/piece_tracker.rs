@@ -150,6 +150,7 @@ impl PieceTracker {
         // First check priority pieces that aren't already downloaded or in-flight
         for piece in &mut req.priority_pieces {
             if !self.chunks.is_piece_have(piece)
+                && !self.chunks.is_piece_being_checked(piece)
                 && !self.inflight.contains_key(&piece)
                 && (req.peer_has_piece)(piece)
             {
@@ -246,6 +247,7 @@ impl PieceTracker {
 
     /// Mark piece as downloaded after successful hash verification.
     pub fn mark_piece_hash_ok(&mut self, piece: ValidPieceIndex) {
+        self.inflight.remove(&piece);
         self.chunks.mark_piece_downloaded(piece);
     }
 
@@ -815,5 +817,47 @@ mod tests {
             }
             _ => panic!("Expected Stolen, got {:?}", result),
         }
+    }
+
+    #[test]
+    fn test_piece_being_checked_is_not_handed_out_again() {
+        let mut tracker = PieceTracker::new(make_test_chunk_tracker(1));
+        let file_infos = make_test_file_infos(1);
+        let file_priorities = make_default_file_priorities(&file_infos);
+        let streamed = tracker
+            .chunks()
+            .get_lengths()
+            .validate_piece_index(0)
+            .unwrap();
+        let acquire = |tracker: &mut PieceTracker, n: u8| {
+            tracker.acquire_piece(AcquireRequest {
+                peer: peer(n),
+                peer_avg_time: Some(Duration::ZERO),
+                priority_pieces: std::iter::once(streamed),
+                file_priorities: &file_priorities,
+                file_infos: &file_infos,
+                peer_has_piece: |_| true,
+                can_steal: |_| true,
+            })
+        };
+        assert!(matches!(
+            acquire(&mut tracker, 1),
+            AcquireResult::Reserved(_)
+        ));
+        let data = vec![0u8; 16384];
+        let done = tracker.mark_chunk_downloaded(&Piece::from_data(0, 0, &data[..]));
+        assert!(matches!(done, Some(ChunkMarkingResult::Completed)));
+        tracker.take_inflight(streamed);
+
+        assert!(matches!(
+            acquire(&mut tracker, 2),
+            AcquireResult::NoneAvailable
+        ));
+        tracker.mark_piece_hash_ok(streamed);
+        assert_eq!(tracker.inflight_count(), 0);
+        assert!(matches!(
+            acquire(&mut tracker, 3),
+            AcquireResult::NoneAvailable
+        ));
     }
 }

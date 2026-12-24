@@ -252,6 +252,15 @@ impl ChunkTracker {
         self.have.as_slice()[id.get() as usize]
     }
 
+    /// All chunks arrived, but the hash check has not finished yet.
+    pub(crate) fn is_piece_being_checked(&self, id: ValidPieceIndex) -> bool {
+        !self.is_piece_have(id)
+            && self
+                .chunk_status
+                .get(self.lengths.chunk_range(id))
+                .is_some_and(|chunks| chunks.all())
+    }
+
     pub fn mark_piece_broken_if_not_have(&mut self, index: ValidPieceIndex) {
         if self
             .have
