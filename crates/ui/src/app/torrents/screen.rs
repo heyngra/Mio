@@ -193,6 +193,10 @@ impl App {
         let mut stats = engine.stats();
         if self.torrents.paused {
             stats.state = State::Paused;
+            stats.down_bps = 0;
+            stats.up_bps = 0;
+            stats.peers = 0;
+            stats.seeds = 0;
         }
         self.torrents.samples.push_back(stats.down_bps);
         while self.torrents.samples.len() > SAMPLES {
