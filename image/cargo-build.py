@@ -3,8 +3,10 @@
 
 Each distinct set of ARGS records the units it used in TARGET/.mio-keep. After a
 successful build, every hashed entry in deps/, build/, .fingerprint/ and examples/
-that no record from the last KEEP_DAYS names is removed, along with orphaned
-uplifted files and incremental/. Usage: cargo-build.py --release -p mio-os"""
+(both legacy <name>-<16hex> and Cargo's build/<crate>/<16hex>/ layout) that no
+record from the last KEEP_DAYS names is removed, along with orphaned uplifted
+files and incremental/. Usage: cargo-build.py --release -p mio-os
+Pass --prune-only to prune stale entries without running cargo build."""
 import fcntl
 import hashlib
 import json
@@ -17,12 +19,17 @@ import time
 
 KEEP_DAYS = 14
 HASHED = re.compile(r"^.+?-([0-9a-f]{16})(\..*)?$")
-SUBDIRS = ("deps", "build", ".fingerprint", "examples")
+BARE_HASH = re.compile(r"^[0-9a-f]{16}$")
+LEGACY_SUBDIRS = ("deps", ".fingerprint", "examples")
 
 
-def hash_of(name):
+def hash_of(name, *, allow_bare=False):
     m = HASHED.match(name)
-    return m.group(1) if m else None
+    if m:
+        return m.group(1)
+    if allow_bare and BARE_HASH.match(name):
+        return name
+    return None
 
 
 def build(target, args):
@@ -43,11 +50,16 @@ def build(target, args):
         else:
             continue
         for path in filter(None, found):
-            parts = [hash_of(p) for p in os.path.relpath(path, target).split(os.sep)]
+            rel = os.path.relpath(path, target)
+            segs = rel.split(os.sep)
+            parts = [
+                hash_of(p, allow_bare=(i >= 2 and segs[i - 2] == "build"))
+                for i, p in enumerate(segs)
+            ]
             if any(parts):
                 hashes.update(filter(None, parts))
                 continue
-            paths.add(os.path.relpath(path, target))
+            paths.add(rel)
     code = proc.wait()
     inodes = {}
     for rel in paths:
@@ -57,18 +69,37 @@ def build(target, args):
     return code, hashes, paths
 
 
+def index_profile_inodes(profile_dir):
+    table = {}
+    deps = os.path.join(profile_dir, "deps")
+    if os.path.isdir(deps):
+        for entry in os.scandir(deps):
+            h = hash_of(entry.name)
+            if h and entry.is_file(follow_symlinks=False):
+                table[entry.inode()] = h
+    build_dir = os.path.join(profile_dir, "build")
+    if os.path.isdir(build_dir):
+        for crate in os.scandir(build_dir):
+            if not crate.is_dir(follow_symlinks=False) or hash_of(crate.name):
+                continue
+            for unit in os.scandir(crate.path):
+                if not unit.is_dir(follow_symlinks=False) or not BARE_HASH.match(unit.name):
+                    continue
+                out_dir = os.path.join(unit.path, "out")
+                if not os.path.isdir(out_dir):
+                    continue
+                for entry in os.scandir(out_dir):
+                    if entry.is_file(follow_symlinks=False):
+                        table[entry.inode()] = unit.name
+    return table
+
+
 def uplift_source(path, inodes):
-    deps = os.path.join(os.path.dirname(path), "deps")
-    if deps not in inodes:
-        table = {}
-        if os.path.isdir(deps):
-            for entry in os.scandir(deps):
-                h = hash_of(entry.name)
-                if h and entry.is_file(follow_symlinks=False):
-                    table[entry.inode()] = h
-        inodes[deps] = table
+    profile_dir = os.path.dirname(path)
+    if profile_dir not in inodes:
+        inodes[profile_dir] = index_profile_inodes(profile_dir)
     try:
-        return inodes[deps].get(os.stat(path).st_ino)
+        return inodes[profile_dir].get(os.stat(path).st_ino)
     except OSError:
         return None
 
@@ -137,13 +168,20 @@ def prune_profile(target, profile, hashes, paths):
             lock.close()
 
 
+def is_profile_dir(path):
+    return any(
+        os.path.isdir(os.path.join(path, marker))
+        for marker in (".fingerprint", "deps", "build")
+    )
+
+
 def prune_locked(base, profile, hashes, paths):
     removed = freed = 0
     incremental = os.path.join(base, "incremental")
     if os.path.isdir(incremental) and os.listdir(incremental):
         freed += remove(incremental)
         removed += 1
-    for sub in SUBDIRS:
+    for sub in LEGACY_SUBDIRS:
         folder = os.path.join(base, sub)
         if not os.path.isdir(folder):
             continue
@@ -152,6 +190,24 @@ def prune_locked(base, profile, hashes, paths):
             if h and h not in hashes:
                 freed += remove(entry.path)
                 removed += 1
+    build_dir = os.path.join(base, "build")
+    if os.path.isdir(build_dir):
+        for entry in os.scandir(build_dir):
+            h = hash_of(entry.name)
+            if h:
+                if h not in hashes:
+                    freed += remove(entry.path)
+                    removed += 1
+            elif entry.is_dir(follow_symlinks=False):
+                for unit in os.scandir(entry.path):
+                    if BARE_HASH.match(unit.name) and unit.name not in hashes:
+                        freed += remove(unit.path)
+                        removed += 1
+                try:
+                    if not any(os.scandir(entry.path)):
+                        os.rmdir(entry.path)
+                except OSError:
+                    pass
     stems = {os.path.splitext(p)[0] for p in paths}
     for entry in os.scandir(base):
         if entry.name.startswith(".") or not entry.is_file(follow_symlinks=False):
@@ -165,6 +221,21 @@ def prune_locked(base, profile, hashes, paths):
     return removed, freed
 
 
+def prune_target(target, keep_dir):
+    kept_hashes, kept_paths = records(keep_dir)
+    removed = freed = 0
+    for entry in os.scandir(target):
+        if entry.name.startswith(".") or not entry.is_dir(follow_symlinks=False):
+            continue
+        if is_profile_dir(entry.path):
+            r, f = prune_profile(target, entry.name, kept_hashes, kept_paths)
+            removed += r
+            freed += f
+    if removed:
+        print(f"cargo-build: pruned {removed} stale entries, {freed >> 20} MiB", file=sys.stderr)
+    return removed, freed
+
+
 def main():
     target = os.environ.get("CARGO_TARGET_DIR")
     if not target:
@@ -172,6 +243,13 @@ def main():
     target = os.path.abspath(target)
     args = sys.argv[1:]
     keep_dir = os.path.join(target, ".mio-keep")
+    if args == ["--prune-only"]:
+        if not os.path.isdir(keep_dir):
+            return 0
+        with open(os.path.join(keep_dir, ".lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            prune_target(target, keep_dir)
+        return 0
     os.makedirs(keep_dir, exist_ok=True)
     with open(os.path.join(keep_dir, ".lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -183,15 +261,7 @@ def main():
         with open(tmp, "w") as f:
             json.dump({"args": args, "hashes": sorted(hashes), "paths": sorted(paths)}, f)
         os.replace(tmp, os.path.join(keep_dir, f"{key}.json"))
-        kept_hashes, kept_paths = records(keep_dir)
-        removed = freed = 0
-        for entry in os.scandir(target):
-            if entry.is_dir() and os.path.isdir(os.path.join(entry.path, ".fingerprint")):
-                r, f = prune_profile(target, entry.name, kept_hashes, kept_paths)
-                removed += r
-                freed += f
-        if removed:
-            print(f"cargo-build: pruned {removed} stale entries, {freed >> 20} MiB", file=sys.stderr)
+        prune_target(target, keep_dir)
     return 0
 
 
