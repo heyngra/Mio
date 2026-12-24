@@ -208,6 +208,9 @@ impl App {
                     "magnet",
                     "Could not start this torrent",
                 ));
+                if self.parked() && self.torrent_playing() {
+                    self.stop();
+                }
                 return;
             }
         };
@@ -351,6 +354,9 @@ impl App {
     }
 
     pub(crate) fn torrent_stop(&mut self) {
+        if self.torrent_playing() {
+            self.stop();
+        }
         if let Some(engine) = &self.torrents.engine {
             engine.stop();
         }

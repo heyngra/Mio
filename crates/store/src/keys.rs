@@ -79,6 +79,11 @@ impl AliasStore {
         Ok(Some(moved))
     }
 
+    pub fn same(&self, a: &MediaKey, b: &MediaKey) -> bool {
+        let mapping = self.mapping();
+        a == b || mapping.episode_key(a) == mapping.episode_key(b)
+    }
+
     fn mapping(&self) -> RwLockReadGuard<'_, Aliases> {
         self.aliases.read().unwrap_or_else(|p| p.into_inner())
     }

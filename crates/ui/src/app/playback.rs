@@ -1,9 +1,13 @@
 use super::*;
-use crate::overlays::{Kind, Modal};
+use crate::overlays::{Kind, Modal, Toast};
 use crate::tracks::{language, mpv_languages, track_in};
+use mio_core::resume::{ResumeState, classify};
 use mio_ui_state::prefs::OpenEpisode;
 
 const RESUME_MODAL: &str = "resume";
+pub(super) const PAUSED_VIDEO: &str = "paused-video";
+const PAUSED_TOAST: Duration = Duration::from_secs(10);
+const HELD_FOR: Duration = Duration::from_secs(30 * 60);
 
 impl super::PlayerLive {
     pub(super) fn start_thumbnails(&self) -> Option<&mio_player::Thumbnailer> {
@@ -25,6 +29,9 @@ impl App {
     pub(super) fn start(&mut self, path: PathBuf, series: Option<usize>) {
         self.files.clear_pending_details();
         let key = MediaKey(path.to_string_lossy().into_owned());
+        if self.reopen_paused(&key) {
+            return;
+        }
         if key.parse_torrent().is_some() || key.parse_al().is_some() {
             self.torrent_resume_key(&key);
             return;
@@ -39,6 +46,7 @@ impl App {
     pub(super) fn begin(&mut self, what: Playable, series: Option<usize>) {
         self.hero_timer.stop();
         self.save_progress(false);
+        self.release_hold();
         let (path, stream) = match what {
             Playable::File(path) => (path, None),
             Playable::Stream(spec) => (PathBuf::from(&spec.title), Some(spec)),
@@ -237,7 +245,7 @@ impl App {
     pub(super) fn stop(&mut self) {
         self.torrents.cancel_pending();
         self.second.stay = false;
-        let to = if self.split() && self.screen != Screen::Player {
+        let to = if self.screen != Screen::Player {
             self.screen
         } else {
             self.view.back_to
@@ -251,17 +259,139 @@ impl App {
         self.live.playing.is_some() && self.screen != Screen::Player && !self.split()
     }
 
-    pub(super) fn end_parked_playback(&mut self) {
-        let keeps = self.rail_item() == crate::RailItem::Settings
-            || self.screen == Screen::Browser
-                && self
-                    .browser
-                    .as_ref()
-                    .is_some_and(|b| b.mode != BrowseMode::Play);
-        if self.parked() && !keeps {
+    pub(super) fn hold_left_playback(&mut self) {
+        if self.rail_item() != crate::RailItem::Settings {
+            self.live.under_settings = false;
+        }
+        if self.parked() && !self.live.held {
+            self.park(self.screen);
+        }
+    }
+
+    pub(super) fn leave_player(&mut self) {
+        if !self.can_hold() {
+            self.stop();
+            return;
+        }
+        self.torrents.cancel_pending();
+        self.second.stay = false;
+        self.upnext_reset(true);
+        self.view.next.stop();
+        self.clear_sleep();
+        self.park(self.view.back_to);
+        self.show_ask();
+        self.show_undo();
+        self.sync_status();
+        self.refresh_after_playback();
+        self.show_screen();
+    }
+
+    fn can_hold(&self) -> bool {
+        let state = &self.live.state;
+        let progress = Progress {
+            position: self.player.position().unwrap_or(0.0),
+            duration: state.duration,
+        };
+        self.live.playing.is_some()
+            && !self.stick_back_waiting
+            && state.loaded
+            && !state.ended
+            && state.error.is_none()
+            && !matches!(classify(Some(progress)), ResumeState::Watched)
+    }
+
+    fn hold(&mut self) {
+        self.live.held = true;
+        self.live
+            .held_timer
+            .start(TimerMode::SingleShot, HELD_FOR, || {
+                with_app(App::hold_expired);
+            });
+        let Some(playing) = &self.live.playing else {
+            return;
+        };
+        let (title, label) = playing.header.clone();
+        let at = fmt::time(self.player.position().unwrap_or(0.0));
+        let body = if label.is_empty() {
+            format!("Paused at {at}")
+        } else {
+            format!("{label}, paused at {at}")
+        };
+        let on_page = self.screen == Screen::Torrents && playing.stream;
+        let now = Instant::now();
+        self.overlays.remove_toast(PAUSED_VIDEO, now);
+        self.overlays.toast(
+            Toast::new(Kind::Info, "pause", title)
+                .body(body)
+                .action("Resume", Action::ResumePaused)
+                .lasting(PAUSED_TOAST)
+                .logged()
+                .key(PAUSED_VIDEO),
+            now,
+            on_page,
+        );
+        self.sync_overlays();
+    }
+
+    fn release_hold(&mut self) {
+        self.live.held = false;
+        self.live.held_timer.stop();
+        if self.overlays.remove_toast(PAUSED_VIDEO, Instant::now()) {
+            self.sync_overlays();
+            self.sync_sheet();
+        }
+    }
+
+    fn hold_expired(&mut self) {
+        if self.parked() {
             self.end_playback(self.screen);
+            self.show_screen();
             self.restart_for_stick();
         }
+    }
+
+    pub(super) fn resume_paused(&mut self) {
+        if !self.parked() {
+            if self.split() && self.live.playing.is_some() {
+                self.release_hold();
+                self.player.set_pause(false);
+            }
+            return;
+        }
+        if self.rail_item() != crate::RailItem::Settings {
+            self.view.back_to = self.screen;
+        }
+        self.torrents.cancel_pending();
+        self.unpark();
+        self.player.set_pause(false);
+    }
+
+    fn paused_is(&self, key: &MediaKey) -> bool {
+        self.parked()
+            && self
+                .live
+                .playing
+                .as_ref()
+                .is_some_and(|p| self.aliases.same(&p.key, key))
+    }
+
+    pub(super) fn close_paused(&mut self, key: &MediaKey) {
+        if self.paused_is(key) {
+            self.end_playback(self.screen);
+        }
+    }
+
+    pub(super) fn reopen_paused(&mut self, key: &MediaKey) -> bool {
+        if !self.paused_is(key) || self.prefs.open_episode == OpenEpisode::Start {
+            return false;
+        }
+        let ask = self.prefs.open_episode == OpenEpisode::Ask;
+        self.resume_paused();
+        if ask {
+            self.player.set_pause(true);
+            self.ask_resume(self.player.position().unwrap_or(0.0));
+        }
+        true
     }
 
     pub(super) fn park(&mut self, to: Screen) {
@@ -281,14 +411,18 @@ impl App {
         }
         self.sync_menu();
         self.retime();
+        self.hold();
     }
 
     pub(super) fn unpark(&mut self) {
+        self.release_hold();
+        self.live.under_settings = false;
         self.screen = Screen::Player;
         self.sync_surfaces();
         self.sync_status();
         self.show_screen();
         self.poke_overlay(true);
+        self.retime();
     }
 
     pub(super) fn end_playback(&mut self, to: Screen) {
@@ -302,6 +436,7 @@ impl App {
             );
         }
         self.player.stop();
+        self.release_hold();
         if self.overlays.close_modal(RESUME_MODAL) {
             self.sync_overlays();
         }
@@ -359,6 +494,9 @@ impl App {
     }
 
     pub(super) fn save_progress(&mut self, ended: bool) {
+        if self.live.held && self.parked() {
+            return;
+        }
         let Some(playing) = &mut self.live.playing else {
             return;
         };

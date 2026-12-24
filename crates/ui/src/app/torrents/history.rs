@@ -89,7 +89,9 @@ impl App {
             .filter(|e| Some(&e.hash) != open_hash.as_ref())
             .nth(index)
             .cloned();
-        if let Some(entry) = entry {
+        if let Some(entry) = entry
+            && !self.reopen_paused(&MediaKey(entry.episode.clone()))
+        {
             self.torrent_reopen(&entry, None);
         }
     }

@@ -194,6 +194,11 @@ impl App {
         let (path, series, record) = (menu.path.clone(), menu.series, menu.record.clone());
         self.close_card_menu();
         let now = mio_util::time::unix_now();
+        if matches!(item, Item::StartOver | Item::Watched | Item::Remove)
+            && let Some(r) = &record
+        {
+            self.close_paused(&r.key);
+        }
         let action = match item {
             Item::Play => Some(Action::Play { path, series }),
             Item::StartOver => {

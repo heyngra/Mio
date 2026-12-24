@@ -122,6 +122,7 @@ export component AppWindow inherits Window {
     callback toast-action(int);
     callback toast-dismiss(int);
     callback note-dismiss(int);
+    callback note-action(int);
     callback modal-choice(int);
 
     in property <string> list-title;
@@ -592,6 +593,9 @@ export component AppWindow inherits Window {
                     }
                     dismiss-toast(id) => {
                         root.note-dismiss(id);
+                    }
+                    toast-action(id) => {
+                        root.note-action(id);
                     }
                 }
                 if Overlay.open == OverlayKind.sound: Mixer {

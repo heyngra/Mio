@@ -379,6 +379,9 @@ struct PlayerLive {
     display_hz: Arc<AtomicU64>,
     tune: crate::tune::Tune,
     playing: Option<Playing>,
+    held: bool,
+    under_settings: bool,
+    held_timer: Timer,
     thumbs: std::cell::OnceCell<Option<mio_player::Thumbnailer>>,
     thumb_cache: crate::thumbs::NearCache<slint::Image>,
     tick_timer: Timer,
@@ -396,6 +399,9 @@ impl PlayerLive {
             display_hz,
             tune,
             playing: None,
+            held: false,
+            under_settings: false,
+            held_timer: Timer::default(),
             thumbs: Default::default(),
             thumb_cache: crate::thumbs::NearCache::new(THUMBS_KEPT),
             tick_timer: Timer::default(),
@@ -1029,7 +1035,7 @@ impl App {
     }
 
     fn show_screen(&mut self) {
-        self.end_parked_playback();
+        self.hold_left_playback();
         self.sync_surfaces();
         self.bt_discovery();
         self.sync_hints();
@@ -1671,6 +1677,7 @@ impl App {
             Action::OpenSettings => {
                 if self.video_on_main() {
                     self.park(Screen::Settings);
+                    self.live.under_settings = true;
                 }
                 self.settings =
                     SettingsState::new(self.energy.backlight.is_some(), self.data.on_stick());
@@ -1735,7 +1742,7 @@ impl App {
             }
             Action::Back => match self.screen {
                 Screen::Player if self.split() => self.go_home(),
-                Screen::Player => self.stop(),
+                Screen::Player => self.leave_player(),
                 Screen::Browser
                     if self
                         .browser
@@ -1773,7 +1780,7 @@ impl App {
                 }
                 Screen::Series | Screen::Preview => self.detail_back(),
                 Screen::Shows => self.leave_shows(),
-                Screen::Settings if self.parked() => self.unpark(),
+                Screen::Settings if self.parked() && self.live.under_settings => self.unpark(),
                 Screen::Library
                 | Screen::Browser
                 | Screen::Settings
@@ -1804,7 +1811,11 @@ impl App {
                 show,
                 episode,
                 auto,
-            } => self.open_find(show, episode, auto),
+            } => {
+                if !self.reopen_paused(&MediaKey::al(show, episode)) {
+                    self.open_find(show, episode, auto);
+                }
+            }
             Action::PickTorrent(path) => self.torrent_file_picked(path),
             Action::PlayTorrent(path) => self.play_torrent_file(path),
             Action::PickKey(path) => self.share_key_picked(path),
@@ -1820,6 +1831,7 @@ impl App {
             Action::UndoDeleteShow => self.undo_delete_streamed(),
             Action::UndoHideShow => self.undo_hide_series(),
             Action::ResumeHere => self.player.set_pause(false),
+            Action::ResumePaused => self.resume_paused(),
             Action::StartOver => {
                 self.player.seek_absolute(0.0);
                 self.player.set_pause(false);
@@ -1849,6 +1861,7 @@ impl App {
             | Action::UndoDeleteShow
             | Action::UndoHideShow
             | Action::ResumeHere
+            | Action::ResumePaused
             | Action::StartOver
             | Action::EjectStick
             | Action::VentoySetup

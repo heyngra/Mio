@@ -83,6 +83,7 @@ pub enum Action {
     UndoDeleteShow,
     UndoHideShow,
     ResumeHere,
+    ResumePaused,
     StartOver,
     SelectLayout(&'static str),
     EjectStick,

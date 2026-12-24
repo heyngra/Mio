@@ -1,8 +1,9 @@
 use std::time::{Duration, Instant};
 
 use mio_system::Power;
-use slint::{ComponentHandle, Image, ModelRc, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 
+use super::playback::PAUSED_VIDEO;
 use super::{App, post, with_app};
 use crate::calendar;
 use crate::grid::rows_step;
@@ -27,6 +28,7 @@ const SLEEP: i32 = 103;
 const RESTART: i32 = 104;
 const POWER_OFF: i32 = 105;
 const CLEAR_NOTES: i32 = 106;
+const RESUME_NOTE: i32 = 107;
 
 const BT_DEVICES: i32 = 3;
 
@@ -144,7 +146,18 @@ impl App {
         if !self.overlays.notes().is_empty() {
             rows.push(vec![CLEAR_NOTES]);
         }
+        if self.paused_note().is_some() {
+            rows.push(vec![RESUME_NOTE]);
+        }
         rows
+    }
+
+    fn paused_note(&self) -> Option<u32> {
+        self.overlays
+            .notes()
+            .iter()
+            .find(|n| n.toast.key == Some(PAUSED_VIDEO))
+            .map(|n| n.id)
     }
 
     fn quick_stops(&self) -> Vec<i32> {
@@ -291,7 +304,12 @@ impl App {
                 } else {
                     n.toast.body.clone().into()
                 },
-                action: Default::default(),
+                action: n
+                    .toast
+                    .action
+                    .as_ref()
+                    .filter(|_| n.toast.key == Some(PAUSED_VIDEO))
+                    .map_or_else(SharedString::new, |(label, _)| label.clone().into()),
                 dismiss: Default::default(),
             })
             .collect();
@@ -484,6 +502,11 @@ impl App {
             SLEEP => self.power(Power::Suspend),
             RESTART => self.power(Power::Reboot),
             POWER_OFF => self.power(Power::Off),
+            RESUME_NOTE => {
+                if let Some(id) = self.paused_note() {
+                    self.note_action(id as i32);
+                }
+            }
             CLEAR_NOTES => {
                 self.overlays.forget_notes();
                 self.modals.sheet_focus = self.quick_stops().len() - 1;
@@ -571,6 +594,13 @@ impl App {
     fn clear_toasts(&mut self) {
         self.overlays.forget_notes();
         self.sync_sheet();
+    }
+
+    fn note_action(&mut self, id: i32) {
+        if let Some(action) = self.overlays.note_action(id as u32) {
+            self.close_sheet();
+            self.handle(action);
+        }
     }
 
     fn note_dismiss(&mut self, id: i32) {
@@ -727,6 +757,9 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     });
     g.on_clear_all(|| {
         with_app(App::clear_toasts);
+    });
+    ui.on_note_action(|id| {
+        with_app(move |a| a.note_action(id));
     });
     ui.on_note_dismiss(|id| {
         with_app(move |a| a.note_dismiss(id));

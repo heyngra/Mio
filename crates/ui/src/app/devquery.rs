@@ -46,6 +46,7 @@ impl App {
                 "position": self.player.position(),
                 "duration": st.duration,
                 "paused": st.paused,
+                "in_background": self.parked(),
                 "buffering": st.buffering,
                 "error": st.error,
                 "audio_id": st.audio_id,
@@ -82,6 +83,7 @@ impl App {
                 return json!({ "error": "nothing is playing" });
             }
             "pause" => self.player.set_pause(true),
+            "resume" | "toggle" if self.parked() => self.resume_paused(),
             "resume" => self.player.set_pause(false),
             "toggle" => {
                 let paused = self.live.state.paused;
