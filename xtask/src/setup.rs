@@ -101,6 +101,7 @@ pub fn ensure_build_host() -> Result<(), String> {
                 ));
             }
         }
+        ensure_wsl_sparse(&name);
         distro_packages(&name)
     } else if uses_container() {
         ensure_container_image().map(|_| ())
@@ -149,6 +150,7 @@ pub fn ensure_container_image() -> Result<(String, String), String> {
         .output()
         .is_ok_and(|out| out.status.success());
     if exists {
+        prune_stale_builder_images(&rt, &tag);
         return Ok((rt, tag));
     }
     let ctx = root().join(".local/builder");
@@ -164,8 +166,62 @@ pub fn ensure_container_image() -> Result<(String, String), String> {
     )
     .map_err(|e| format!("cannot write packages.txt: {e}"))?;
     println!("building Debian 13 builder container '{tag}' with {rt} (cached for future runs)");
-    run(Command::new(&rt).args(["build", "-t", &tag]).arg(&ctx))?;
+    let res = run(Command::new(&rt).args(["build", "-t", &tag]).arg(&ctx));
+    let _ = fs::remove_dir_all(&ctx);
+    res?;
+    prune_stale_builder_images(&rt, &tag);
+    prune_container_build_cache(&rt);
     Ok((rt, tag))
+}
+
+fn stale_builder_tags(list_output: &str, keep_tag: &str) -> Vec<String> {
+    list_output
+        .lines()
+        .map(str::trim)
+        .filter(|line| {
+            line.starts_with("mio-builder:") && !line.ends_with(":<none>") && *line != keep_tag
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+pub(crate) fn prune_stale_builder_images(rt: &str, keep_tag: &str) {
+    let Ok(out) = Command::new(rt)
+        .args([
+            "images",
+            "--format",
+            "{{.Repository}}:{{.Tag}}",
+            "--filter",
+            "reference=mio-builder",
+        ])
+        .output()
+    else {
+        return;
+    };
+    if !out.status.success() {
+        return;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    for stale in stale_builder_tags(&text, keep_tag) {
+        println!("removing stale builder image {stale}");
+        let _ = Command::new(rt).args(["rmi", &stale]).status();
+    }
+}
+
+pub(crate) fn prune_container_build_cache(rt: &str) {
+    let _ = Command::new(rt)
+        .args(["builder", "prune", "-f", "--filter", "until=168h"])
+        .output();
+}
+
+pub(crate) fn prune_docker_if_available() {
+    let Some(rt) = container_runtime() else {
+        return;
+    };
+    if let Ok(tag) = builder_image_tag() {
+        prune_stale_builder_images(&rt, &tag);
+    }
+    prune_container_build_cache(&rt);
 }
 
 fn builder_image_tag() -> Result<String, String> {
@@ -467,7 +523,7 @@ fn decode_wsl_output(bytes: &[u8]) -> String {
     }
 }
 
-fn distro_exists(name: &str) -> bool {
+pub(crate) fn distro_exists(name: &str) -> bool {
     let Ok(out) = Command::new("wsl")
         .args(["--list", "--all", "--quiet"])
         .output()
@@ -530,14 +586,85 @@ fn install_distro(name: &str) -> Result<(), String> {
     ]))
 }
 
+#[cfg(windows)]
+fn is_sparse_file(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_SPARSE_FILE: u32 = 0x200;
+    fs::metadata(path).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_SPARSE_FILE != 0)
+}
+
+#[cfg(not(windows))]
+fn is_sparse_file(_path: &Path) -> bool {
+    true
+}
+
+pub(crate) fn ensure_wsl_sparse(name: &str) {
+    if !cfg!(windows) {
+        return;
+    }
+    let vhdx = wsl_location().join("ext4.vhdx");
+    if !vhdx.is_file() || is_sparse_file(&vhdx) {
+        return;
+    }
+    println!("enabling sparse VHDX on WSL distro '{name}' so freed space is reclaimed");
+    let _ = Command::new("wsl").args(["--terminate", name]).output();
+    match Command::new("wsl")
+        .args(["--manage", name, "--set-sparse", "true", "--allow-unsafe"])
+        .output()
+    {
+        Ok(out) if out.status.success() => {}
+        Ok(out) => {
+            let combined = format!(
+                "{}\n{}",
+                decode_wsl_output(&out.stdout),
+                decode_wsl_output(&out.stderr)
+            );
+            if combined.contains("ERROR_SHARING_VIOLATION") {
+                eprintln!(
+                    "note: could not enable sparse VHDX on '{name}' while WSL holds the disk; \
+                     run `wsl --shutdown` and `cargo x clean` to enable it"
+                );
+            } else {
+                eprintln!(
+                    "note: could not enable sparse VHDX on '{name}': {}",
+                    combined.trim()
+                );
+            }
+        }
+        Err(e) => eprintln!("note: could not run wsl --manage: {e}"),
+    }
+}
+
+pub(crate) const LINUX_HOUSEKEEPING_SCRIPT: &str = r#"
+mkdir -p /etc/systemd/journald.conf.d /var/tmp/mio-build
+if [ ! -f /etc/systemd/journald.conf.d/mio-size.conf ]; then
+    printf '[Journal]\nSystemMaxUse=50M\n' > /etc/systemd/journald.conf.d/mio-size.conf
+fi
+apt-get clean >/dev/null 2>&1 || true
+journalctl --vacuum-size=50M >/dev/null 2>&1 || true
+rm -rf -- /var/tmp/mio-build/ffmpeg-build/src /var/tmp/mio-build/ffmpeg-build/dl \
+    /var/tmp/mio-build/cage-build /var/tmp/mio-build/dislocker-build \
+    /var/tmp/mio-build/esp-tree /var/tmp/mio-build/test-overlay
+rm -f -- /var/tmp/mio-build/ffmpeg-build/*.deb /var/tmp/mio-build/ffmpeg-build/*.buildinfo \
+    /var/tmp/mio-build/ffmpeg-build/*.changes /var/tmp/mio-build/esp.img \
+    /var/tmp/mio-build/root.sfs /var/tmp/mio-build/initrd-test.img
+find /var/tmp/mio-build -maxdepth 1 -name 'candidate-*' -mtime +7 -exec rm -rf -- {} + 2>/dev/null || true
+fstrim / >/dev/null 2>&1 || true
+touch /var/tmp/mio-build/.last-clean
+"#;
+
 fn distro_packages(name: &str) -> Result<(), String> {
     let script = format!(
         "set -e; export DEBIAN_FRONTEND=noninteractive; missing=''; \
          for p in {pkgs}; do dpkg -s \"$p\" >/dev/null 2>&1 || missing=\"$missing $p\"; done; \
-         if [ -n \"$missing\" ]; then apt-get update; apt-get install -y $missing; fi; \
+         if [ -n \"$missing\" ]; then apt-get update; apt-get install -y $missing; apt-get clean; fi; \
          if [ ! -x \"$HOME/.cargo/bin/cargo\" ] && ! command -v cargo >/dev/null 2>&1; then \
-         curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; fi",
-        pkgs = BUILD_PACKAGES.join(" ")
+         curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; fi; \
+         if [ ! -f /var/tmp/mio-build/.last-clean ] || \
+            [ -n \"$(find /var/tmp/mio-build/.last-clean -mtime +0 2>/dev/null)\" ]; then \
+         {housekeeping}; fi",
+        pkgs = BUILD_PACKAGES.join(" "),
+        housekeeping = LINUX_HOUSEKEEPING_SCRIPT.trim(),
     );
     run(Command::new("wsl").args(["-d", name, "-u", "root", "--exec", "bash", "-c", &script]))
 }
@@ -794,7 +921,7 @@ mod tests {
 
     use super::{
         PackageManager, builder_image_tag, can_auto_reinstall_distro, decode_wsl_output,
-        has_command, is_missing_disk_error,
+        has_command, is_missing_disk_error, stale_builder_tags,
     };
 
     #[test]
@@ -872,5 +999,19 @@ mod tests {
         assert!(can_auto_reinstall_distro("mio-build", external_err, loc));
         assert!(can_auto_reinstall_distro("custom-mio", repo_err, loc));
         assert!(!can_auto_reinstall_distro("Ubuntu", external_err, loc));
+    }
+
+    #[test]
+    fn stale_builder_tags_filters_only_other_mio_builders() {
+        let list = "\
+mio-builder:111111111111
+mio-builder:222222222222
+debian:trixie
+mio-builder:<none>
+";
+        assert_eq!(
+            stale_builder_tags(list, "mio-builder:222222222222"),
+            vec!["mio-builder:111111111111".to_string()]
+        );
     }
 }

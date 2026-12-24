@@ -93,11 +93,9 @@ build_app() {
 echo "== 0/6 ffmpeg (Debian source, fewer external libraries)"
 WORK="$WORK/ffmpeg-build" bash "$HERE/ffmpeg/build.sh" "$WORK/ffmpeg-debs" "$([ "$FULL" = 1 ] && echo --force || true)"
 cp "$WORK/ffmpeg-debs/components.txt" "$HERE/ffmpeg/components.txt"
-if [ "${GITHUB_ACTIONS:-}" = true ]; then
-    rm -rf -- "${WORK:?}/ffmpeg-build/src" "$WORK/ffmpeg-build/dl"
-    rm -f -- "$WORK/ffmpeg-build/"*.deb "$WORK/ffmpeg-build/"*.buildinfo "$WORK/ffmpeg-build/"*.changes
-    apt-get clean
-fi
+rm -rf -- "${WORK:?}/ffmpeg-build/src" "$WORK/ffmpeg-build/dl"
+rm -f -- "$WORK/ffmpeg-build/"*.deb "$WORK/ffmpeg-build/"*.buildinfo "$WORK/ffmpeg-build/"*.changes
+apt-get clean
 
 QUICK=0
 if [ "$FULL" != 1 ] && [ "$(cat "$WORK/inputs.sha" 2>/dev/null)" = "$(inputs_hash)" ] \
@@ -128,9 +126,7 @@ else
     rm -rf "$WORK/cage-root" "$WORK/dislocker-root"
     WORK="$WORK/cage-build" sh "$REPO/cage-fork/build.sh" "$WORK/cage-root"
     WORK="$WORK/dislocker-build" sh "$REPO/dislocker/build.sh" "$WORK/dislocker-root"
-    if [ "${GITHUB_ACTIONS:-}" = true ]; then
-        rm -rf -- "$WORK/cage-build" "$WORK/dislocker-build"
-    fi
+    rm -rf -- "$WORK/cage-build" "$WORK/dislocker-build"
 
     echo "== 3/6 root tree (mkosi)"
     rm -rf "$WORK/mkosi.output" "$WORK/inputs.sha"
@@ -352,4 +348,7 @@ if [ "$WITH_TEST" = 1 ]; then
     make_disk "mio-$VERSION-test" "console=tty0 console=ttyS0,115200 audit=0 usb-storage.delay_use=0 mio.test=poweroff" \
         "mio.mode=player mio.player=test" 0 0 "" "$test_initrd"
 fi
+rm -rf -- "$WORK/esp-tree" "$WORK/test-overlay"
+rm -f -- "$WORK/esp.img" "$WORK/root.sfs" "$WORK/initrd-test.img"
+fstrim / >/dev/null 2>&1 || true
 echo "done: $OUT/mio-$VERSION.img"

@@ -130,6 +130,11 @@ const TASKS: &[Task] = &[
         run: setup::setup,
     },
     Task {
+        name: "clean",
+        help: "Prune stale build artifacts, apt/journal/Docker caches, and reclaim WSL disk space (keeps warm caches; pass --all to wipe build caches too)",
+        run: clean,
+    },
+    Task {
         name: "mockup-assets",
         help: "Fetch the mockup assets (Inter, Lucide, poster art) into .local/mockup-assets",
         run: setup::mockup_assets,
@@ -349,6 +354,40 @@ fn all(_: &[String]) -> Result<(), String> {
     test(&[])?;
     test_video(&[])?;
     image_test(&[])
+}
+
+fn clean(args: &[String]) -> Result<(), String> {
+    let mut wipe_all = false;
+    for arg in args {
+        match arg.as_str() {
+            "--all" => wipe_all = true,
+            other => return Err(format!("unknown argument '{other}' (expected --all)")),
+        }
+    }
+    setup::prune_docker_if_available();
+    let should_clean_linux = !cfg!(windows) || setup::distro_exists(&setup::distro());
+    if should_clean_linux {
+        let extra = if wipe_all {
+            "rm -rf -- /var/tmp/mio-build/target /var/tmp/mio-build/mkosi.cache /var/tmp/mio-build/mkosi.output /var/tmp/mio-build/out"
+        } else {
+            "CARGO_TARGET_DIR=/var/tmp/mio-build/target python3 image/cargo-build.py --prune-only"
+        };
+        linux_root(&format!(
+            "{extra}\n{}",
+            setup::LINUX_HOUSEKEEPING_SCRIPT.trim()
+        ))?;
+    }
+    if wipe_all {
+        if cfg!(windows) {
+            println!(
+                "note: run `cargo clean` separately to remove the Windows host target/ directory"
+            );
+        } else {
+            run(&mut cargo(&["clean"]))?;
+        }
+    }
+    println!("clean complete");
+    Ok(())
 }
 
 fn host_app() -> Result<(), String> {
