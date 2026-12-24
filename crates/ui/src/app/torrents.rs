@@ -13,8 +13,10 @@ use slint::VecModel;
 use crate::screen::Screen;
 
 mod add;
+mod focus;
 mod history;
 mod library;
+mod page;
 mod screen;
 mod stream;
 use self::add::FIELD;
@@ -86,7 +88,11 @@ pub(super) struct Torrents {
     paused: bool,
     pushed_speed: String,
     pieces: OnceCell<Rc<VecModel<i32>>>,
-    history_rows: Option<Vec<(String, String)>>,
+    rows: Vec<page::EpisodeRow>,
+    episodes_seen: usize,
+    history_seen: usize,
+    last_episode: Option<usize>,
+    last_recent: usize,
     stop: i32,
     pub(super) history: Vec<HistoryEntry>,
     pub(super) history_loaded: bool,
@@ -147,7 +153,11 @@ impl Torrents {
             paused: false,
             pushed_speed: String::new(),
             pieces: OnceCell::new(),
-            history_rows: None,
+            rows: Vec::new(),
+            episodes_seen: 0,
+            history_seen: 0,
+            last_episode: None,
+            last_recent: 0,
             stop: 0,
             history: Vec::new(),
             history_loaded: false,
@@ -261,7 +271,7 @@ mod tests {
     use mio_store::MemoryStore;
 
     use super::add::{CANCEL, FILE, PLAY, file_key, key_moves, move_focus, next_target};
-    use super::screen::{ago, chart_paths, ram_text};
+    use super::screen::{ago, buffered_text, chart_line};
     use super::stream::save_choice;
     use super::*;
     use crate::app::App;
@@ -419,20 +429,24 @@ mod tests {
     }
 
     #[test]
-    fn ram_text_uses_one_unit() {
-        assert_eq!(ram_text(1_288_490_189, 3_650_722_201), "1.2 / 3.4 GB RAM");
-        assert_eq!(ram_text(10 << 20, 96 << 20), "10.0 / 96.0 MB RAM");
+    fn the_buffer_reads_as_time_when_the_length_is_known() {
+        let text = |ahead, size, duration| {
+            let (a, b) = buffered_text(ahead, size, duration);
+            format!("{a}|{b}")
+        };
+        assert_eq!(text(300 << 20, 1200 << 20, 1440.0), "6 min|300.0 MB");
+        assert_eq!(text(10 << 20, 1200 << 20, 1440.0), "12 s|10.0 MB");
+        assert_eq!(text(10 << 20, 1200 << 20, 0.0), "10.0 MB|");
+        assert_eq!(text(2400 << 20, 1200 << 20, 1440.0), "24 min|2.3 GB");
     }
 
     #[test]
-    fn the_chart_is_a_line_and_an_area() {
+    fn the_chart_is_a_line() {
         let samples: VecDeque<u64> = (0..120).map(|i| (i % 7) * 1_000_000).collect();
-        let (line, area) = chart_paths(&samples);
+        let line = chart_line(&samples);
         assert!(line.starts_with("M ") && !line.ends_with(" Z"));
-        assert!(area.starts_with("M ") && area.ends_with(" Z"));
         assert_eq!(line.matches(" L ").count(), 120 - 1);
-        let (empty, _) = chart_paths(&VecDeque::new());
-        assert!(empty.contains("L "));
+        assert!(chart_line(&VecDeque::new()).contains("L "));
     }
 
     #[test]

@@ -531,6 +531,21 @@ pub(crate) fn wire(ui: &crate::AppWindow) {
     b.on_torrent_stop(|| {
         with_app(App::torrent_stop);
     });
+    b.on_torrent_search(|| {
+        with_app(|a| a.handle(crate::screen::Action::Search));
+    });
+    b.on_torrent_watch(|| {
+        with_app(App::torrent_watch);
+    });
+    b.on_torrent_play_episode(|i| {
+        with_app(move |a| a.torrent_play_row(i as usize));
+    });
+    b.on_torrent_episodes_seen(|i| {
+        super::super::post(move |a| a.torrent_rows_seen(Some(i as usize), None));
+    });
+    b.on_torrent_history_seen(|i| {
+        super::super::post(move |a| a.torrent_rows_seen(None, Some(i as usize)));
+    });
     b.on_torrent_resume(|i| {
         with_app(move |a| a.torrent_resume(i as usize));
     });

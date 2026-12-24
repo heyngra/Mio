@@ -68,6 +68,10 @@ pub struct Entry {
     pub wanted: Option<Want>,
     #[serde(default)]
     pub episodes: Vec<Played>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub release: String,
+    #[serde(default)]
+    pub videos: usize,
 }
 
 impl Entry {
@@ -156,6 +160,8 @@ fn read(store: &dyn Store) -> Vec<Entry> {
                     date: o.date,
                     wanted: None,
                     episodes: Vec::new(),
+                    release: String::new(),
+                    videos: 0,
                 })
                 .collect()
         })
@@ -374,6 +380,8 @@ mod tests {
             date,
             wanted: None,
             episodes: Vec::new(),
+            release: String::new(),
+            videos: 0,
         }
     }
 

@@ -1,165 +1,268 @@
-import { Theme } from "../theme.slint";
+import { ListView } from "std-widgets.slint";
+import { Theme, Focus } from "../theme.slint";
 import { Button } from "../components/button.slint";
 import { Tag } from "../components/tag.slint";
 import { Chip } from "../components/chip.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 import { FocusRing } from "../components/focus-ring.slint";
-import { HistoryData } from "../types.slint";
+import { HistoryData, TorrentEpisodeData } from "../types.slint";
 
-component Stat inherits HorizontalLayout {
-    in property <image> icon;
-    in property <color> tint: Theme.dim;
-    in property <string> value;
-    width: self.preferred-width;
-    spacing: 8px;
-    Icon {
-        source: root.icon;
-        tint: root.tint;
+component Still inherits Rectangle {
+    in property <image> art;
+    in property <float> progress: -1;
+    in property <bool> faded;
+    in property <length> bar: 4px;
+    clip: true;
+    border-radius: 8px;
+    background: Theme.surface-3;
+    if root.art.width > 0: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.art;
+        image-fit: cover;
+        opacity: root.faded ? 0.5 : 1.0;
+    }
+    if root.art.width <= 0: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: Icons.film;
+        tint: Theme.dim;
         size: 20px;
     }
-    Text {
-        text: root.value;
-        color: root.tint;
-        font-size: Theme.font;
-        font-weight: 600;
-        vertical-alignment: center;
-    }
-}
-
-component Legend inherits HorizontalLayout {
-    in property <color> swatch;
-    in property <string> text;
-    width: self.preferred-width;
-    spacing: 8px;
-    Rectangle {
-        width: 12px;
-        height: 18.9px;
+    if root.progress >= 0: Rectangle {
+        x: 0px;
+        y: parent.height - root.bar;
+        width: parent.width;
+        height: root.bar;
+        background: #00000080;
         Rectangle {
             x: 0px;
-            y: 3.45px;
-            width: 12px;
-            height: 12px;
-            border-radius: 3px;
-            background: root.swatch;
+            width: parent.width * clamp(root.progress, 0.0, 1.0);
+            height: parent.height;
+            background: Theme.accent;
         }
-    }
-    Text {
-        text: root.text;
-        color: Theme.dim;
-        font-size: Theme.font-small;
-        font-weight: 600;
-        height: 18.9px;
-        vertical-alignment: center;
     }
 }
 
-component RecentRow inherits Rectangle {
-    in property <string> title;
-    in property <string> meta;
-    in property <bool> focused;
-    callback resume();
-    height: 64px;
-    Rectangle {
-        x: 18px;
-        y: 20px;
-        width: 24px;
-        height: 24px;
-        Icon {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            source: Icons.history;
-            tint: Theme.dim;
-            size: 20px;
-        }
+component Line inherits Text {
+    color: Theme.text;
+    font-size: Theme.font;
+    font-weight: 600;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+component Small inherits Text {
+    color: Theme.dim;
+    font-size: Theme.font-small;
+    font-weight: 600;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+component Fact inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> sub;
+    in property <bool> first;
+    out property <length> value-w: big.preferred-width;
+    if !root.first: Rectangle {
+        x: 0px;
+        width: 1px;
+        height: parent.height;
+        background: Theme.line;
     }
-    Text {
-        x: 58px;
-        y: 10.7px;
-        width: parent.width - 58px - 44px - 18px;
-        height: 21.6px;
-        text: root.title;
+    Small {
+        x: 20px;
+        y: 0px;
+        width: parent.width - 30px;
+        height: 19px;
+        text: root.label;
+    }
+    big := Text {
+        x: 20px;
+        y: 21px;
+        width: min(self.preferred-width, parent.width - 30px);
+        height: 28px;
+        text: root.value;
         color: Theme.text;
-        font-size: Theme.font;
-        font-weight: 600;
+        font-size: Theme.font-xl;
+        font-weight: 700;
         overflow: elide;
         vertical-alignment: center;
     }
-    Text {
-        x: 58px;
-        y: 34.3px;
-        width: parent.width - 58px - 44px - 18px;
-        height: 18.9px;
-        text: root.meta;
-        color: Theme.dim;
-        font-size: Theme.font-small;
-        overflow: elide;
-        vertical-alignment: center;
+    if root.sub != "" && root.width - big.width > 80px: Small {
+        x: 32px + big.width;
+        y: 23px;
+        width: parent.width - self.x - 8px;
+        height: 28px;
+        font-weight: 400;
+        text: root.sub;
     }
-    Rectangle {
-        x: parent.width - 62.8px;
-        y: 10px;
-        width: 44px;
-        height: 44px;
-        border-radius: 10px;
-        border-width: 1px;
-        border-color: Theme.line;
-        Icon {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            source: Icons.rotate-cw;
-            tint: Theme.text;
-            size: 20px;
-        }
-        TouchArea {
-            accessible-role: button;
-            accessible-label: "Resume";
-            clicked => {
-                root.resume();
-            }
-        }
-        FocusRing {
-            active: root.focused;
-            radius: 10px;
+    @children
+}
+
+component Row inherits Rectangle {
+    in property <bool> focused;
+    in property <bool> current;
+    in property <bool> last;
+    in property <string> label;
+    callback clicked();
+    height: 64px;
+    background: root.current ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : transparent;
+    if !root.last: Rectangle {
+        x: 0px;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.line;
+    }
+    @children
+    if root.focused && Focus.visible: Rectangle {
+        x: 3px;
+        y: 3px;
+        width: parent.width - 6px;
+        height: parent.height - 7px;
+        border-radius: 11px;
+        border-width: 3px;
+        border-color: Theme.accent;
+    }
+    area := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label;
+        clicked => {
+            root.clicked();
         }
     }
 }
+
+component RecentCard inherits Rectangle {
+    in property <HistoryData> data;
+    in property <bool> focused;
+    callback clicked();
+    private property <length> art-h: root.width * 9 / 16;
+    Still {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.art-h;
+        border-radius: Theme.r-art;
+        art: root.data.thumb;
+        progress: root.data.progress;
+        bar: 5px;
+    }
+    Line {
+        x: 0px;
+        y: root.art-h + 10px;
+        width: parent.width;
+        height: 22px;
+        text: root.data.title;
+    }
+    Small {
+        x: 0px;
+        y: root.art-h + 34px;
+        width: parent.width;
+        height: 19px;
+        font-weight: 400;
+        text: root.data.meta;
+    }
+    Small {
+        x: 0px;
+        y: root.art-h + 56px;
+        width: parent.width;
+        height: 19px;
+        font-weight: 400;
+        text: root.data.detail;
+    }
+    TouchArea {
+        accessible-role: button;
+        accessible-label: @tr("Resume {}", root.data.title);
+        clicked => {
+            root.clicked();
+        }
+    }
+    FocusRing {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.art-h;
+        active: root.focused;
+        radius: Theme.r-art;
+    }
+}
+
 export component TorrentsScreen inherits Rectangle {
-    in property <string> title;
-    in property <image> cover-art;
+    in property <bool> active;
+    in property <bool> paused;
+    in property <string> vpn;
+    in property <bool> vpn-on;
+    in property <int> focused: -1;
+
+    in property <image> still;
     in property <string> state;
     in property <image> state-icon;
     in property <bool> state-icon-spin;
-    in property <string> batch;
-    in property <string> indexer;
-    in property <string> meta;
-    in property <string> down;
-    in property <string> up;
-    in property <string> peers;
-    in property <string> memory;
+    in property <[string]> tags;
+    in property <string> title;
+    in property <string> episode;
+    in property <string> release;
+    in property <float> progress: -1;
+
     in property <[int]> pieces;
+    in property <float> head: -1;
     in property <string> playhead;
     in property <string> duration;
-    in property <string> session-down;
-    in property <string> session-up;
+
+    in property <string> down;
     in property <string> chart-line;
-    in property <string> chart-area;
+    in property <string> up;
+    in property <string> sent;
+    in property <string> buffered;
+    in property <string> buffered-size;
+    in property <string> peers;
+    in property <string> seeds;
+    in property <string> memory;
+    in property <string> memory-of;
+    in property <float> memory-part;
+
+    in property <[TorrentEpisodeData]> episodes;
+    in property <string> episodes-title;
+    in property <string> episodes-note;
+    in property <int> episode-at;
     in property <[HistoryData]> history;
-    in property <string> ram-label;
-    in property <string> vpn;
-    in property <bool> vpn-on;
-    in property <bool> paused;
-    in property <bool> active;
-    in property <int> focused: -1;
-    callback add-torrent();
-    callback pause();
-    callback stop();
-    callback resume(int);
 
     in property <length> status-room: 450px;
-    private property <length> side: 40px;
-    private property <length> panels-y: root.active ? 408.1px : 220px;
-    private property <length> panels-h: max(234.7px, min(root.height - root.panels-y - 28px, 12px + root.history.length * 64.8px));
+    out property <int> cols: max(1, floor((root.inner + 20px) / 320px));
+    out property <bool> wide: root.width >= 1000px;
+
+    callback add-torrent();
+    callback search();
+    callback watch();
+    callback pause();
+    callback stop();
+    callback play-episode(int);
+    callback resume(int);
+    callback episodes-seen(int);
+    callback history-seen(int);
+
+    private property <length> side: root.wide ? 40px : 24px;
+    private property <length> inner: root.width - 2 * root.side;
+    private property <bool> bare: !root.active && root.history.length == 0;
+    private property <bool> two: root.wide && root.episodes.length > 0 && root.history.length > 0;
+    private property <length> still-w: root.wide ? 270px : 170px;
+    private property <length> still-h: root.still-w * 9 / 16;
+    private property <length> top-h: max(root.still-h, 148px);
+    private property <length> card-h: root.top-h + 178px;
+    private property <length> lists-y: 104px + root.card-h + 20px;
+    private property <length> lists-h: max(230px, root.height - root.lists-y - 28px);
+    private property <length> recent-w: root.two ? 420px : root.inner;
+    private property <length> episodes-w: root.two ? root.inner - 440px : root.inner;
+    private property <length> recent-y: root.two || root.episodes.length == 0 ? root.lists-y : root.lists-y + root.lists-h + 20px;
+    private property <length> page-h: !root.active ? root.height
+        : root.history.length > 0 ? root.recent-y + root.lists-h + 28px
+        : root.episodes.length > 0 ? root.lists-y + root.lists-h + 28px
+        : root.lists-y;
 
     HorizontalLayout {
         x: root.side;
@@ -178,7 +281,7 @@ export component TorrentsScreen inherits Rectangle {
         Rectangle {
             horizontal-stretch: 1;
         }
-        if root.vpn != "": VerticalLayout {
+        if root.vpn != "" && root.wide: VerticalLayout {
             alignment: center;
             Chip {
                 text: root.vpn;
@@ -187,7 +290,7 @@ export component TorrentsScreen inherits Rectangle {
                 on: root.vpn-on;
             }
         }
-        VerticalLayout {
+        if !root.bare: VerticalLayout {
             alignment: center;
             Button {
                 text: @tr("Add torrent");
@@ -201,384 +304,568 @@ export component TorrentsScreen inherits Rectangle {
         }
     }
 
-    if !root.active: Text {
-        x: root.side;
-        y: 104px;
-        width: parent.width - 2 * root.side;
-        height: 96px;
-        text: @tr("No torrent open");
-        color: Theme.dim;
-        font-size: Theme.font;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-    Rectangle {
-        visible: root.active;
-        x: root.side;
-        y: 104px;
-        width: parent.width - 2 * root.side;
-        height: 284.1px;
-        border-radius: 14px;
-        background: Theme.surface;
-        border-width: 1px;
-        border-color: Theme.line;
+    if root.bare: VerticalLayout {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        height: self.preferred-height;
+        spacing: 16px;
         Rectangle {
-            x: 22px;
-            y: 22px;
-            width: parent.width - 44px;
-            height: 136px;
-            Rectangle {
-                x: 0px;
-                y: 0px;
-                width: 96px;
-                height: 136px;
-                border-radius: 12px;
-                clip: true;
-                background: Theme.surface-2;
-                Image {
-                    x: 0px;
-                    y: 0px;
-                    width: parent.width;
-                    height: parent.height;
-                    source: root.cover-art;
-                    image-fit: cover;
-                }
-            }
-            HorizontalLayout {
-                x: 116px;
-                y: 0px;
-                width: parent.width - 116px;
-                height: 136px;
-                spacing: 20px;
-                Rectangle {
-                    width: parent.width - 112.8px - 20px;
-                    height: 123.6px;
-                    y: 6.2px;
-                    HorizontalLayout {
-                        x: 0px;
-                        y: 0px;
-                        width: parent.width;
-                        height: 24px;
-                        spacing: 8px;
-                        alignment: start;
-                        Tag {
-                            text: root.state;
-                            icon: root.state-icon;
-                            icon-spin: root.state-icon-spin;
-                            kind: "accent";
-                        }
-                        if root.batch != "": Tag {
-                            text: root.batch;
-                        }
-                        if root.indexer != "": Tag {
-                            text: root.indexer;
-                        }
-                    }
-                    Text {
-                        x: 0px;
-                        y: 34px;
-                        width: parent.width;
-                        height: 28.4px;
-                        text: root.title;
-                        color: Theme.text;
-                        font-size: Theme.font-xl;
-                        font-weight: 700;
-                        overflow: elide;
-                        vertical-alignment: center;
-                    }
-                    Text {
-                        x: 0px;
-                        y: 66.4px;
-                        width: parent.width;
-                        height: 21.6px;
-                        text: root.meta;
-                        color: Theme.dim;
-                        font-size: Theme.font;
-                        vertical-alignment: center;
-                    }
-                    HorizontalLayout {
-                        x: 0px;
-                        y: 102px;
-                        width: parent.width;
-                        height: 21.6px;
-                        spacing: 24px;
-                        alignment: start;
-                        Stat {
-                            icon: Icons.arrow-down;
-                            tint: Theme.text;
-                            value: root.down;
-                        }
-                        Stat {
-                            icon: Icons.arrow-up;
-                            value: root.up;
-                        }
-                        Stat {
-                            icon: Icons.users;
-                            value: root.peers;
-                        }
-                        Stat {
-                            icon: Icons.memory-stick;
-                            value: root.memory;
-                        }
-                    }
-                }
-                VerticalLayout {
-                    spacing: 8px;
-                    alignment: center;
-                    Button {
-                        width: 112.8px;
-                        text: root.paused ? @tr("Resume") : @tr("Pause");
-                        icon: root.paused ? Icons.play : Icons.pause;
-                        small: true;
-                        focused: root.focused == 1;
-                        clicked => {
-                            root.pause();
-                        }
-                    }
-                    Button {
-                        width: 112.8px;
-                        text: @tr("Stop");
-                        icon: Icons.x;
-                        small: true;
-                        kind: "danger";
-                        focused: root.focused == 2;
-                        clicked => {
-                            root.stop();
-                        }
-                    }
-                }
+            height: 44px;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                source: Icons.magnet;
+                tint: Theme.dim;
+                size: 44px;
             }
         }
+        Text {
+            text: @tr("No torrents yet");
+            color: Theme.text;
+            font-size: Theme.font-xl;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
         HorizontalLayout {
-            x: 22px;
-            y: 180.8px;
-            width: parent.width - 44px;
-            height: 18.9px;
+            padding-top: 8px;
             spacing: 12px;
-            Text {
-                text: root.ram-label;
-                color: Theme.dim;
-                font-size: Theme.font-small;
-                font-weight: 600;
-                height: 18.9px;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                horizontal-stretch: 1;
-            }
-            Legend {
-                swatch: Theme.accent.with-alpha(0.45);
-                text: @tr("Kept for seeking back");
-            }
-            Legend {
-                swatch: Theme.accent;
-                text: @tr("Buffered ahead");
-            }
-            Legend {
-                swatch: Theme.surface-3;
-                text: @tr("Not in RAM");
-            }
-        }
-        HorizontalLayout {
-            x: 22px;
-            y: 209.7px;
-            width: parent.width - 44px;
-            height: 28px;
-            spacing: 2px;
-            for piece in root.pieces: Rectangle {
-                height: 28px;
-                border-radius: 2px;
-                background: piece == 1 ? Theme.accent.with-alpha(0.45) : piece == 2 ? #ffffff : piece == 3 ? Theme.accent : Theme.surface-3;
-            }
-        }
-        HorizontalLayout {
-            x: 22px;
-            y: 243.7px;
-            width: parent.width - 44px;
-            height: 17.6px;
-            spacing: 8px;
-            Text {
-                text: "0:00";
-                color: Theme.dim;
-                font-size: Theme.font-small;
-                font-weight: 600;
-                height: 17.6px;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                horizontal-stretch: 1;
-            }
-            HorizontalLayout {
-                width: self.preferred-width;
-                spacing: 6px;
-                Path {
-                    width: 9px;
-                    height: 8px;
-                    y: 4.8px;
-                    commands: "M 0 8 L 4.5 0 L 9 8 Z";
-                    fill: Theme.text;
-                }
-                Text {
-                    text: root.playhead;
-                    color: Theme.text;
-                    font-size: Theme.font-small;
-                    font-weight: 600;
-                    height: 17.6px;
-                    vertical-alignment: center;
+            alignment: center;
+            Button {
+                text: @tr("Add torrent");
+                icon: Icons.plus;
+                kind: "primary";
+                focused: root.focused == 0;
+                clicked => {
+                    root.add-torrent();
                 }
             }
-            Rectangle {
-                horizontal-stretch: 1;
-            }
-            Text {
-                text: root.duration;
-                color: Theme.dim;
-                font-size: Theme.font-small;
-                font-weight: 600;
-                height: 17.6px;
-                vertical-alignment: center;
+            Button {
+                text: @tr("Search anime");
+                icon: Icons.search;
+                focused: root.focused == 4;
+                clicked => {
+                    root.search();
+                }
             }
         }
     }
 
-    Rectangle {
-        x: root.side;
-        y: root.panels-y;
-        width: parent.width - 2 * root.side - (root.history.length > 0 ? 440px : 0px);
-        height: root.panels-h;
-        border-radius: 14px;
-        background: Theme.surface;
-        border-width: 1px;
-        border-color: Theme.line;
-        Text {
-            x: 20px;
-            y: 20px;
-            width: self.preferred-width;
-            height: 23px;
-            text: @tr("Network");
-            color: Theme.text;
-            font-size: Theme.font;
-            font-weight: 700;
-            vertical-alignment: center;
-        }
-        Text {
-            x: parent.width - self.width - 20px;
-            y: 20px;
-            width: self.preferred-width;
-            height: 23px;
-            text: @tr("Last 2 minutes");
-            color: Theme.dim;
-            font-size: Theme.font-small;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-        Path {
-            x: 20px;
-            y: 55.7px;
-            width: parent.width - 40px;
-            height: parent.height - 114.7px;
-            viewbox-x: 0;
-            viewbox-y: 0;
-            viewbox-width: 884;
-            viewbox-height: 120;
-            fit: fill;
-            commands: root.chart-area;
-            fill: Theme.accent.with-alpha(0.18);
-        }
-        Path {
-            x: 20px;
-            y: 55.7px;
-            width: parent.width - 40px;
-            height: parent.height - 114.7px;
-            viewbox-x: 0;
-            viewbox-y: 0;
-            viewbox-width: 884;
-            viewbox-height: 120;
-            fit: fill;
-            commands: root.chart-line;
-            stroke: Theme.accent;
-            stroke-width: 2.5px;
-        }
-        HorizontalLayout {
-            x: 20px;
-            y: parent.height - 41.4px;
-            width: parent.width - 40px;
-            height: 20.5px;
-            spacing: 24px;
-            alignment: start;
-            HorizontalLayout {
-                width: self.preferred-width;
-                spacing: 4px;
-                Text {
-                    text: @tr("Session");
-                    color: Theme.text;
-                    font-size: Theme.font-small;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                }
-                Icon {
-                    source: Icons.arrow-down;
-                    tint: Theme.text;
-                    size: 16px;
-                }
-                Text {
-                    text: root.session-down;
-                    color: Theme.text;
-                    font-size: Theme.font-small;
-                    font-weight: 600;
-                    vertical-alignment: center;
+    if !root.active && !root.bare: Flickable {
+        property <length> card-w: (root.inner - (root.cols - 1) * 20px) / root.cols;
+        property <length> card-h: self.card-w * 9 / 16 + 76px;
+        property <length> step: self.card-h + 28px;
+        property <int> selected: root.focused >= 10 && root.focused < 1000 ? floor((root.focused - 10) / root.cols) : -1;
+        property <int> first: max(0, floor(-self.content-y / self.step)) * root.cols;
+        x: 0px;
+        y: 96px;
+        width: parent.width;
+        height: parent.height - 96px;
+        content-width: self.width;
+        content-height: 56px + ceil(root.history.length / root.cols) * self.step;
+        changed selected => {
+            if Focus.visible && self.selected >= 0 {
+                let top = 46px + self.selected * self.step;
+                if (self.selected == 0) {
+                    self.content-y = 0px;
+                } else if (top - 12px < -self.content-y) {
+                    self.content-y = 12px - top;
+                } else if (top + self.card-h + 12px > -self.content-y + self.height) {
+                    self.content-y = self.height - top - self.card-h - 12px;
                 }
             }
-            HorizontalLayout {
-                width: self.preferred-width;
-                spacing: 4px;
-                Icon {
-                    source: Icons.arrow-up;
-                    tint: Theme.dim;
-                    size: 16px;
-                }
-                Text {
-                    text: root.session-up;
-                    color: Theme.dim;
-                    font-size: Theme.font-small;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                }
+        }
+        changed first => {
+            root.history-seen(self.first);
+        }
+        init => {
+            root.history-seen(0);
+        }
+        Line {
+            x: root.side;
+            y: 8px;
+            width: 200px;
+            height: 24px;
+            font-weight: 700;
+            text: @tr("Recent");
+        }
+        for entry[i] in root.history: RecentCard {
+            x: root.side + mod(i, root.cols) * (parent.card-w + 20px);
+            y: 46px + floor(i / root.cols) * parent.step;
+            width: parent.card-w;
+            height: parent.card-h;
+            data: entry;
+            focused: root.focused == 10 + i;
+            clicked => {
+                root.resume(i);
             }
         }
     }
-    if root.history.length > 0: Rectangle {
-        x: parent.width - root.side - 420px;
-        y: root.panels-y;
-        width: 420px;
-        height: root.panels-h;
-        border-radius: 14px;
-        background: Theme.surface;
-        border-width: 1px;
-        border-color: Theme.line;
-        Flickable {
-            x: 0px;
-            y: 6px;
-            width: parent.width;
-            height: parent.height - 12px;
-            content-width: self.width;
-            content-height: 0.8px + root.history.length * 64.8px;
-            for entry[i] in root.history: RecentRow {
-                y: 0.8px + i * 64.8px;
-                title: entry.title;
-                meta: entry.meta;
-                focused: root.focused == 10 + i;
-                resume => {
-                    root.resume(i);
+
+    if root.active: Flickable {
+        property <int> zone: root.focused < 10 ? 0 : root.focused >= 1000 ? 1 : 2;
+        x: 0px;
+        y: 96px;
+        width: parent.width;
+        height: parent.height - 96px;
+        content-width: self.width;
+        content-height: max(self.height, root.page-h - 96px);
+        interactive: root.page-h > root.height;
+        changed zone => {
+            if Focus.visible {
+                let y = self.zone == 0 ? 0px : self.zone == 1 ? root.lists-y - 104px : root.recent-y - 104px;
+                self.content-y = -min(y, self.content-height - self.height);
+            }
+        }
+
+        Rectangle {
+            x: root.side;
+            y: 8px;
+            width: root.inner;
+            height: root.card-h;
+            border-radius: 14px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.line;
+
+            Still {
+                x: 20px;
+                y: 20px;
+                width: root.still-w;
+                height: root.still-h;
+                border-radius: 12px;
+                art: root.still;
+                progress: root.progress;
+                bar: 5px;
+            }
+            Rectangle {
+                x: root.still-w + 40px;
+                y: 20px;
+                width: parent.width - self.x - 212px;
+                height: root.top-h;
+                clip: true;
+                HorizontalLayout {
+                    x: 0px;
+                    y: (root.top-h - 124px) / 2;
+                    height: 24px;
+                    spacing: 8px;
+                    alignment: start;
+                    Tag {
+                        text: root.state;
+                        icon: root.state-icon;
+                        icon-spin: root.state-icon-spin;
+                        kind: "accent";
+                    }
+                    for tag in root.tags: Tag {
+                        text: tag;
+                    }
+                }
+                Text {
+                    x: 0px;
+                    y: (root.top-h - 124px) / 2 + 34px;
+                    width: parent.width;
+                    height: 33px;
+                    text: root.title;
+                    color: Theme.text;
+                    font-size: root.wide ? 24px : Theme.font-xl;
+                    font-weight: 700;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                Line {
+                    x: 0px;
+                    y: (root.top-h - 124px) / 2 + 70px;
+                    width: parent.width;
+                    height: 23px;
+                    text: root.episode;
+                }
+                Small {
+                    x: 0px;
+                    y: (root.top-h - 124px) / 2 + 100px;
+                    width: parent.width;
+                    height: 20px;
+                    font-weight: 400;
+                    text: root.release;
                 }
             }
-            for entry[i] in root.history: Rectangle {
-                visible: i > 0;
+            Button {
+                x: parent.width - 192px;
+                y: 20px + (root.top-h - 148px) / 2;
+                width: 172px;
+                text: @tr("Watch");
+                icon: Icons.play;
+                kind: "primary";
+                small: true;
+                focused: root.focused == 1;
+                clicked => {
+                    root.watch();
+                }
+            }
+            Button {
+                x: parent.width - 192px;
+                y: 72px + (root.top-h - 148px) / 2;
+                width: 172px;
+                text: root.paused ? @tr("Resume") : @tr("Pause");
+                icon: root.paused ? Icons.download : Icons.pause;
+                small: true;
+                focused: root.focused == 2;
+                clicked => {
+                    root.pause();
+                }
+            }
+            Button {
+                x: parent.width - 192px;
+                y: 124px + (root.top-h - 148px) / 2;
+                width: 172px;
+                text: @tr("Stop");
+                icon: Icons.x;
+                small: true;
+                kind: "danger";
+                focused: root.focused == 3;
+                clicked => {
+                    root.stop();
+                }
+            }
+
+            bar := Rectangle {
+                x: 20px;
+                y: root.top-h + 40px;
+                width: parent.width - 40px;
+                height: 20px;
+                HorizontalLayout {
+                    spacing: root.wide ? 2px : 1px;
+                    for piece in root.pieces: Rectangle {
+                        border-radius: 2px;
+                        background: piece == 1 ? Theme.accent.with-alpha(0.45) : piece >= 2 ? Theme.accent : Theme.surface-3;
+                    }
+                }
+                if root.head >= 0: Rectangle {
+                    x: clamp(parent.width * root.head - 2px, 0px, parent.width - 4px);
+                    y: -4px;
+                    width: 4px;
+                    height: 28px;
+                    border-radius: 2px;
+                    background: Theme.text;
+                }
+            }
+            if root.duration != "": Rectangle {
+                x: 20px;
+                y: root.top-h + 68px;
+                width: parent.width - 40px;
+                height: 20px;
+                now := Small {
+                    x: clamp(parent.width * root.head - self.width / 2, 0px, parent.width - self.width);
+                    width: self.preferred-width;
+                    height: 20px;
+                    color: Theme.text;
+                    text: root.playhead;
+                }
+                if now.x > 44px: Small {
+                    x: 0px;
+                    width: 40px;
+                    height: 20px;
+                    text: "0:00";
+                }
+                if now.x + now.width < parent.width - 64px: Small {
+                    x: parent.width - 60px;
+                    width: 60px;
+                    height: 20px;
+                    text: root.duration;
+                    horizontal-alignment: right;
+                }
+            }
+
+            HorizontalLayout {
                 x: 0px;
-                y: -0.2px + i * 64.8px;
+                y: root.top-h + 108px;
                 width: parent.width;
-                height: 1px;
-                background: Theme.line;
+                height: 50px;
+                Fact {
+                    horizontal-stretch: 1;
+                    first: true;
+                    label: @tr("Download");
+                    value: root.down;
+                    if root.wide: Path {
+                        x: 32px + parent.value-w;
+                        y: 22px;
+                        width: parent.width - self.x - 20px;
+                        height: 26px;
+                        viewbox-width: 884;
+                        viewbox-height: 120;
+                        fit: fill;
+                        commands: root.chart-line;
+                        stroke: Theme.accent;
+                        stroke-width: 2px;
+                    }
+                }
+                if root.wide: Fact {
+                    horizontal-stretch: 1;
+                    label: @tr("Upload");
+                    value: root.up;
+                    sub: root.sent;
+                }
+                Fact {
+                    horizontal-stretch: 1;
+                    label: @tr("Buffered");
+                    value: root.buffered;
+                    sub: root.buffered-size;
+                }
+                Fact {
+                    horizontal-stretch: 1;
+                    label: @tr("Peers");
+                    value: root.peers;
+                    sub: root.seeds;
+                }
+                Fact {
+                    horizontal-stretch: 1;
+                    label: @tr("Memory");
+                    value: root.memory;
+                    if root.wide: Rectangle {
+                        x: 32px + parent.value-w;
+                        y: 31px;
+                        width: max(0px, parent.width - self.x - of.width - 32px);
+                        height: 8px;
+                        border-radius: 4px;
+                        background: Theme.surface-3;
+                        Rectangle {
+                            x: 0px;
+                            width: max(8px, parent.width * clamp(root.memory-part, 0.0, 1.0));
+                            height: parent.height;
+                            border-radius: 4px;
+                            background: Theme.accent;
+                        }
+                    }
+                    of := Small {
+                        visible: root.wide;
+                        x: parent.width - self.width - 20px;
+                        y: 23px;
+                        width: self.preferred-width;
+                        height: 28px;
+                        font-weight: 400;
+                        text: root.memory-of;
+                    }
+                }
+            }
+        }
+
+        if root.episodes.length > 0: Rectangle {
+            x: root.side;
+            y: root.lists-y - 96px;
+            width: root.episodes-w;
+            height: root.lists-h;
+            Line {
+                x: 0px;
+                y: 0px;
+                width: parent.width - 160px;
+                height: 24px;
+                font-weight: 700;
+                text: root.episodes-title;
+            }
+            Small {
+                x: parent.width - 160px;
+                y: 0px;
+                width: 160px;
+                height: 24px;
+                horizontal-alignment: right;
+                text: root.episodes-note;
+            }
+            Rectangle {
+                x: 0px;
+                y: 34px;
+                width: parent.width;
+                height: min(parent.height - 34px, root.episodes.length * 64px + 1px);
+                border-radius: 14px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                clip: true;
+                ListView {
+                    property <int> selected: root.focused >= 1000 ? root.focused - 1000 : -1;
+                    property <int> first: max(0, floor(-self.content-y / 64px));
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 2px;
+                    height: parent.height - 2px;
+                    vertical-scrollbar-policy: always-off;
+                    horizontal-scrollbar-policy: always-off;
+                    mouse-drag-pan-enabled: true;
+                    function reveal(at: int) {
+                        let top = at * 64px;
+                        if (at < 0) {
+                            return;
+                        }
+                        if (top < -self.content-y) {
+                            self.content-y = -top;
+                        } else if (top + 64px > -self.content-y + self.visible-height) {
+                            self.content-y = self.visible-height - top - 64px;
+                        }
+                    }
+                    changed selected => {
+                        if Focus.visible {
+                            self.reveal(self.selected);
+                        }
+                    }
+                    property <int> at: root.episode-at;
+                    init => {
+                        self.reveal(min(self.at + 2, root.episodes.length - 1));
+                        root.episodes-seen(self.first);
+                    }
+                    changed at => {
+                        self.reveal(self.at);
+                    }
+                    changed first => {
+                        root.episodes-seen(self.first);
+                    }
+                    for ep[i] in root.episodes: Row {
+                        last: i == root.episodes.length - 1;
+                        focused: root.focused == 1000 + i;
+                        current: ep.current;
+                        label: @tr("Play {}", ep.title);
+                        clicked => {
+                            root.play-episode(i);
+                        }
+                        HorizontalLayout {
+                            padding-left: 18px;
+                            padding-right: 18px;
+                            spacing: 16px;
+                            VerticalLayout {
+                                alignment: center;
+                                Still {
+                                    width: 80px;
+                                    height: 45px;
+                                    art: ep.thumb;
+                                    faded: ep.watched;
+                                    progress: ep.progress;
+                                }
+                            }
+                            if ep.number != "": Line {
+                                width: 34px;
+                                font-weight: 700;
+                                color: Theme.dim;
+                                text: ep.number;
+                            }
+                            Line {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                color: ep.watched ? Theme.dim : Theme.text;
+                                text: ep.title;
+                            }
+                            if ep.watched: VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 20px;
+                                    height: 20px;
+                                    Icon {
+                                        source: Icons.check;
+                                        tint: Theme.dim;
+                                        size: 20px;
+                                    }
+                                }
+                            }
+                            if ep.tag != "": VerticalLayout {
+                                alignment: center;
+                                Tag {
+                                    text: ep.tag;
+                                    kind: ep.current ? "accent" : "normal";
+                                }
+                            }
+                            Small {
+                                width: 68px;
+                                horizontal-alignment: right;
+                                text: ep.size;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.history.length > 0: Rectangle {
+            x: root.side + root.inner - root.recent-w;
+            y: root.recent-y - 96px;
+            width: root.recent-w;
+            height: root.lists-h;
+            Line {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 24px;
+                font-weight: 700;
+                text: @tr("Recent");
+            }
+            Rectangle {
+                x: 0px;
+                y: 34px;
+                width: parent.width;
+                height: min(parent.height - 34px, root.history.length * 64px + 1px);
+                border-radius: 14px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                clip: true;
+                ListView {
+                    property <int> selected: root.focused >= 10 && root.focused < 1000 ? root.focused - 10 : -1;
+                    property <int> first: max(0, floor(-self.content-y / 64px));
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 2px;
+                    height: parent.height - 2px;
+                    vertical-scrollbar-policy: always-off;
+                    horizontal-scrollbar-policy: always-off;
+                    mouse-drag-pan-enabled: true;
+                    function reveal(at: int) {
+                        let top = at * 64px;
+                        if (at < 0) {
+                            return;
+                        }
+                        if (top < -self.content-y) {
+                            self.content-y = -top;
+                        } else if (top + 64px > -self.content-y + self.visible-height) {
+                            self.content-y = self.visible-height - top - 64px;
+                        }
+                    }
+                    changed selected => {
+                        if Focus.visible {
+                            self.reveal(self.selected);
+                        }
+                    }
+                    init => {
+                        root.history-seen(0);
+                    }
+                    changed first => {
+                        root.history-seen(self.first);
+                    }
+                    for entry[i] in root.history: Row {
+                        last: i == root.history.length - 1;
+                        focused: root.focused == 10 + i;
+                        label: @tr("Resume {}", entry.title);
+                        clicked => {
+                            root.resume(i);
+                        }
+                        Still {
+                            x: 18px;
+                            y: 9px;
+                            width: 80px;
+                            height: 45px;
+                            art: entry.thumb;
+                            progress: entry.progress;
+                        }
+                        Line {
+                            x: 114px;
+                            y: 10px;
+                            width: parent.width - 132px;
+                            height: 22px;
+                            text: entry.title;
+                        }
+                        Small {
+                            x: 114px;
+                            y: 34px;
+                            width: parent.width - 132px;
+                            height: 19px;
+                            font-weight: 400;
+                            text: entry.meta;
+                        }
+                    }
+                }
             }
         }
     }

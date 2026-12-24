@@ -149,6 +149,9 @@ const SHOTS = [
   ["152-screens-idle-continue", "screens-idle-continue", "dusk", ...L],
   ["153-screens-idle-airing", "screens-idle-airing", "dusk", ...L],
   ["154-screens-focus", "screens-focus", "dusk", ...L],
+  ["155-torrents-idle", "torrents-idle", "dusk", ...L],
+  ["156-torrents-empty", "torrents-empty", "dusk", ...L],
+  ["157-torrents-light", "torrents", "daylight", ...L],
 ];
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".ttf": "font/ttf", ".jpg": "image/jpeg", ".png": "image/png" };

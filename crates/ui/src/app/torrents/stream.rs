@@ -369,6 +369,7 @@ impl App {
         self.torrents.stats = Stats::default();
         self.torrents.samples.clear();
         self.torrents.stop = 0;
+        self.torrents.last_episode = None;
         self.sync_rail_torrents();
         self.retime_torrents();
         self.sync_status();

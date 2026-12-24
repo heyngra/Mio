@@ -51,6 +51,8 @@ impl App {
             date: unix_now(),
             wanted: current.target.as_ref().map(|t| t.wanted.into()),
             episodes: Vec::new(),
+            release: current.title.clone(),
+            videos: current.videos,
         };
         match torrent_history::record(&*self.store, entry) {
             Ok(recorded) => self.torrents.history = recorded.entries,
