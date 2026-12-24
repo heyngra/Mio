@@ -480,7 +480,7 @@ export component TorrentsScreen inherits Rectangle {
                 }
                 Small {
                     x: 0px;
-                    y: (root.top-h - 124px) / 2 + 100px;
+                    y: (root.top-h - 124px) / 2 + (root.episode == "" ? 72px : 100px);
                     width: parent.width;
                     height: 20px;
                     font-weight: 400;
