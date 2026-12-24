@@ -302,6 +302,9 @@ impl App {
     }
 
     pub(crate) fn feed_torrent_position(&mut self) {
+        if !self.torrent_playing() {
+            return;
+        }
         let (position, duration) = (self.player.position(), self.live.state.duration);
         let (Some(engine), Some(current)) = (&self.torrents.engine, &mut self.torrents.current)
         else {
