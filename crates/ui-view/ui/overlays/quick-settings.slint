@@ -107,6 +107,7 @@ export component QuickSettings inherits DialogCard {
     callback power-off();
     callback clear-all();
     callback dismiss-toast(int);
+    callback toast-action(int);
 
     private property <int> tile-rows: Math.ceil(root.tiles.length / 2);
     private property <length> sliders-y: 100.9px + (root.tile-rows > 0 ? root.tile-rows * 82px - 10px + 12px : 0px);
@@ -444,6 +445,10 @@ export component QuickSettings inherits DialogCard {
             for t in root.toasts: Toast {
                 data: t;
                 clamped: true;
+                action-focused: t.action != "" && root.focused == 107;
+                action => {
+                    root.toast-action(t.id);
+                }
                 dismiss => {
                     root.dismiss-toast(t.id);
                 }

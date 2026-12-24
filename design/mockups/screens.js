@@ -272,54 +272,100 @@ SCREENS.files = () => {
     </div>`, { status: { torrent: null } });
 };
 
+const torrentTop = (vpn = true) => `<div class="row gap16 topline" style="height:56px"><h1>Torrents</h1><div class="grow"></div>
+  ${vpn ? `<div class="chip on">${ic("shield-check", "i16")}VPN, WireGuard (NL)</div>` : ""}
+  <div class="btn primary">${ic("plus", "i20")}Add torrent</div></div>`;
+
+const torrentFact = (label, value, sub, extra = "") => `<div style="flex:1;min-width:0;padding:0 20px;border-left:1px solid var(--line)">
+  <div class="dim" style="font-size:14px;font-weight:600">${label}</div>
+  <div class="row gap12" style="margin-top:2px;height:28px"><span style="font-size:20px;font-weight:700;white-space:nowrap">${value}</span>${extra || `<span class="dim ell" style="font-size:14px">${sub}</span>`}</div></div>`;
+
+const torrentRecent = [
+  { s: DANDADAN, ep: 5, left: "9 min left", progress: 62, meta: "SubsPlease, 1.3 GB", date: "Yesterday" },
+  { s: APOTHECARY, ep: 14, left: "Watched", progress: 100, meta: "Erai-raws, 1.4 GB", date: "Yesterday" },
+  { s: SPY, ep: 7, left: "18 min left", progress: 24, meta: "Judas, batch of 12", date: "2 days ago" },
+  { s: MOB, ep: 2, left: "20 min left", progress: 12, meta: "Batch of 12, 15 GB", date: "3 days ago" },
+  { s: BOCCHI, ep: 3, left: "Watched", progress: 100, meta: "SubsPlease, 1.4 GB", date: "5 days ago" },
+  { s: OSHI, ep: 6, left: "4 min left", progress: 82, meta: "SubsPlease, 1.4 GB", date: "6 days ago" },
+  { s: BEBOP, ep: 1, left: "Watched", progress: 100, meta: "Batch of 26, 31 GB", date: "9 days ago" },
+  { s: KAGUYA, ep: 4, left: "11 min left", progress: 54, meta: "Batch of 13, 15 GB", date: "12 days ago" },
+];
+
 SCREENS.torrents = () => {
+  const s = FRIEREN, head = 46;
   const pieces = Array.from({ length: 120 }, (_, i) => {
-    const c = i < 22 ? "var(--surface-3)" : i < 46 ? "color-mix(in srgb,var(--accent) 45%,transparent)" : i === 46 ? "#fff"
-      : i < 78 ? "var(--accent)" : i < 86 ? (i % 2 ? "var(--accent)" : "var(--surface-3)") : "var(--surface-3)";
-    return `<div style="flex:1;height:28px;border-radius:2px;background:${c}"></div>`;
+    const c = i < 22 ? "var(--surface-3)" : i < head ? "color-mix(in srgb,var(--accent) 45%,transparent)"
+      : i < 78 ? "var(--accent)" : i < 86 && i % 2 ? "var(--accent)" : "var(--surface-3)";
+    return `<div style="flex:1;height:20px;border-radius:2px;background:${c}"></div>`;
   }).join("");
-  const spark = Array.from({ length: 48 }, (_, i) => 50 + 22 * Math.sin(i / 4) + 14 * Math.sin(i / 1.7) + (i > 40 ? 8 : 0));
-  const path = spark.map((v, i) => `${(i * 600) / 47},${100 - v}`).join(" ");
-  return shell("torrents", `
-    <div class="row gap16 topline" style="height:56px"><h1>Torrents</h1><div class="grow"></div>
-      <div class="chip on">${ic("shield-check", "i16")}VPN, WireGuard (NL)</div>
-      <div class="btn primary">${ic("plus", "i20")}Add torrent</div></div>
-    <div class="panel" style="margin-top:20px;padding:22px">
-      <div class="row gap20">
-        <img src="${A(VINLAND.cover)}" style="width:96px;height:136px;border-radius:12px;object-fit:cover">
+  const spark = Array.from({ length: 48 }, (_, i) => `${(i * 120) / 47},${28 - (12 + 6 * Math.sin(i / 4) + 4 * Math.sin(i / 1.7))}`).join(" ");
+  const at = ((head + 0.5) / 120) * 100;
+  const file = (n) => {
+    const seen = n < 7, on = n === 7;
+    return `<div class="list-row" style="${on ? "background:var(--accent-soft)" : ""}">
+      <div style="width:80px;height:45px;border-radius:8px;overflow:hidden;flex:none;background:var(--surface-2)"><img src="${epThumb(s, n)}" style="width:100%;height:100%;object-fit:cover;${seen ? "opacity:.5" : ""}"></div>
+      <span class="dim" style="width:20px;font-weight:700">${n}</span>
+      <div class="grow lt ell ${seen ? "dim" : ""}">${epTitle(s, n)}</div>
+      ${on ? `<span class="tag accent">14 min left</span>` : seen ? `<span class="dim">${ic("check", "i20")}</span>` : n === 8 ? `<span class="tag">Up next</span>` : ""}
+      <span class="dim" style="width:64px;text-align:right;font-size:14px;font-weight:600">1.2 GB</span></div>`;
+  };
+  const recent = (r) => `<div class="list-row">
+    <div style="width:80px;height:45px;border-radius:8px;overflow:hidden;flex:none;position:relative;background:var(--surface-2)"><img src="${epThumb(r.s, r.ep)}" style="width:100%;height:100%;object-fit:cover">
+      ${r.progress < 100 ? `<div class="prog" style="height:4px"><div style="width:${r.progress}%"></div></div>` : ""}</div>
+    <div class="grow"><div class="lt ell">${title(r.s)}</div><div class="ls ell">Episode ${r.ep}, ${r.left.toLowerCase()}</div></div></div>`;
+  return shell("torrents", `${torrentTop()}
+    <div class="panel" style="margin-top:20px">
+      <div class="row gap20" style="padding:20px 20px 0">
+        <div style="width:270px;height:152px;border-radius:12px;overflow:hidden;position:relative;flex:none"><img src="${epThumb(s, 7)}" style="width:100%;height:100%;object-fit:cover">
+          <div class="prog"><div style="width:39%"></div></div></div>
         <div class="grow">
-          <div class="row gap8"><span class="tag accent">${ic("play", "i16")}Playing</span><span class="tag">Batch, 24 files</span><span class="tag">Nyaa</span></div>
-          <h2 style="margin-top:10px" class="ell">[Judas] Vinland Saga S1 (BD 1080p HEVC x265 10bit Dual-Audio)</h2>
-          <div class="dim" style="margin-top:4px">Episode 7, 34.2 GB</div>
-          <div class="row gap24" style="margin-top:14px;font-weight:600">
-            <span class="row gap8">${ic("arrow-down", "i20")}8.4 MB/s</span><span class="row gap8 dim">${ic("arrow-up", "i20")}320 KB/s</span>
-            <span class="row gap8 dim">${ic("users", "i20")}42 peers, 118 seeds</span><span class="row gap8 dim">${ic("memory-stick", "i20")}1.2 / 3.4 GB RAM</span>
-          </div>
+          <div class="row gap8"><span class="tag accent">${ic("arrow-down", "i16")}Downloading</span><span class="tag">Nyaa</span><span class="tag">1080p</span><span class="tag">HEVC</span></div>
+          <div class="ell" style="font-size:24px;font-weight:700;margin-top:10px">${title(s)}</div>
+          <div class="ell" style="font-weight:600;margin-top:2px">Episode 7, ${epTitle(s, 7)}</div>
+          <div class="dim ell" style="font-size:14px;margin-top:6px">[Judas] Sousou no Frieren S1 (BD 1080p HEVC x265 10bit Dual-Audio), 34.2 GB</div>
         </div>
-        <div class="col gap8"><div class="btn sm">${ic("pause", "i20")}Pause</div><div class="btn sm danger">${ic("x", "i20")}Stop</div></div>
+        <div class="col gap8" style="width:172px"><div class="btn sm primary">${ic("play", "i20")}Watch</div>
+          <div class="btn sm">${ic("pause", "i20")}Pause</div><div class="btn sm danger">${ic("x", "i20")}Stop</div></div>
       </div>
-      <div class="row gap12" style="margin-top:22px;font-size:14px;font-weight:600" ><span class="dim">Episode 7 in RAM</span><div class="grow"></div>
-        <span class="row gap8 faint"><span style="width:12px;height:12px;border-radius:3px;background:color-mix(in srgb,var(--accent) 45%,transparent)"></span>Kept for seeking back</span>
-        <span class="row gap8 faint"><span style="width:12px;height:12px;border-radius:3px;background:var(--accent)"></span>Buffered ahead</span>
-        <span class="row gap8 faint"><span style="width:12px;height:12px;border-radius:3px;background:var(--surface-3)"></span>Not in RAM</span></div>
-      <div class="row" style="gap:2px;margin-top:10px">${pieces}</div>
-      <div class="row" style="margin-top:6px;font-size:14px;font-weight:600"><span class="faint">0:00</span><div class="grow"></div><span style="color:var(--text)">▲ 9:12 playhead, 6 min buffered</span><div class="grow"></div><span class="faint">23:40</span></div>
+      <div style="padding:20px 20px 0">
+        <div style="position:relative"><div class="row" style="gap:2px">${pieces}</div>
+          <div style="position:absolute;left:${at}%;top:-4px;width:4px;height:28px;margin-left:-2px;border-radius:2px;background:var(--text)"></div></div>
+        <div style="position:relative;height:20px;margin-top:8px;font-size:14px;font-weight:600">
+          <span class="dim" style="position:absolute;left:0">0:00</span><span style="position:absolute;left:${at}%;transform:translateX(-50%)">9:12</span>
+          <span class="dim" style="position:absolute;right:0">23:40</span></div>
+      </div>
+      <div class="row" style="margin:14px 0 16px">
+        <div style="display:contents">${torrentFact("Download", "8.4 MB/s", "", `<svg viewBox="0 0 120 28" preserveAspectRatio="none" style="flex:1;min-width:0;height:28px"><polyline points="${spark}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`).replace("border-left:1px solid var(--line)", "")}</div>
+        ${torrentFact("Upload", "320 kB/s", "210 MB sent")}
+        ${torrentFact("Buffered", "6 min", "340 MB")}
+        ${torrentFact("Peers", "42", "18 seeds")}
+        ${torrentFact("Memory", "1.2 GB", "", `<div class="bar grow"><div style="width:35%"></div></div><span class="dim" style="font-size:14px;white-space:nowrap">of 3.4 GB</span>`)}
+      </div>
     </div>
-    <div class="row gap20" style="margin-top:20px;align-items:stretch">
-      <div class="panel grow" style="padding:20px">
-        <div class="row"><h3>Network</h3><div class="grow"></div><span class="dim" style="font-size:14px;font-weight:600">Last 2 minutes</span></div>
-        <svg viewBox="0 0 600 100" preserveAspectRatio="none" style="width:100%;height:120px;margin-top:12px">
-          <polyline points="0,100 ${path} 600,100" fill="color-mix(in srgb, var(--accent) 18%, transparent)" stroke="none"/>
-          <polyline points="${path}" fill="none" stroke="var(--accent)" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
-        <div class="row gap24" style="margin-top:12px;font-size:14px;font-weight:600"><span>Session ${ic("arrow-down", "i16")} 4.1 GB</span><span class="dim">${ic("arrow-up", "i16")} 210 MB</span></div>
-      </div>
-      <div class="panel" style="width:420px;padding:6px 0">
-        ${listRow("history", "Bocchi the Rock! E3", "Stopped", `<div class="btn sm icon ghost">${ic("rotate-cw", "i20")}</div>`)}
-        ${listRow("history", "[SubsPlease] Dandadan - 05", "Yesterday, 1.3 GB", `<div class="btn sm icon ghost">${ic("rotate-cw", "i20")}</div>`)}
-        ${listRow("history", "Kaguya-sama S3 batch", "3 days ago, 15 GB", `<div class="btn sm icon ghost">${ic("rotate-cw", "i20")}</div>`)}
-      </div>
+    <div class="row gap20" style="margin-top:20px;align-items:flex-start">
+      <div class="grow"><div class="row" style="height:24px;margin-bottom:10px"><h3>28 episodes</h3><div class="grow"></div><span class="dim" style="font-size:14px;font-weight:600">6 watched</span></div>
+        <div class="panel" style="overflow:hidden">${[6, 7, 8, 9, 10].map(file).join("")}</div></div>
+      <div style="width:420px"><div class="row" style="height:24px;margin-bottom:10px"><h3>Recent</h3></div>
+        <div class="panel" style="overflow:hidden">${torrentRecent.slice(0, 5).map(recent).join("")}</div></div>
     </div>`, { status: {} });
 };
+
+const torrentCard = (r, focus) => `<div style="min-width:0">
+  <div class="wide" style="width:100%"><div class="art ${focus ? "focus-ring" : ""}"><img src="${epThumb(r.s, r.ep)}">
+    ${r.progress < 100 ? `<div class="prog"><div style="width:${r.progress}%"></div></div>` : ""}</div>
+  <div class="t ell">${title(r.s)}</div><div class="m ell">Episode ${r.ep}, ${r.left.toLowerCase()}</div>
+  <div class="m ell">${r.meta}, ${r.date.toLowerCase()}</div></div></div>`;
+
+SCREENS["torrents-idle"] = () => shell("torrents", `${torrentTop()}
+  <div class="row" style="margin-top:24px;height:24px"><h3>Recent</h3></div>
+  <div style="margin-top:14px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px 20px">${torrentRecent.map((r, i) => torrentCard(r, i === 0)).join("")}</div>`,
+  { torrents: 0, status: { torrent: null } });
+
+SCREENS["torrents-empty"] = () => shell("torrents", `<div class="row topline" style="height:56px"><h1>Torrents</h1></div>
+  <div class="col" style="height:620px;align-items:center;justify-content:center;gap:16px">
+    <span class="dim">${ic("magnet", "i44")}</span><h2>No torrents yet</h2>
+    <div class="row gap12" style="margin-top:8px"><div class="btn primary">${ic("plus", "i20")}Add torrent</div><div class="btn">${ic("search", "i20")}Search anime</div></div></div>`,
+  { torrents: 0, status: { torrent: null } });
 
 SCREENS["torrent-add"] = () => {
   const modal = `<div class="scrim"></div><div class="modal" style="width:640px">

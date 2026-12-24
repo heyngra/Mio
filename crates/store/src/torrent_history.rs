@@ -68,6 +68,10 @@ pub struct Entry {
     pub wanted: Option<Want>,
     #[serde(default)]
     pub episodes: Vec<Played>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub release: String,
+    #[serde(default)]
+    pub videos: usize,
 }
 
 impl Entry {
@@ -77,6 +81,10 @@ impl Entry {
         } else {
             self.hash == other.hash
         }
+    }
+
+    fn replaced_by(&self, newer: &Entry) -> bool {
+        self.same(newer) || self.show == 0 && self.hash == newer.hash
     }
 
     fn played(&self) -> Played {
@@ -156,6 +164,8 @@ fn read(store: &dyn Store) -> Vec<Entry> {
                     date: o.date,
                     wanted: None,
                     episodes: Vec::new(),
+                    release: String::new(),
+                    videos: 0,
                 })
                 .collect()
         })
@@ -197,17 +207,18 @@ pub fn blob_name(hash: &str) -> String {
 pub fn record(store: &dyn Store, mut entry: Entry) -> Result<Recorded> {
     let mut entries = load(store);
     let mut episodes = vec![entry.played()];
-    if let Some(old) = entries.iter().find(|e| e.same(&entry)) {
-        episodes.extend(
-            old.episodes
-                .iter()
-                .filter(|p| p.episode != entry.episode)
-                .cloned(),
-        );
+    for played in entries
+        .iter()
+        .filter(|e| e.replaced_by(&entry))
+        .flat_map(|e| &e.episodes)
+    {
+        if episodes.iter().all(|p| p.episode != played.episode) {
+            episodes.push(played.clone());
+        }
     }
     let mut dropped = episodes.split_off(episodes.len().min(MAX_EPISODES));
     entry.episodes = episodes;
-    entries.retain(|e| !e.same(&entry));
+    entries.retain(|e| !e.replaced_by(&entry));
     entries.insert(0, entry);
     let gone = entries.split_off(entries.len().min(MAX_SHOWS));
     dropped.extend(gone.into_iter().flat_map(|e| e.episodes));
@@ -374,6 +385,8 @@ mod tests {
             date,
             wanted: None,
             episodes: Vec::new(),
+            release: String::new(),
+            videos: 0,
         }
     }
 
@@ -431,6 +444,27 @@ mod tests {
             list.iter().map(|e| e.hash.as_str()).collect::<Vec<_>>(),
             ["aa", "bb"]
         );
+    }
+
+    #[test]
+    fn a_known_show_replaces_the_unknown_entry_of_its_torrent() {
+        let store = MemoryStore::new();
+        let mut second = entry(1, "aa", 10);
+        second.episode = "al:1:2".into();
+        record(&store, second).unwrap();
+        let mut stray = entry(0, "aa", 20);
+        stray.episode = "bt:aa:0".into();
+        record(&store, stray.clone()).unwrap();
+        assert_eq!(load(&store).len(), 2);
+        record(&store, entry(1, "aa", 30)).unwrap();
+        let list = load(&store);
+        assert_eq!(list.iter().map(|e| e.show).collect::<Vec<_>>(), [1]);
+        let episodes: Vec<_> = list[0]
+            .episodes
+            .iter()
+            .map(|p| p.episode.as_str())
+            .collect();
+        assert_eq!(episodes, ["al:1:1", "bt:aa:0", "al:1:2"]);
     }
 
     #[test]

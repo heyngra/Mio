@@ -11,6 +11,7 @@ export component Toast inherits DialogCard {
     callback dismiss();
     in property <float> timer: -1;
     in property <bool> clamped;
+    in property <bool> action-focused;
     private property <color> tone: data.kind == "warn" ? Theme.warn : data.kind == "ok" ? Theme.ok : data.kind == "danger" ? Theme.danger : Theme.accent;
     border-radius: 14px;
     drop-shadow-blur: 34px;
@@ -86,6 +87,7 @@ export component Toast inherits DialogCard {
                     Button {
                         small: true;
                         text: root.data.action;
+                        focused: root.action-focused;
                         kind: root.data.dismiss != "" ? "primary" : "normal";
                         clicked => {
                             root.action();

@@ -1,0 +1,13 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { TorrentsMock } from "../components/torrents-mock.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+    TorrentsMock {
+        x: 92px;
+        width: parent.width - 92px;
+        height: parent.height;
+        status-room: 300px;
+    }
+}

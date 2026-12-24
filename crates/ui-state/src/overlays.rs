@@ -258,6 +258,11 @@ impl Overlays {
         self.toasts.iter().take(MAX_VISIBLE)
     }
 
+    pub fn note_action(&mut self, id: u32) -> Option<Action> {
+        let at = self.notes.iter().position(|n| n.id == id)?;
+        self.notes.remove(at).toast.action.map(|(_, action)| action)
+    }
+
     pub fn dismiss(&mut self, id: u32, now: Instant) -> Option<Toast> {
         let at = self.toasts.iter().position(|s| s.id == id)?;
         let shown = self.toasts.remove(at);

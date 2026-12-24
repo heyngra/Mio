@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use mio_system::{Battery, Power, battery, local_hm, millis_to_next_minute};
 use slint::{ModelRc, SharedString, TimerMode, VecModel};
 
+use super::playback::PAUSED_VIDEO;
 use super::{App, with_app};
 
 const MODAL_STEP: f32 = 60.0;
@@ -310,7 +311,11 @@ impl App {
     }
 
     pub(super) fn toast_dismiss(&mut self, id: i32) {
-        self.overlays.dismiss(id as u32, Instant::now());
+        let now = Instant::now();
+        let gone = self.overlays.dismiss(id as u32, now);
+        if gone.is_some_and(|t| t.key == Some(PAUSED_VIDEO)) {
+            self.overlays.remove_toast(PAUSED_VIDEO, now);
+        }
         self.sync_overlays();
     }
 
@@ -469,7 +474,7 @@ impl App {
     pub(super) fn leave_screen(&mut self) {
         match self.screen {
             Screen::Wifi => self.leave_wifi(),
-            Screen::Player if !self.split() => self.stop(),
+            Screen::Player if !self.split() => self.leave_player(),
             _ => {}
         }
     }

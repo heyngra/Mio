@@ -51,6 +51,8 @@ impl App {
             date: unix_now(),
             wanted: current.target.as_ref().map(|t| t.wanted.into()),
             episodes: Vec::new(),
+            release: current.title.clone(),
+            videos: current.videos,
         };
         match torrent_history::record(&*self.store, entry) {
             Ok(recorded) => self.torrents.history = recorded.entries,
@@ -89,9 +91,29 @@ impl App {
             .filter(|e| Some(&e.hash) != open_hash.as_ref())
             .nth(index)
             .cloned();
-        if let Some(entry) = entry {
-            self.torrent_reopen(&entry, None);
+        if let Some(entry) = entry
+            && !self.reopen_paused(&MediaKey(entry.episode.clone()))
+        {
+            let target = entry
+                .wanted
+                .and_then(|w| self.remembered_target(&entry, w.into()));
+            self.torrent_reopen(&entry, target);
         }
+    }
+
+    fn remembered_target(&self, entry: &HistoryEntry, wanted: Wanted) -> Option<Target> {
+        let (show, _) = MediaKey(entry.episode.clone()).parse_al()?;
+        Some(Target {
+            show,
+            title: self
+                .meta
+                .data
+                .by_id(show)
+                .map_or_else(|| entry.title.clone(), |s| s.title().to_owned()),
+            wanted,
+            choice: None,
+            source: String::new(),
+        })
     }
 
     pub(crate) fn torrent_resume_key(&mut self, key: &MediaKey) {

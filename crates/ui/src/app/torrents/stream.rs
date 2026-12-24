@@ -193,7 +193,7 @@ impl App {
     pub(super) fn torrent_stream_ready(
         &mut self,
         stream: u64,
-        current: Current,
+        mut current: Current,
         result: Result<String, String>,
     ) {
         if stream != self.torrents.stream {
@@ -208,9 +208,22 @@ impl App {
                     "magnet",
                     "Could not start this torrent",
                 ));
+                if self.parked() && self.torrent_playing() {
+                    self.stop();
+                }
                 return;
             }
         };
+        if current.key.parse_torrent().is_some()
+            && let Some(file) = current.files.iter().find(|f| f.index == current.file_index)
+        {
+            (current.key, current.show) = self.stream_key(
+                &current.info_hash,
+                &file.path,
+                current.file_index,
+                current.target.as_ref(),
+            );
+        }
         self.torrent_history_add(&current);
         if let Some(target) = &current.target {
             save_choice(&*self.store, target);
@@ -289,6 +302,9 @@ impl App {
     }
 
     pub(crate) fn feed_torrent_position(&mut self) {
+        if !self.torrent_playing() {
+            return;
+        }
         let (position, duration) = (self.player.position(), self.live.state.duration);
         let (Some(engine), Some(current)) = (&self.torrents.engine, &mut self.torrents.current)
         else {
@@ -341,6 +357,9 @@ impl App {
     }
 
     pub(crate) fn torrent_stop(&mut self) {
+        if self.torrent_playing() {
+            self.stop();
+        }
         if let Some(engine) = &self.torrents.engine {
             engine.stop();
         }
@@ -350,6 +369,7 @@ impl App {
         self.torrents.stats = Stats::default();
         self.torrents.samples.clear();
         self.torrents.stop = 0;
+        self.torrents.last_episode = None;
         self.sync_rail_torrents();
         self.retime_torrents();
         self.sync_status();
@@ -378,10 +398,12 @@ impl App {
         let next = next_target(t)
             .and_then(|n| pick_episode(&current.files, n.wanted))
             .filter(|f| *f != current.file_index);
-        (
-            (t.title.clone(), self.episode_line(t.show, t.wanted.episode)),
-            next,
-        )
+        let title = self
+            .meta
+            .data
+            .by_id(t.show)
+            .map_or_else(|| t.title.clone(), |s| s.title().to_owned());
+        ((title, self.episode_line(t.show, t.wanted.episode)), next)
     }
 
     pub(super) fn hand_added_header(&self, key: &MediaKey, fallback: &str) -> (String, String) {
