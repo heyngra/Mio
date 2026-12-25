@@ -257,6 +257,8 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         bitlocker: Default::default(),
         eap: Default::default(),
         pppoe: Default::default(),
+        partitions: Default::default(),
+        partitions_allowed: super::partitionsui::allowed(),
         accounts: Default::default(),
         vpn: Default::default(),
         pads: Default::default(),

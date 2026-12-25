@@ -60,6 +60,12 @@ impl App {
     }
 
     pub(super) fn close_sheet(&mut self) {
+        if self.partitions_busy() {
+            return;
+        }
+        if self.sheet() == OverlayKind::Partition {
+            self.partition_form_closed();
+        }
         if matches!(
             self.sheet(),
             OverlayKind::AddTorrent | OverlayKind::TorrentFiles
@@ -102,6 +108,7 @@ impl App {
             OverlayKind::Repository => self.extension_osk_typed(text),
             OverlayKind::NetworkShare => self.share_osk_typed(text),
             OverlayKind::WifiEnterprise => self.eap_osk_typed(text),
+            OverlayKind::Partition => self.partition_osk_typed(text),
             OverlayKind::Pppoe => self.pppoe_osk_typed(text),
             OverlayKind::UnlockDrive => self.unlock_osk_typed(text),
             OverlayKind::BtPasskey => self.bt_entry_osk_typed(text),
@@ -115,6 +122,7 @@ impl App {
             OverlayKind::Repository => self.extension_osk_close(),
             OverlayKind::NetworkShare => self.share_osk_close(),
             OverlayKind::WifiEnterprise => self.eap_osk_close(),
+            OverlayKind::Partition => self.partition_osk_close(),
             OverlayKind::Pppoe => self.pppoe_osk_close(),
             OverlayKind::UnlockDrive => self.unlock_osk_close(),
             OverlayKind::BtPasskey => self.bt_entry_osk_close(),
@@ -207,6 +215,7 @@ impl App {
                 .unwrap_or(-1),
             OverlayKind::BtPasskey => self.bt_entry_focus(),
             OverlayKind::AllowHosts => self.hosts_ask_focus(),
+            OverlayKind::Partition => self.partition_focus(),
             OverlayKind::Pppoe => self.pppoe_focus(),
             _ => -1,
         }
@@ -406,6 +415,9 @@ impl App {
         if open == OverlayKind::WifiEnterprise {
             return self.input_eap_form(input);
         }
+        if open == OverlayKind::Partition {
+            return self.input_partition_form(input);
+        }
         if open == OverlayKind::Pppoe {
             return self.input_pppoe_form(input);
         }
@@ -548,6 +560,9 @@ impl App {
     }
 
     pub(super) fn power(&mut self, power: Power) {
+        if self.partitions_busy() {
+            return;
+        }
         self.save_before_power();
         self.handle(Action::Power(power));
     }

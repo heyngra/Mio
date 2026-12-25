@@ -39,6 +39,8 @@ import { AddRepositoryModal } from "overlays/add-repository.slint";
 import { NetworkShareModal } from "overlays/network-share.slint";
 import { WifiEnterpriseModal } from "overlays/wifi-enterprise.slint";
 import { PppoeModal } from "overlays/pppoe.slint";
+import { PartitionModal } from "overlays/partition.slint";
+import { PartRowData, PartButtonData, PartLook } from "settings/partitions.slint";
 import { UnlockDriveModal } from "overlays/unlock-drive.slint";
 import { BtPasskeyModal } from "overlays/bt-passkey.slint";
 import { AllowHostsModal, HostLine } from "overlays/allow-hosts.slint";
@@ -140,7 +142,7 @@ export component AppWindow inherits Window {
     in property <string> osk-layout: "us";
     private property <bool> hints-shown: Pad.active && Pad.hints.length > 0 && !root.focus-away;
     private property <bool> layered: root.modal-open || Overlay.open != OverlayKind.none || CardMenu.open || Picker.open || Notes.open || LibraryMenu.open || StatusFacet.open || EditSheet.open || ListMenu.open || FixMatch.open;
-    out property <bool> sheet-keyboard: FixMatch.open ? FixMatch.osk : EditSheet.open ? EditSheet.osk : (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust) || (Overlay.open == OverlayKind.wifi-enterprise && Overlay.eap-osk) || (Overlay.open == OverlayKind.pppoe && Overlay.pppoe-osk) || (Overlay.open == OverlayKind.unlock-drive && Overlay.unlock-osk) || (Overlay.open == OverlayKind.bt-passkey && Overlay.btkey-osk);
+    out property <bool> sheet-keyboard: FixMatch.open ? FixMatch.osk : EditSheet.open ? EditSheet.osk : (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust) || (Overlay.open == OverlayKind.wifi-enterprise && Overlay.eap-osk) || (Overlay.open == OverlayKind.pppoe && Overlay.pppoe-osk) || (Overlay.open == OverlayKind.partition && Overlay.part-osk) || (Overlay.open == OverlayKind.unlock-drive && Overlay.unlock-osk) || (Overlay.open == OverlayKind.bt-passkey && Overlay.btkey-osk);
 
     in property <bool> mouse-active: true;
     private property <bool> pointer-on-player: (root.player-screen && !root.layered) || (root.video-playing && Player.over-video);
@@ -695,6 +697,10 @@ export component AppWindow inherits Window {
                     height: parent.height;
                 }
                 if Overlay.open == OverlayKind.pppoe: PppoeModal {
+                    width: parent.width;
+                    height: parent.height;
+                }
+                if Overlay.open == OverlayKind.partition: PartitionModal {
                     width: parent.width;
                     height: parent.height;
                 }

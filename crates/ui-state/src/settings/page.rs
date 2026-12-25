@@ -144,29 +144,28 @@ fn groups_of(state: &SettingsState, view: &SettingsView) -> Vec<(&'static str, V
             ),
         ],
         Category::Storage => {
-            let mut rows = Vec::new();
+            let mut stick = Vec::new();
             if state.stick_attached {
-                rows.push(Item::StickSpace);
+                stick.push(Item::StickSpace);
+                if view.partitions_allowed {
+                    stick.push(Item::StickPartitions);
+                }
+                stick.push(Item::Eject);
             }
-            rows.extend([
-                Item::Folders,
-                Item::HiddenShows,
-                Item::Data,
-                Item::ClearCache,
-                Item::ShareCache,
-            ]);
-            if state.stick_attached {
-                rows.push(Item::Eject);
-            }
+            let mut data = vec![Item::Data, Item::ClearCache, Item::ShareCache];
             if matches!(
                 view.data,
                 crate::data_state::DataState::Desktop
                     | crate::data_state::DataState::Stick
                     | crate::data_state::DataState::Full
             ) {
-                rows.push(Item::Forget);
+                data.push(Item::Forget);
             }
-            vec![("", rows)]
+            vec![
+                ("Mio stick", stick),
+                ("Library", vec![Item::Folders, Item::HiddenShows]),
+                ("Data", data),
+            ]
         }
         Category::Input => vec![
             (
@@ -428,6 +427,7 @@ impl SettingsState {
             has_ethernet: mio_system::wired_present(),
             pads_scan: PadScan::NoAdapter,
             licences: false,
+            partitions: false,
             want: None,
             switches: Vec::new(),
             scale_cap: 0.0,
@@ -459,6 +459,7 @@ impl SettingsState {
         self.cat.select(index);
         self.confirm_forget = false;
         self.licences = false;
+        self.partitions = false;
         self.device = None;
         self.pad = None;
         self.reset_rows();
@@ -500,9 +501,34 @@ impl SettingsState {
         true
     }
 
+    pub fn open_partitions(&mut self) {
+        self.partitions = true;
+        self.reset_rows();
+    }
+
+    pub fn close_partitions(&mut self) -> bool {
+        if !self.partitions {
+            return false;
+        }
+        self.partitions = false;
+        self.reset_rows();
+        self.focus_item(Item::StickPartitions);
+        true
+    }
+
     fn groups(&self, view: &SettingsView) -> Vec<(&'static str, Vec<Item>)> {
         if self.licences && self.category() == Category::About {
             return vec![("Licences", (0..LICENCES.len()).map(Item::Licence).collect())];
+        }
+        if self.partitions && self.category() == Category::Storage {
+            let rows = view.partitions.map_or(&[][..], |p| &p.rows);
+            return rows
+                .iter()
+                .map(|row| {
+                    let buttons = row.buttons.iter().copied();
+                    ("", buttons.map(Item::Partition).collect())
+                })
+                .collect();
         }
         if self.pad.is_some() && self.category() == Category::Input {
             return vec![
@@ -559,6 +585,15 @@ impl SettingsState {
             ..Page::default()
         };
         for (title, items) in self.groups(view) {
+            if self.partitions {
+                let ids = items.into_iter().map(|item| {
+                    self.items.push(item);
+                    self.switches.push(None);
+                    self.items.len() - 1
+                });
+                page.part_ids.push(ids.collect());
+                continue;
+            }
             let mut rows = Vec::new();
             let mut header = None;
             for item in items {
@@ -1069,7 +1104,7 @@ impl SettingsState {
             },
             Item::StickSpace => PageRow {
                 icon: "usb",
-                title: "Mio stick".into(),
+                title: "Space".into(),
                 value: view
                     .system
                     .stick
@@ -1103,7 +1138,9 @@ impl SettingsState {
                 value: LICENCES[i].1.into(),
                 ..row
             },
-            Item::Eject => row.link("usb", "Eject the stick", ""),
+            Item::Partition(_) => row,
+            Item::StickPartitions => row.link("layers", "Manage partitions", ""),
+            Item::Eject => row.link("log-out", "Eject the stick", ""),
             Item::Forget => {
                 if self.confirm_forget {
                     PageRow {

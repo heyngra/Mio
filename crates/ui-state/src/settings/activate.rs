@@ -157,6 +157,8 @@ impl SettingsState {
             Item::Folders => Some(Outcome::Action(Action::OpenFolders)),
             Item::HiddenShows if !prefs.hidden.is_empty() => Some(Outcome::Choose(item)),
             Item::HiddenShows => None,
+            Item::StickPartitions => Some(Outcome::Action(Action::OpenPartitions)),
+            Item::Partition(action) => Some(Outcome::Action(Action::Partition(action))),
             Item::Eject => Some(Outcome::Action(Action::EjectStick)),
             Item::Forget => {
                 self.confirm_forget = !self.confirm_forget;

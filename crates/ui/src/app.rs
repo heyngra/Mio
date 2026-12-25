@@ -66,6 +66,7 @@ mod metaui;
 mod modal;
 mod night;
 mod onboardingui;
+mod partitionsui;
 mod picker;
 mod playback;
 mod playerui;
@@ -534,6 +535,8 @@ pub struct App {
     shares: sharesui::SharesUi,
     eap: eapui::EapUi,
     pppoe: pppoeui::PppoeUi,
+    partitions: partitionsui::PartitionsUi,
+    partitions_allowed: bool,
     bitlocker: bitlockerui::BitlockerUi,
     aliases: Arc<mio_store::AliasStore>,
     accounts: accountsui::AccountsState,
@@ -1857,6 +1860,10 @@ impl App {
             | Action::ResumePaused
             | Action::StartOver
             | Action::EjectStick
+            | Action::OpenPartitions
+            | Action::ShowPartitions
+            | Action::Partition(..)
+            | Action::DeletePartition(..)
             | Action::VentoySetup
             | Action::PauseOnDisconnect
             | Action::DeveloperMode

@@ -256,7 +256,7 @@ impl App {
             };
         }
         if matches!(input.key, Key::Escape | Key::Backspace | Key::Left)
-            && self.settings.close_licences()
+            && (self.settings.close_licences() || self.close_partitions())
         {
             return None;
         }
@@ -401,6 +401,7 @@ impl App {
         let gamepads = self.gamepad_rows();
         let pad_page = self.pad_page();
         let screens = self.screens_view();
+        let partitions = self.partitions_view();
         let view = SettingsView {
             prefs: &self.prefs,
             folders,
@@ -443,6 +444,8 @@ impl App {
                 .get(mio_accounts::Provider::Mal)
                 .is_some(),
             screens: screens.as_ref(),
+            partitions_allowed: self.partitions_allowed,
+            partitions: partitions.as_ref(),
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {
@@ -464,6 +467,7 @@ impl App {
         );
         sync_pad(&settings, page.pad.as_ref());
         settings.set_cards(page.cards);
+        self.sync_partitions(&page);
         settings.set_theme_id(page.theme as i32);
         let rows = page.screens.as_ref().zip(screens.as_ref());
         settings.set_screens(rows.is_some());
