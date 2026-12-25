@@ -21,7 +21,7 @@ const GOOD_AFTER: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub(super) struct Updates {
-    status: Status,
+    pub(super) status: Status,
     request: Option<Request>,
     without_backup: bool,
     staged_without_backup: Option<Power>,
@@ -138,7 +138,12 @@ impl App {
                     app.releases_boot(Boot::Settled);
                 });
             }
-            Err(e) => eprintln!("mio: cannot keep this update: {e:#}"),
+            Err(e) => {
+                status.set(RemoteState::Failed(format!(
+                    "cannot keep this update: {e:#}"
+                )));
+                eprintln!("mio: cannot keep this update: {e:#}");
+            }
         });
     }
 

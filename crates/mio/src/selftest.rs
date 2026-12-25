@@ -248,6 +248,16 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
             ok = false;
         }
     }
+    if ok && remote.trial_pending() {
+        println!(
+            "selftest: step waiting for trial keep (+{:.1}s)",
+            t0.elapsed().as_secs_f64()
+        );
+        let wait = Instant::now();
+        while remote.trial_pending() && wait.elapsed() < Duration::from_secs(60) {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
     println!("selftest {}", if ok { "PASS" } else { "FAIL" });
     EXIT_CODE.store(!ok as i32, Ordering::SeqCst);
     remote.close();

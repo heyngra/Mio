@@ -182,6 +182,7 @@ pub struct Remote {
     pub player: Player,
     pub counters: Arc<Counters>,
     display_hz: Arc<AtomicU64>,
+    update_status: mio_update::remote::Status,
 }
 
 impl Remote {
@@ -191,6 +192,10 @@ impl Remote {
 
     pub fn display_hz(&self) -> Option<f64> {
         Some(f64::from_bits(self.display_hz.load(Ordering::Acquire))).filter(|v| !v.is_nan())
+    }
+
+    pub fn trial_pending(&self) -> bool {
+        self.update_status.get() == mio_update::remote::State::Trial
     }
 
     pub fn close(&self) {
