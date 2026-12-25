@@ -1,5 +1,6 @@
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
+use crate::exfat;
 use mio_util::gpt::{
     ENTRY_COUNT, ENTRY_SIZE, Header, HeaderFields, build_header, crc32, decode_name, guid_bytes,
     u64_at,
@@ -12,12 +13,15 @@ const BACKUP_SECTORS: u64 = ENTRY_SECTORS + 1;
 const ALIGN: u64 = 2048;
 pub const CLEAR_SECTORS: u64 = ALIGN;
 const LINUX_FS: &str = "0FC63DAF-8483-4772-8E79-3D69D8477DE4";
+const BASIC_DATA: &str = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7";
 const EFI_SYSTEM: &str = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B";
 const LINUX_ROOT: &str = "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709";
 const ESP: &str = "ESP";
 const ROOT: &str = "root-a";
 const SPARE: &str = "root-b";
 const DATA: &str = "data";
+const MEDIA: &str = "mio-media";
+pub const MEDIA_MIN: u64 = exfat::MIN_SECTORS;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry([u8; ENTRY_SIZE]);
@@ -74,6 +78,12 @@ impl Entry {
         u64_at(&self.0, 48)
     }
 
+    pub fn is_media(&self) -> bool {
+        self.is_used()
+            && self.type_guid() == guid_bytes(BASIC_DATA)
+            && media_number(&self.name()).is_some()
+    }
+
     fn place(&mut self, first: u64, last: u64) {
         self.0[32..40].copy_from_slice(&first.to_le_bytes());
         self.0[40..48].copy_from_slice(&last.to_le_bytes());
@@ -98,6 +108,19 @@ pub struct Placed {
     pub from: Option<u64>,
     pub to: u64,
     pub sectors: u64,
+    pub media: Option<Media>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Media {
+    pub label: String,
+    pub serial: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaSpec {
+    pub label: String,
+    pub sectors: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -108,7 +131,6 @@ pub struct Plan {
 }
 
 pub fn needs(image: &Table, total: u64) -> (u64, u64) {
-    let align_up = |n: u64| n.div_ceil(ALIGN) * ALIGN;
     let images: u64 = image.used().map(|p| align_up(p.sectors())).sum();
     let spare = image
         .used()
@@ -132,7 +154,7 @@ pub fn with_last(table: &Table, index: usize, new_last: u64) -> Table {
 pub fn is_plain_data(entry: &Entry) -> bool {
     const LEGACY_BOOTABLE: u64 = 1 << 2;
     let t = entry.type_guid();
-    (t == guid_bytes("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7") || t == guid_bytes(LINUX_FS))
+    (t == guid_bytes(BASIC_DATA) || t == guid_bytes(LINUX_FS))
         && entry.attributes() & LEGACY_BOOTABLE == 0
 }
 
@@ -392,6 +414,7 @@ pub fn plan(
             from: Some(part.first()),
             to,
             sectors,
+            media: None,
         });
     }
 
@@ -435,6 +458,7 @@ pub fn plan(
             from: None,
             to,
             sectors,
+            media: None,
         });
         entries[slot] = entry;
         Ok(())
@@ -466,6 +490,184 @@ pub fn plan(
         placed,
         notes,
     })
+}
+
+fn media_number(name: &str) -> Option<u32> {
+    let rest = name.strip_prefix(MEDIA)?;
+    if rest.is_empty() {
+        return Some(1);
+    }
+    let digits = rest.strip_prefix('-')?;
+    (!digits.starts_with('0') && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| digits.parse().ok())
+        .flatten()
+}
+
+fn next_media_name(table: &Table) -> String {
+    let taken: Vec<u32> = table
+        .used()
+        .filter_map(|e| media_number(&e.name()))
+        .collect();
+    match (1..).find(|n| !taken.contains(n)) {
+        Some(1) | None => MEDIA.to_owned(),
+        Some(n) => format!("{MEDIA}-{n}"),
+    }
+}
+
+pub fn headroom(table: &Table, total: u64) -> u64 {
+    let root = table
+        .used()
+        .find(|e| e.name() == ROOT)
+        .map_or(0, Entry::sectors);
+    align_up(root + root / 4) + ALIGN + data_sectors(total)
+}
+
+pub fn free_spans(table: &Table, total: u64) -> Vec<(u64, u64)> {
+    let mut used: Vec<_> = table.used().map(|e| (e.first(), e.last())).collect();
+    used.sort_unstable();
+    gaps(&used, FIRST_USABLE, last_usable(total))
+        .into_iter()
+        .filter_map(|(first, last)| {
+            let first = align_up(first);
+            let end = (last + 1) / ALIGN * ALIGN;
+            (end > first).then(|| (first, end - first))
+        })
+        .collect()
+}
+
+pub fn room_in(table: &Table, total: u64, span: (u64, u64), reserve: u64) -> u64 {
+    let (first, sectors) = span;
+    let after = table.used().any(|e| e.first() > first);
+    if after {
+        sectors
+    } else {
+        let end = (last_usable(total) + 1) / ALIGN * ALIGN;
+        end.saturating_sub(first)
+            .saturating_sub(reserve)
+            .min(sectors)
+            / ALIGN
+            * ALIGN
+    }
+}
+
+pub fn media_room(table: &Table, total: u64) -> Option<(u64, u64)> {
+    let reserve = headroom(table, total);
+    free_spans(table, total)
+        .into_iter()
+        .map(|span| (span.0, room_in(table, total, span, reserve)))
+        .filter(|&(_, room)| room >= MEDIA_MIN)
+        .max_by_key(|&(_, room)| room)
+}
+
+pub fn max_media_sectors(existing: Option<&Table>, image: &Table, total: u64) -> u64 {
+    plan(existing, image, total, [1; 16])
+        .ok()
+        .filter(|p| p.notes.is_empty())
+        .and_then(|p| media_room(&p.table, total))
+        .map_or(0, |(_, room)| room)
+}
+
+pub fn plan_with_media(
+    existing: Option<&Table>,
+    image: &Table,
+    total: u64,
+    new_guid: [u8; 16],
+    media: Option<&MediaSpec>,
+) -> Result<Plan, String> {
+    let mut plan = plan(existing, image, total, new_guid)?;
+    let Some(media) = media else {
+        return Ok(plan);
+    };
+    let label = exfat::clean_label(&media.label)?;
+    let sectors = media.sectors / ALIGN * ALIGN;
+    let (mut first, room) = media_room(&plan.table, total)
+        .filter(|_| plan.notes.is_empty())
+        .ok_or("there is no room for an anime partition")?;
+    if !(MEDIA_MIN..=room).contains(&sectors) {
+        return Err(format!(
+            "the anime partition must be between {} and {}",
+            size(MEDIA_MIN),
+            size(room)
+        ));
+    }
+    if let Some(data) = plan
+        .placed
+        .iter_mut()
+        .find(|p| p.name == DATA && p.from.is_none() && p.to + p.sectors == first)
+    {
+        first = data.to;
+        data.to = first + sectors;
+        let (to, last) = (data.to, data.to + data.sectors - 1);
+        if let Some(entry) = plan.table.entries.iter_mut().find(|e| e.name() == DATA) {
+            entry.place(to, last);
+        }
+    }
+    let mut unique = new_guid;
+    unique[15] = 0xA0;
+    let serial = u32::from_le_bytes([new_guid[0], new_guid[1], new_guid[2], new_guid[3]]);
+    let name = add_media(&mut plan.table, unique, first, sectors)?;
+    plan.placed.push(Placed {
+        name,
+        from: None,
+        to: first,
+        sectors,
+        media: Some(Media { label, serial }),
+    });
+    Ok(plan)
+}
+
+pub fn add_media(
+    table: &mut Table,
+    unique: [u8; 16],
+    first: u64,
+    sectors: u64,
+) -> Result<String, String> {
+    let last = first
+        .checked_add(sectors)
+        .and_then(|end| end.checked_sub(1))
+        .ok_or("invalid partition size")?;
+    if !first.is_multiple_of(ALIGN) || !sectors.is_multiple_of(ALIGN) || sectors < MEDIA_MIN {
+        return Err("the anime partition has an invalid size or start".into());
+    }
+    if table.used().any(|e| first <= e.last() && e.first() <= last) {
+        return Err("the anime partition would overlap another partition".into());
+    }
+    if table.used().any(|e| e.unique_guid() == unique) {
+        return Err("the partition GUID is already in use".into());
+    }
+    let name = next_media_name(table);
+    let slot = table
+        .entries
+        .iter()
+        .position(|e| !e.is_used())
+        .ok_or("the partition table has no free entry")?;
+    let mut entry = Entry::new(BASIC_DATA, unique, &name);
+    entry.place(first, last);
+    table.entries[slot] = entry;
+    Ok(name)
+}
+
+pub fn remove_media(table: &mut Table, index: usize) -> Result<(), String> {
+    let entry = table
+        .entries
+        .get_mut(index)
+        .filter(|e| e.is_media())
+        .ok_or("only an anime partition made by Mio can be deleted")?;
+    *entry = Entry::empty();
+    Ok(())
+}
+
+pub fn read_installed<D: Read + Seek>(disk: &mut D, total: u64) -> Result<Table, String> {
+    let mut read = |lba| {
+        let table = read_table_at(disk, lba)?;
+        validate_stick(&table, last_usable(total))?;
+        Ok::<_, String>(table)
+    };
+    read(1).or_else(|_| read(total - 1))
+}
+
+fn align_up(sectors: u64) -> u64 {
+    sectors.div_ceil(ALIGN) * ALIGN
 }
 
 fn gaps(used: &[(u64, u64)], lo: u64, hi: u64) -> Vec<(u64, u64)> {
@@ -576,7 +778,7 @@ pub fn data_table(parts: &[(&str, u64, u64)]) -> Table {
         .enumerate()
         .map(|(i, &(name, first, last))| {
             let mut e = Entry::new(
-                system_type(name).unwrap_or("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"),
+                system_type(name).unwrap_or(BASIC_DATA),
                 [i as u8 + 1; 16],
                 name,
             );
@@ -853,6 +1055,116 @@ mod tests {
         assert_eq!(u64_at(header, 24), TOTAL - 1);
         assert_eq!(u64_at(header, 32), 1);
         assert_eq!(u64_at(header, 48), TOTAL - 34);
+    }
+
+    const GIB: u64 = 1024 * ALIGN;
+
+    fn media(gib: u64) -> MediaSpec {
+        MediaSpec {
+            label: "Anime".into(),
+            sectors: gib * GIB,
+        }
+    }
+
+    fn order(table: &Table) -> Vec<String> {
+        let mut parts: Vec<_> = table.used().collect();
+        parts.sort_by_key(|e| e.first());
+        parts.iter().map(|e| e.name()).collect()
+    }
+
+    #[test]
+    fn a_new_stick_puts_the_anime_partition_before_the_saved_data() {
+        let image = image_with_root(1000);
+        let total = 32 * GIB;
+        let planned = plan_with_media(None, &image, total, [7; 16], Some(&media(20))).unwrap();
+        assert_eq!(
+            order(&planned.table),
+            ["ESP", "root-a", "root-b", "mio-media", "data"]
+        );
+        let last = planned.table.used().map(Entry::last).max().unwrap();
+        assert!(last_usable(total) - last >= headroom(&planned.table, total) - ALIGN);
+        validate_stick(&planned.table, last_usable(total)).unwrap();
+        let media = planned.placed.iter().find(|p| p.media.is_some()).unwrap();
+        let entry = planned.table.used().find(|e| e.is_media()).unwrap();
+        assert_eq!((media.to, media.sectors), (entry.first(), 20 * GIB));
+        let data = planned.placed.iter().find(|p| p.name == DATA).unwrap();
+        let entry = planned.table.used().find(|e| e.name() == DATA).unwrap();
+        assert_eq!((data.to, data.sectors), (entry.first(), entry.sectors()));
+        assert!(encode(&planned.table, total).len() == 5);
+    }
+
+    #[test]
+    fn the_largest_anime_partition_leaves_room_for_updates() {
+        let image = image_with_root(1000);
+        for total in [8 * GIB, 16 * GIB, 32 * GIB, 238 * GIB] {
+            let most = max_media_sectors(None, &image, total);
+            assert_eq!(most % ALIGN, 0);
+            assert!(most >= MEDIA_MIN);
+            let spec = |sectors| MediaSpec {
+                label: "Anime".into(),
+                sectors,
+            };
+            let planned = plan_with_media(None, &image, total, [7; 16], Some(&spec(most))).unwrap();
+            let last = planned.table.used().map(Entry::last).max().unwrap();
+            assert!(last_usable(total) - last >= 1250 * ALIGN);
+            assert!(
+                plan_with_media(None, &image, total, [7; 16], Some(&spec(most + ALIGN))).is_err()
+            );
+            assert!(
+                plan_with_media(None, &image, total, [7; 16], Some(&spec(MEDIA_MIN - ALIGN)))
+                    .is_err()
+            );
+        }
+        assert_eq!(max_media_sectors(None, &image, 3 * GIB), 0);
+    }
+
+    #[test]
+    fn a_kept_anime_partition_survives_and_the_next_one_gets_a_number() {
+        let image = image_with_root(1000);
+        let total = 64 * GIB;
+        let first = plan_with_media(None, &image, total, [7; 16], Some(&media(10))).unwrap();
+        let kept = first.table.used().find(|e| e.is_media()).unwrap().clone();
+        let again = plan(Some(&first.table), &image, total, [8; 16]).unwrap();
+        assert!(again.table.entries.contains(&kept));
+        assert!(again.placed.iter().all(|p| p.media.is_none()));
+        let second =
+            plan_with_media(Some(&first.table), &image, total, [8; 16], Some(&media(5))).unwrap();
+        assert!(second.table.entries.contains(&kept));
+        assert_eq!(second.placed.last().unwrap().name, "mio-media-2");
+        assert_eq!(second.table.used().filter(|e| e.is_media()).count(), 2);
+    }
+
+    #[test]
+    fn only_media_partitions_made_by_mio_can_be_removed() {
+        let mut table = data_table(&[
+            ("ESP", 2048, 4095),
+            ("root-a", 4096, 6143),
+            ("data", 6144, 8191),
+            ("Basic data partition", 8192, 10239),
+            ("mio-media", 10240, 12287),
+            ("mio-media-x", 12288, 14335),
+            ("mio-media-02", 14336, 16383),
+        ]);
+        table.entries[7] = test_entry("mio-media-3", 16384, 18431);
+        for index in [0, 1, 2, 3, 5, 6, 7, 8, 500] {
+            let before = table.clone();
+            assert!(remove_media(&mut table, index).is_err(), "{index}");
+            assert_eq!(table, before);
+        }
+        remove_media(&mut table, 4).unwrap();
+        assert!(!table.entries[4].is_used());
+        assert_eq!(next_media_name(&table), "mio-media");
+    }
+
+    #[test]
+    fn a_media_partition_never_overlaps() {
+        let mut table = data_table(&[("ESP", 2048, 4095), ("data", 2 * GIB, 3 * GIB - 1)]);
+        assert!(add_media(&mut table, [9; 16], GIB, GIB).is_ok());
+        assert!(add_media(&mut table, [8; 16], GIB / 2, GIB).is_err());
+        assert!(add_media(&mut table, [8; 16], 3 * GIB - ALIGN, GIB).is_err());
+        assert!(add_media(&mut table, [8; 16], 3 * GIB + 1, GIB).is_err());
+        assert!(add_media(&mut table, [9; 16], 3 * GIB, GIB).is_err());
+        assert!(add_media(&mut table, [8; 16], u64::MAX / ALIGN * ALIGN, GIB).is_err());
     }
 
     #[test]

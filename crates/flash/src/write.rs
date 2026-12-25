@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use sha2::{Digest as _, Sha256};
 
+use crate::exfat;
 use crate::gpt::{self, Placed, Plan, SECTOR, Table};
 
 const CHUNK_SECTORS: u64 = 2048;
@@ -172,7 +173,7 @@ pub fn write_partitions<I: Read, D: Write + Seek>(
         digests[i] = result.map_err(|fault| match fault {
             Fault::Cancelled => WriteError::Cancelled,
             Fault::Image(e) => WriteError::Image(e),
-            Fault::Disk(e) => WriteError::Disk(p.name.clone(), e),
+            Fault::Disk(e) => WriteError::Disk(shown_name(p), e),
         })?;
         written += written_sectors(p);
     }
@@ -243,6 +244,17 @@ pub fn disarm<D: Write + Seek>(disk: &mut D, plan: &Plan) -> Result<(), String> 
     }
 }
 
+fn shown_name(p: &Placed) -> String {
+    p.media
+        .as_ref()
+        .map_or_else(|| p.name.clone(), |media| media.label.clone())
+}
+
+fn media_bytes(p: &Placed) -> Option<Vec<u8>> {
+    let media = p.media.as_ref()?;
+    exfat::metadata(p.to, p.sectors, &media.label, media.serial).ok()
+}
+
 fn written_sectors(p: &Placed) -> u64 {
     written_regions(p).map(|(_, sectors)| sectors).sum()
 }
@@ -250,10 +262,16 @@ fn written_sectors(p: &Placed) -> u64 {
 fn written_regions(p: &Placed) -> impl Iterator<Item = (u64, u64)> {
     let head = if p.from.is_some() {
         p.sectors
+    } else if let Some(sectors) = p
+        .media
+        .as_ref()
+        .and_then(|_| exfat::metadata_sectors(p.sectors).ok())
+    {
+        sectors
     } else {
         p.sectors.min(gpt::CLEAR_SECTORS)
     };
-    let tail = if p.from.is_none() && p.name == "data" {
+    let tail = if p.from.is_none() && (p.name == "data" || p.media.is_some()) {
         (p.sectors - head).min(gpt::CLEAR_SECTORS)
     } else {
         0
@@ -341,6 +359,11 @@ impl<I: Read> Stream<'_, I> {
 }
 
 fn prepared_bytes(p: &Placed, start: u64, sectors: u64) -> Vec<u8> {
+    if start == p.to
+        && let Some(bytes) = media_bytes(p)
+    {
+        return bytes;
+    }
     let mut bytes = vec![0; (sectors * SECTOR) as usize];
     if p.name == "data"
         && start == p.to
@@ -584,6 +607,57 @@ mod tests {
         let table_now = read_existing(&mut stick, STICK_SECTORS).unwrap().unwrap();
         let names: Vec<String> = table_now.used().map(|e| e.name()).collect();
         assert_eq!(names, ["ESP", "root-a", "root-b"]);
+    }
+
+    #[test]
+    fn an_anime_partition_is_formatted_and_read_back() {
+        const STICK: u64 = 700 * 2048;
+        let (image, image_table) = image();
+        let mut stick = Cursor::new(vec![0xAAu8; (STICK * SECTOR) as usize]);
+        let spec = gpt::MediaSpec {
+            label: "Anime".into(),
+            sectors: gpt::MEDIA_MIN,
+        };
+        let planned =
+            gpt::plan_with_media(None, &image_table, STICK, [3; 16], Some(&spec)).unwrap();
+        let writes = encode(&planned.table, STICK);
+        let never = AtomicBool::new(false);
+        let digests = write_partitions(
+            &mut image.get_ref().as_slice(),
+            &mut stick,
+            &planned,
+            &mut |_| {},
+            &never,
+        )
+        .unwrap();
+        write_table(&mut stick, &writes).unwrap();
+        read_back(
+            &mut stick,
+            &planned,
+            &digests,
+            &writes,
+            &mut |_, _| {},
+            &never,
+        )
+        .unwrap();
+        let media = planned.placed.iter().find(|p| p.media.is_some()).unwrap();
+        assert_eq!(crate::shrink::probe(&mut stick, media.to), Some("exFAT"));
+        let label = exfat::read_label(|lba, count| {
+            gpt::read_sectors(&mut stick, media.to + lba, count).ok()
+        });
+        assert_eq!(label.as_deref(), Some("Anime"));
+        stick.get_mut()[(media.to * SECTOR + 1_500_000) as usize] ^= 1;
+        assert!(
+            read_back(
+                &mut stick,
+                &planned,
+                &digests,
+                &writes,
+                &mut |_, _| {},
+                &never
+            )
+            .is_err()
+        );
     }
 
     #[test]

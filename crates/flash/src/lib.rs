@@ -1,6 +1,8 @@
 pub mod elevate;
+pub mod exfat;
 pub mod gpt;
 pub mod shrink;
+pub mod size;
 pub mod usb;
 pub mod write;
 
