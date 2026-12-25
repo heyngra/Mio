@@ -1,6 +1,7 @@
 import { SettingsGroupData, SettingsRowData } from "parts.slint";
 import { ScreenBox } from "screens.slint";
 import { AccountData } from "accounts.slint";
+import { PartRowData } from "partitions.slint";
 import { UpdateCard } from "updates.slint";
 import { PadShape, PadMark, PadCallout } from "pad.slint";
 
@@ -63,6 +64,11 @@ export global Settings {
     in property <string> device-battery;
     callback source-back();
     callback device-back();
+    in property <bool> partitions;
+    in property <bool> partitions-loading;
+    in property <string> partitions-stick;
+    in property <[PartRowData]> partition-rows;
+    callback partitions-back();
     callback theme-picked(int);
     in property <int> theme-id;
     in property <bool> screens;

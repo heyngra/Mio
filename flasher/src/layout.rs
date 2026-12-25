@@ -1,4 +1,4 @@
-use mio_flash::gpt::{self, Plan, SECTOR, Table};
+use mio_flash::gpt::{self, MediaSpec, Plan, SECTOR, Table};
 use mio_flash::shrink::{self, Target};
 
 use crate::sticks::{Layout, Part, StickInfo, display_name};
@@ -69,6 +69,7 @@ pub struct Preview {
     pub after: Vec<Seg>,
     pub choice: Result<Choice, String>,
     pub erase_shown: bool,
+    pub media_max: u64,
 }
 
 impl Preview {
@@ -78,6 +79,28 @@ impl Preview {
 }
 
 pub fn plan(
+    image: &Table,
+    stick: &StickInfo,
+    erase_wanted: bool,
+    guid: [u8; 16],
+    media: Option<&MediaSpec>,
+) -> Result<Choice, String> {
+    let mut choice = plan_mio(image, stick, erase_wanted, guid)?;
+    if media.is_some() {
+        let kept = match (&stick.layout, &choice.shrink) {
+            _ if choice.erase => None,
+            (Layout::Gpt(table, _), Some((target, last))) => {
+                Some(gpt::with_last(table, target.index, *last))
+            }
+            (Layout::Gpt(table, _), None) => Some(table.clone()),
+            _ => None,
+        };
+        choice.plan = gpt::plan_with_media(kept.as_ref(), image, stick.sectors, guid, media)?;
+    }
+    Ok(choice)
+}
+
+fn plan_mio(
     image: &Table,
     stick: &StickInfo,
     erase_wanted: bool,
@@ -142,8 +165,25 @@ fn keep(image: &Table, stick: &StickInfo, table: &Table, guid: [u8; 16]) -> Opti
     })
 }
 
-pub fn preview(image: &Table, stick: &StickInfo, erase_wanted: bool, guid: [u8; 16]) -> Preview {
-    let choice = plan(image, stick, erase_wanted, guid);
+pub fn preview(
+    image: &Table,
+    stick: &StickInfo,
+    erase_wanted: bool,
+    guid: [u8; 16],
+    media: Option<&MediaSpec>,
+) -> Preview {
+    let media_max = plan(image, stick, erase_wanted, guid, None)
+        .ok()
+        .filter(|c| c.plan.notes.is_empty())
+        .and_then(|c| gpt::media_room(&c.plan.table, stick.sectors))
+        .map_or(0, |(_, room)| room);
+    let choice = plan(
+        image,
+        stick,
+        erase_wanted,
+        guid,
+        media.filter(|_| media_max > 0),
+    );
     let erase_shown = match &stick.layout {
         Layout::Gpt(table, _) => keep(image, stick, table, guid).is_some(),
         _ => false,
@@ -179,6 +219,7 @@ pub fn preview(image: &Table, stick: &StickInfo, erase_wanted: bool, guid: [u8; 
         after,
         choice,
         erase_shown,
+        media_max,
     }
 }
 
@@ -205,12 +246,16 @@ fn after(choice: &Choice, parts: &[Part], sectors: u64) -> Vec<Seg> {
                     last: e.last(),
                     ..p.clone()
                 },
-                _ => Part {
-                    name: name.clone(),
-                    first: e.first(),
-                    last: e.last(),
-                    fs: None,
-                },
+                _ => {
+                    let media = placed.and_then(|p| p.media.as_ref());
+                    Part {
+                        name: name.clone(),
+                        first: e.first(),
+                        last: e.last(),
+                        fs: media.map(|_| "exFAT"),
+                        label: media.map(|m| m.label.clone()),
+                    }
+                }
             };
             (
                 Seg {
@@ -402,7 +447,7 @@ mod tests {
     #[test]
     fn a_blank_stick_gets_everything_new() {
         let s = stick(8 * 1024 * MIB, &[], &[]);
-        let p = preview(&image(), &s, false, [1; 16]);
+        let p = preview(&image(), &s, false, [1; 16], None);
         assert!(!p.erase_shown);
         assert!(!p.erase());
         assert_eq!(kinds(&p.before), [("Free".into(), Kind::Free)]);
@@ -431,7 +476,7 @@ mod tests {
             ],
             &[],
         );
-        let p = preview(&image(), &s, false, [1; 16]);
+        let p = preview(&image(), &s, false, [1; 16], None);
         assert!(p.erase_shown);
         assert_eq!(
             kinds(&p.after)[..4],
@@ -445,7 +490,7 @@ mod tests {
         let c = p.choice.as_ref().unwrap();
         assert!(matches!(note(c, &s, "Test"), Some(Note::Kept(t)) if t == "Saved data is kept"));
 
-        let erased = preview(&image(), &s, true, [1; 16]);
+        let erased = preview(&image(), &s, true, [1; 16], None);
         assert!(erased.erase());
         assert!(erased.before[..4].iter().all(|s| s.kind == Kind::Lost));
         assert!(erased.after[..4].iter().all(|s| s.kind == Kind::New));
@@ -460,7 +505,7 @@ mod tests {
             &[(MIB, b"NTFS    ", 3)],
         );
         assert!(s.shrink.is_some());
-        let p = preview(&image(), &s, false, [1; 16]);
+        let p = preview(&image(), &s, false, [1; 16], None);
         let c = p.choice.as_ref().unwrap();
         assert!(!c.erase);
         assert!(c.shrink.is_some());
@@ -480,10 +525,36 @@ mod tests {
         mbr[511] = 0xAA;
         let s = stick(total, &[], &[(0, &mbr, 0), (2048, b"EXFAT   ", 3)]);
         assert!(matches!(&s.layout, Layout::Other(parts) if parts.len() == 1));
-        let p = preview(&image(), &s, false, [1; 16]);
+        let p = preview(&image(), &s, false, [1; 16], None);
         assert!(!p.erase_shown);
         assert!(p.erase());
         assert_eq!(kinds(&p.before)[0], ("exFAT".into(), Kind::Lost));
+    }
+
+    #[test]
+    fn an_anime_partition_shows_before_the_free_space() {
+        let s = stick(32 * 1024 * MIB, &[], &[]);
+        let spec = MediaSpec {
+            label: "Movies".into(),
+            sectors: 20 * 1024 * MIB,
+        };
+        let p = preview(&image(), &s, false, [1; 16], Some(&spec));
+        assert!(p.media_max > spec.sectors);
+        assert_eq!(
+            kinds(&p.after),
+            [
+                ("ESP".into(), Kind::New),
+                ("root-a".into(), Kind::New),
+                ("root-b".into(), Kind::New),
+                ("Movies".into(), Kind::New),
+                ("data".into(), Kind::New),
+                ("Free".into(), Kind::Free),
+            ]
+        );
+        assert_eq!(p.after[3].detail, "exFAT, 20.0 GB");
+        let small = stick(2400 * MIB, &[], &[]);
+        let p = preview(&image(), &small, false, [1; 16], Some(&spec));
+        assert_eq!((p.media_max, p.choice.is_ok()), (0, true));
     }
 
     #[test]
@@ -493,6 +564,6 @@ mod tests {
         assert_eq!(fit(&img, 1200 * MIB), Fit::SingleSlot);
         assert_eq!(fit(&img, 512 * MIB), Fit::TooSmall);
         let tiny = stick(512 * MIB, &[], &[]);
-        assert!(preview(&img, &tiny, false, [1; 16]).choice.is_err());
+        assert!(preview(&img, &tiny, false, [1; 16], None).choice.is_err());
     }
 }

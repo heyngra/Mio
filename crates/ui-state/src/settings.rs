@@ -28,6 +28,7 @@ pub struct SettingsState {
     has_ethernet: bool,
     pads_scan: crate::bluetooth::PadScan,
     pub licences: bool,
+    pub partitions: bool,
     want: Option<Item>,
     switches: Vec<Option<bool>>,
     scale_cap: f32,
@@ -126,6 +127,8 @@ mod tests {
             pad_page: None,
             mal: true,
             screens: None,
+            partitions_allowed: false,
+            partitions: None,
         }
     }
 
@@ -1174,8 +1177,11 @@ mod tests {
         assert_eq!(rows[0].value, "3.1 GB free of 7.2 GB");
         assert_eq!(rows[0].bar, Some(0.57));
         assert_eq!(rows[0].sub, "Other data 71.0 MB");
+        assert!(!rows.iter().any(|r| r.title == "Manage partitions"));
         assert!(
-            rows.iter()
+            page.groups[2]
+                .rows
+                .iter()
                 .any(|r| r.title == "Saved data" && r.value == "42.0 MB")
         );
         let clear = state
@@ -1187,6 +1193,60 @@ mod tests {
             state.activate(clear, &mut Prefs::default()),
             Some(Outcome::Action(Action::ClearCache))
         );
+    }
+
+    #[test]
+    fn the_partition_page_lists_only_its_buttons_and_closes_with_the_category() {
+        use crate::partitions::{Look, PartAction, PartRow, PartitionsView};
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, true);
+        state.select_category(8);
+        let with = |partitions| SettingsView {
+            partitions_allowed: true,
+            partitions,
+            ..view(&prefs, &[])
+        };
+        let page = state.page(&with(None));
+        let titles: Vec<_> = page.groups.iter().map(|g| g.title.as_str()).collect();
+        assert_eq!(titles, ["Mio stick", "Library", "Data"]);
+        assert_eq!(page.groups[0].rows[1].title, "Manage partitions");
+        assert_eq!(
+            state.activate(1, &mut Prefs::default()),
+            Some(Outcome::Action(Action::OpenPartitions))
+        );
+        let row = |buttons| PartRow {
+            look: Look::Anime,
+            title: "Anime".into(),
+            sub: String::new(),
+            size: String::new(),
+            sectors: 1,
+            buttons,
+        };
+        let parts = PartitionsView {
+            rows: vec![
+                row(vec![]),
+                row(vec![PartAction::Rename(1), PartAction::Delete(1)]),
+                row(vec![PartAction::Create(0)]),
+            ],
+            ..PartitionsView::default()
+        };
+        state.open_partitions();
+        let page = state.page(&with(Some(&parts)));
+        assert!(page.groups.is_empty());
+        assert_eq!(page.part_ids, [vec![], vec![0, 1], vec![2]]);
+        assert_eq!(
+            state.activate(1, &mut Prefs::default()),
+            Some(Outcome::Action(Action::Partition(PartAction::Delete(1))))
+        );
+        assert!(state.close_partitions());
+        state.page(&with(None));
+        assert_eq!(
+            state.item_at(state.nav.index()),
+            Some(Item::StickPartitions)
+        );
+        state.open_partitions();
+        state.select_category(3);
+        assert!(!state.partitions);
     }
 
     #[test]

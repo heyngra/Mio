@@ -121,6 +121,26 @@ export global Overlay {
     callback eap-cancel();
     callback eap-connect();
 
+    in property <bool> part-busy;
+    in property <string> part-title;
+    in property <bool> part-has-name;
+    in property <string> part-name;
+    in property <string> part-name-count;
+    in property <bool> part-name-bad;
+    in property <bool> part-has-size;
+    in property <string> part-size;
+    in property <bool> part-size-bad;
+    in property <string> part-min;
+    in property <string> part-max;
+    in property <float> part-share;
+    in property <bool> part-ready;
+    in property <string> part-go-label;
+    in property <bool> part-osk;
+    callback part-tapped(int);
+    callback part-scrub(float);
+    callback part-step(bool);
+    callback part-cancel();
+    callback part-go();
     in property <string> pppoe-subtitle;
     in property <string> pppoe-username;
     in property <string> pppoe-password;

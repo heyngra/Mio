@@ -317,6 +317,8 @@ component Tabs inherits Rectangle {
 component Toggle inherits HorizontalLayout {
     in property <bool> on;
     in property <string> text;
+    in property <color> fill: Theme.danger;
+    in property <color> knob: #ffffff;
     callback toggled;
     spacing: 12px;
     alignment: LayoutAlignment.start;
@@ -325,14 +327,14 @@ component Toggle inherits HorizontalLayout {
         width: 52px;
         height: 32px;
         border-radius: 16px;
-        background: root.on ? Theme.danger : Theme.surface-3;
+        background: root.on ? root.fill : Theme.surface-3;
         Rectangle {
             x: root.on ? 24px : 4px;
             y: 4px;
             width: 24px;
             height: 24px;
             border-radius: 12px;
-            background: root.on ? #ffffff : Theme.dim;
+            background: root.on ? root.knob : Theme.dim;
             animate x { duration: 120ms; }
         }
         TouchArea {
@@ -351,9 +353,98 @@ component Toggle inherits HorizontalLayout {
     }
 }
 
+component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> unit;
+    in property <string> label;
+    in property <bool> bad;
+    callback typed(string);
+    callback done();
+    height: 44px;
+    border-radius: 10px;
+    background: Theme.surface-2;
+    border-width: input.has-focus || root.bad ? 1.5px : 1px;
+    border-color: root.bad ? Theme.danger : input.has-focus ? Theme.accent : Theme.line;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 8px;
+        input := TextInput {
+            horizontal-stretch: 1;
+            single-line: true;
+            color: Theme.text;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+            font-size: 15px;
+            font-weight: 600;
+            vertical-alignment: center;
+            accessible-role: text-input;
+            accessible-label: root.label;
+            edited => {
+                root.typed(self.text);
+            }
+            accepted => {
+                root.done();
+            }
+            changed has-focus => {
+                if (self.has-focus) {
+                    self.select-all();
+                } else {
+                    root.done();
+                }
+            }
+        }
+        if root.unit != "": Text {
+            text: root.unit;
+            color: Theme.dim;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Slide inherits Rectangle {
+    in property <float> value;
+    callback moved(float);
+    height: 44px;
+    accessible-role: slider;
+    accessible-label: "Size";
+    accessible-value: round(root.value * 100) + "%";
+    Rectangle {
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.surface-3;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.value, 0, 1);
+            border-radius: 4px;
+            background: Theme.accent;
+        }
+    }
+    Rectangle {
+        x: (parent.width - self.width) * clamp(root.value, 0, 1);
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: Theme.paper;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.moved(clamp(self.mouse-x / self.width, 0, 1));
+            }
+        }
+        moved => {
+            root.moved(clamp(self.mouse-x / self.width, 0, 1));
+        }
+    }
+}
+
 component Bar inherits HorizontalLayout {
     in property <[Seg]> segs;
-    height: 100px;
+    height: 84px;
     spacing: 4px;
     for s[i] in root.segs: Rectangle {
         horizontal-stretch: s.weight;
@@ -368,7 +459,7 @@ component Bar inherits HorizontalLayout {
         property <color> fg: s.kind == 1 ? Theme.on-accent : s.kind == 4 ? Theme.faint : s.kind == 5 ? Theme.danger : Theme.text;
         clip: true;
         VerticalLayout {
-            padding: 10px;
+            padding: 9px;
             Text {
                 text: s.name;
                 color: fg;
@@ -572,6 +663,18 @@ export component AppWindow inherits Window {
     callback retry-image();
     callback pick-stick(int);
     callback toggle-erase();
+    in property <bool> media-shown;
+    in property <bool> media-on;
+    in property <float> media-share;
+    in-out property <string> media-label;
+    in-out property <string> media-size;
+    in property <bool> media-label-bad;
+    in property <bool> media-size-bad;
+    callback toggle-media();
+    callback media-scrubbed(float);
+    callback media-label-typed(string);
+    callback media-size-typed(string);
+    callback media-size-done();
     callback flash();
     callback cancel();
     callback result-left-clicked();
@@ -810,8 +913,9 @@ export component AppWindow inherits Window {
                 }
                 if root.preview-ready: VerticalLayout {
                     padding: 20px;
+                    padding-top: 16px;
                     padding-bottom: 16px;
-                    spacing: 9px;
+                    spacing: 10px;
                     HorizontalLayout {
                         Text {
                             text: "Before";
@@ -830,15 +934,6 @@ export component AppWindow inherits Window {
                     Bar {
                         segs: root.before;
                     }
-                    HorizontalLayout {
-                        alignment: center;
-                        height: 20px;
-                        Icon {
-                            name: "down";
-                            size: 20px;
-                            color: Theme.faint;
-                        }
-                    }
                     Text {
                         text: "After";
                         color: Theme.dim;
@@ -849,7 +944,7 @@ export component AppWindow inherits Window {
                         segs: root.after;
                     }
                     if root.preview-error != "": Rectangle {
-                        height: 100px;
+                        height: 84px;
                         border-radius: 14px;
                         background: Theme.danger.with-alpha(0.12);
                         HorizontalLayout {
@@ -873,11 +968,72 @@ export component AppWindow inherits Window {
                     Rectangle {
                         vertical-stretch: 1;
                     }
-                    if root.erase-shown: Toggle {
-                        on: root.erase;
-                        text: "Erase everything";
-                        toggled => {
-                            root.toggle-erase();
+                    HorizontalLayout {
+                        height: 32px;
+                        spacing: 36px;
+                        alignment: LayoutAlignment.start;
+                        if root.media-shown: Toggle {
+                            on: root.media-on;
+                            text: "Create anime partition";
+                            fill: Theme.accent;
+                            knob: Theme.on-accent;
+                            toggled => {
+                                root.toggle-media();
+                            }
+                        }
+                        if root.erase-shown: Toggle {
+                            on: root.erase;
+                            text: "Erase everything";
+                            toggled => {
+                                root.toggle-erase();
+                            }
+                        }
+                    }
+                    if root.media-on: HorizontalLayout {
+                        height: 44px;
+                        spacing: 14px;
+                        Text {
+                            text: "Name";
+                            color: Theme.dim;
+                            font-size: 14px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        Field {
+                            width: 168px;
+                            label: "Name";
+                            text <=> root.media-label;
+                            bad: root.media-label-bad;
+                            typed(t) => {
+                                root.media-label-typed(t);
+                            }
+                        }
+                        Text {
+                            text: "Size";
+                            color: Theme.dim;
+                            font-size: 14px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        Slide {
+                            horizontal-stretch: 1;
+                            value: root.media-share;
+                            moved(v) => {
+                                root.media-scrubbed(v);
+                            }
+                        }
+                        Field {
+                            width: 112px;
+                            label: "Size";
+                            text <=> root.media-size;
+                            unit: "GB";
+                            bad: root.media-size-bad;
+                            typed(t) => {
+                                root.media-size-typed(t);
+                            }
+                            done => {
+                                root.media-size-done();
+                            }
                         }
                     }
                 }
@@ -892,7 +1048,7 @@ export component AppWindow inherits Window {
                     kind: 1;
                     min-width: 160px;
                     horizontal-stretch: 0;
-                    enabled: root.preview-ready && root.preview-error == "";
+                    enabled: root.preview-ready && root.preview-error == "" && !(root.media-on && (root.media-label-bad || root.media-size-bad));
                     clicked => {
                         root.go-next();
                     }

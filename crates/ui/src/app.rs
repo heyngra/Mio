@@ -66,6 +66,7 @@ mod metaui;
 mod modal;
 mod night;
 mod onboardingui;
+mod partitionsui;
 mod picker;
 mod playback;
 mod playerui;
@@ -534,6 +535,8 @@ pub struct App {
     shares: sharesui::SharesUi,
     eap: eapui::EapUi,
     pppoe: pppoeui::PppoeUi,
+    partitions: partitionsui::PartitionsUi,
+    partitions_allowed: bool,
     bitlocker: bitlockerui::BitlockerUi,
     aliases: Arc<mio_store::AliasStore>,
     accounts: accountsui::AccountsState,
@@ -736,7 +739,6 @@ impl App {
             self.show_screen();
             return;
         }
-        let data_dir = self.store.data_dir().filter(|_| self.data.on_stick());
         self.files.places_begin();
         let generation = self.files.places_gen.bump();
         let remembered = self.remembered_drive_unlocks();
@@ -747,13 +749,7 @@ impl App {
             }
             bitlockerui::unlock_remembered(&remembered, on_stick);
             let places = drives::places();
-            let usage = data_dir
-                .as_deref()
-                .and_then(mio_system::machine::space)
-                .filter(|s| s.total > 0)
-                .map(|s| (s.free, Some(1.0 - s.free as f32 / s.total as f32)));
             post(move |app| {
-                app.files.stick_usage = usage;
                 app.finish_mount(generation, places);
             });
         });
@@ -1864,6 +1860,10 @@ impl App {
             | Action::ResumePaused
             | Action::StartOver
             | Action::EjectStick
+            | Action::OpenPartitions
+            | Action::ShowPartitions
+            | Action::Partition(..)
+            | Action::DeletePartition(..)
             | Action::VentoySetup
             | Action::PauseOnDisconnect
             | Action::DeveloperMode

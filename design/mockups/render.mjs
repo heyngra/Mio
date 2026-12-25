@@ -152,6 +152,14 @@ const SHOTS = [
   ["155-torrents-idle", "torrents-idle", "dusk", ...L],
   ["156-torrents-empty", "torrents-empty", "dusk", ...L],
   ["157-torrents-light", "torrents", "daylight", ...L],
+  ["160-partitions-files", "partitions-files", "dusk", ...L],
+  ["161-partitions-storage", "partitions-storage", "dusk", ...L],
+  ["162-partitions-warning", "partitions-warning", "dusk", ...L],
+  ["163-partitions-manager", "partitions-manager", "dusk", ...L],
+  ["164-partitions-create", "partitions-create", "dusk", ...L],
+  ["165-partitions-resize", "partitions-resize", "dusk", ...L],
+  ["166-partitions-delete", "partitions-delete", "dusk", ...L],
+  ["167-partitions-busy", "partitions-busy", "dusk", ...L],
 ];
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".ttf": "font/ttf", ".jpg": "image/jpeg", ".png": "image/png" };

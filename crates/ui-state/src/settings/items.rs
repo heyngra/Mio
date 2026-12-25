@@ -133,6 +133,8 @@ pub enum Item {
     Licences,
     Licence(usize),
     StickSpace,
+    StickPartitions,
+    Partition(crate::partitions::PartAction),
     ClearCache,
     ShareCache,
     CheckUpdates,
@@ -311,6 +313,8 @@ pub struct SettingsView<'a> {
     pub pad_page: Option<&'a PadPage>,
     pub mal: bool,
     pub screens: Option<&'a ScreensView>,
+    pub partitions_allowed: bool,
+    pub partitions: Option<&'a crate::partitions::PartitionsView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -459,6 +463,7 @@ pub struct Page {
     pub device: Option<BtDevice>,
     pub cards: bool,
     pub theme: usize,
+    pub part_ids: Vec<Vec<usize>>,
     pub screens: Option<ScreenRows>,
     pub groups: Vec<PageGroup>,
     pub checking: bool,

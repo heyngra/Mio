@@ -2,3 +2,4 @@
 *.sh text eol=lf
 *.patch text eol=lf
 *.png binary
+*.bin binary

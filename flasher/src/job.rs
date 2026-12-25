@@ -3,7 +3,7 @@ use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use mio_flash::gpt::{self, SECTOR, Table};
+use mio_flash::gpt::{self, MediaSpec, SECTOR, Table};
 use mio_flash::usb::{Resize, Stick};
 use mio_flash::{TrackedWrite, WriteError, disarm, read_back, write_partitions, write_table};
 use sha2::{Digest, Sha256};
@@ -57,6 +57,7 @@ pub struct Job {
     pub erase: bool,
     pub guid: [u8; 16],
     pub accept_unsigned: bool,
+    pub media: Option<MediaSpec>,
 }
 
 struct Tap<R> {
@@ -119,7 +120,8 @@ fn prepare(
         sectors: stick.sectors,
         ..job.stick.clone()
     };
-    let mut choice = layout::plan(&job.table, &fresh, job.erase, job.guid).map_err(other)?;
+    let mut choice =
+        layout::plan(&job.table, &fresh, job.erase, job.guid, job.media.as_ref()).map_err(other)?;
     if choice.erase != job.erase {
         return Err(other("The stick changed"));
     }
@@ -498,6 +500,7 @@ mod tests {
                 erase: false,
                 guid: [5; 16],
                 accept_unsigned: false,
+                media: None,
             },
         )
     }
@@ -564,6 +567,37 @@ mod tests {
             gpt::read_sectors(&mut target.file, data_middle, 1).unwrap(),
             [255; SECTOR as usize]
         );
+    }
+
+    #[test]
+    fn an_anime_partition_is_written_with_the_image() {
+        let (dir, mut job) = setup("media", Trust::Unknown, compressed_image());
+        let path = dir.path.join("stick.bin");
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(1024 * MIB * SECTOR)
+            .unwrap();
+        let mut target = usb::open_file(&path).unwrap();
+        job.stick.sectors = target.sectors;
+        job.stick.identity = target.identity.clone();
+        job.media = Some(MediaSpec {
+            label: "Movies".into(),
+            sectors: 300 * MIB,
+        });
+        let events = drive(job);
+        assert!(
+            matches!(events.last(), Some(Event::Done { .. })),
+            "{events:?}"
+        );
+        let Layout::Gpt(_, parts) = sticks::describe(&mut target.file, target.sectors).0 else {
+            panic!("no partition table");
+        };
+        let media = parts.iter().find(|p| p.name == "mio-media").unwrap();
+        assert_eq!(media.label.as_deref(), Some("Movies"));
+        assert_eq!(media.fs, Some("exFAT"));
+        assert_eq!(media.last - media.first + 1, 300 * MIB);
     }
 
     #[test]

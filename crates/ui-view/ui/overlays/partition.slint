@@ -1,0 +1,224 @@
+import { FieldText } from "../components/field-text.slint";
+import { Overlay } from "state.slint";
+import { Theme } from "../theme.slint";
+import { DialogCard, Scrim } from "../components/dialog.slint";
+import { Button } from "../components/button.slint";
+import { SpinIcon } from "../components/icon.slint";
+import { Slider } from "../components/slider.slint";
+import { FocusRing } from "../components/focus-ring.slint";
+import { Icons } from "../icons.slint";
+
+component PartField inherits Rectangle {
+    in property <string> label;
+    in property <string> text;
+    in property <string> after;
+    in property <bool> focused;
+    in property <bool> bad;
+    callback tapped();
+    height: 52px;
+    border-radius: 12px;
+    background: Theme.surface-2;
+    border-width: root.focused || root.bad ? 2px : 1px;
+    border-color: root.bad ? Theme.danger : root.focused ? Theme.accent : Theme.line;
+    FieldText {
+        x: 16px;
+        width: parent.width - 32px - (note.text == "" ? 0px : note.preferred-width + 10px);
+        text: root.text;
+        focused: root.focused;
+    }
+    note := Text {
+        x: parent.width - 16px - self.width;
+        height: parent.height;
+        text: root.after;
+        color: Theme.dim;
+        font-size: Theme.font-small;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        accessible-role: text-input;
+        accessible-label: root.label;
+        accessible-value: root.text;
+        clicked => {
+            root.tapped();
+        }
+    }
+}
+
+export component PartitionModal inherits Rectangle {
+    private property <int> focused: Overlay.focused;
+    private property <bool> osk: Overlay.part-osk;
+    private property <bool> compact: root.osk || root.height < 580px;
+    private property <length> pad: root.compact ? 20px : 32px;
+    private property <length> gap: root.compact ? 10px : 22px;
+
+    Scrim {
+        dismiss => {
+            Overlay.part-cancel();
+        }
+    }
+    DialogCard {
+        x: (parent.width - self.width) / 2;
+        y: max(8px, (root.height - (root.osk ? Theme.osk-h : 0px) - self.height) / 2);
+        width: min(Overlay.part-busy ? 440px : 600px, parent.width - 32px);
+        height: Overlay.part-busy ? busy.preferred-height : form.preferred-height;
+
+        busy := VerticalLayout {
+            visible: Overlay.part-busy;
+            padding: 36px;
+            spacing: 10px;
+            Rectangle {
+                height: 48px;
+                SpinIcon {
+                    source: Icons.loader;
+                    tint: Theme.accent;
+                    size: 40px;
+                    spin: Overlay.part-busy;
+                }
+            }
+            Text {
+                text: Overlay.part-title;
+                color: Theme.text;
+                font-size: Theme.font-xl;
+                font-weight: 700;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: @tr("Keep the stick plugged in.");
+                color: Theme.dim;
+                font-size: Theme.font;
+                horizontal-alignment: center;
+            }
+        }
+        form := VerticalLayout {
+            visible: !Overlay.part-busy;
+            padding: root.pad;
+            spacing: root.gap;
+            Text {
+                text: Overlay.part-title;
+                color: Theme.text;
+                font-size: 24px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            if Overlay.part-has-name: HorizontalLayout {
+                spacing: 16px;
+                Text {
+                    width: 52px;
+                    text: @tr("Name");
+                    color: Theme.dim;
+                    font-size: Theme.font;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                PartField {
+                    horizontal-stretch: 1;
+                    label: @tr("Name");
+                    text: Overlay.part-name;
+                    after: Overlay.part-name-count;
+                    bad: Overlay.part-name-bad;
+                    focused: root.focused == 0;
+                    tapped => {
+                        Overlay.part-tapped(0);
+                    }
+                }
+            }
+            if Overlay.part-has-size: HorizontalLayout {
+                spacing: 16px;
+                Text {
+                    width: 52px;
+                    text: @tr("Size");
+                    color: Theme.dim;
+                    font-size: Theme.font;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                PartField {
+                    width: 148px;
+                    label: @tr("Size");
+                    text: Overlay.part-size;
+                    after: "GB";
+                    bad: Overlay.part-size-bad;
+                    focused: root.focused == 1;
+                    tapped => {
+                        Overlay.part-tapped(1);
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: Overlay.part-min + " - " + Overlay.part-max;
+                    color: Overlay.part-size-bad ? Theme.danger : Theme.dim;
+                    font-size: Theme.font-small;
+                    vertical-alignment: center;
+                    horizontal-alignment: right;
+                    overflow: elide;
+                }
+            }
+            if Overlay.part-has-size && !root.osk: HorizontalLayout {
+                height: 52px;
+                spacing: 20px;
+                Rectangle {
+                    width: 44px;
+                    Button {
+                        y: (parent.height - self.height) / 2;
+                        small: true;
+                        icon: Icons.minus;
+                        label: @tr("Smaller");
+                        clicked => {
+                            Overlay.part-step(false);
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    Slider {
+                        y: (parent.height - self.height) / 2;
+                        label: @tr("Size");
+                        value: Overlay.part-share;
+                        scrub(v) => {
+                            Overlay.part-scrub(v);
+                        }
+                    }
+                    FocusRing {
+                        active: root.focused == 2;
+                        radius: 10px;
+                    }
+                }
+                Rectangle {
+                    width: 44px;
+                    Button {
+                        y: (parent.height - self.height) / 2;
+                        small: true;
+                        icon: Icons.plus;
+                        label: @tr("Larger");
+                        clicked => {
+                            Overlay.part-step(true);
+                        }
+                    }
+                }
+            }
+            if !root.osk: HorizontalLayout {
+                height: 52px;
+                spacing: 12px;
+                alignment: LayoutAlignment.end;
+                Button {
+                    text: @tr("Cancel");
+                    focused: root.focused == 3;
+                    clicked => {
+                        Overlay.part-cancel();
+                    }
+                }
+                Button {
+                    text: Overlay.part-go-label;
+                    kind: "primary";
+                    enabled: Overlay.part-ready;
+                    focused: root.focused == 4;
+                    clicked => {
+                        Overlay.part-go();
+                    }
+                }
+            }
+        }
+    }
+}

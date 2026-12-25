@@ -6,6 +6,7 @@ import { ScreensPanel } from "screens.slint";
 import { SettingsFrame, SettingsHeading } from "frame.slint";
 import { ExtensionsHeader } from "extensions.slint";
 import { AccountsHeader } from "accounts.slint";
+import { PartitionsPanel } from "partitions.slint";
 import { DeviceHeader } from "device.slint";
 import { PadDiagram } from "pad.slint";
 import { SubtitlePreview } from "subtitles.slint";
@@ -142,10 +143,25 @@ export component SettingsScreen inherits Rectangle {
                 Settings.row-picked(id);
             }
         }
-        if Settings.device-name == "" && Settings.page != 0 && Settings.page != 1 && Settings.page != 2 && Settings.kind != SettingsPageKind.network && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: SettingsHeading {
+        if Settings.partitions: PartitionsPanel {
+            loading: Settings.partitions-loading;
+            stick: Settings.partitions-stick;
+            rows: Settings.partition-rows;
+            key-stop: Settings.key-stop;
+            back => {
+                Settings.partitions-back();
+            }
+            picked(id) => {
+                Settings.row-picked(id);
+            }
+            at-focus(y, h) => {
+                frame.reveal(y, h);
+            }
+        }
+        if !Settings.partitions && Settings.device-name == "" && Settings.page != 0 && Settings.page != 1 && Settings.page != 2 && Settings.kind != SettingsPageKind.network && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: SettingsHeading {
             text: Settings.heading;
         }
-        if Settings.page != 0 && Settings.page != 1 && Settings.page != 2 && Settings.kind != SettingsPageKind.network && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: Rectangle {
+        if !Settings.partitions && Settings.page != 0 && Settings.page != 1 && Settings.page != 2 && Settings.kind != SettingsPageKind.network && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: Rectangle {
             height: 16px;
         }
     }

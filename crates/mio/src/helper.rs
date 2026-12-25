@@ -1,14 +1,31 @@
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use anyhow::Result;
 use serde_json::Value;
+
+static DRIVES: RwLock<()> = RwLock::new(());
+
+fn changes_partitions(op: &str) -> bool {
+    op.starts_with("stick.partitions.") && op != mio_system::privileged::PARTITIONS_INSPECT
+}
 
 fn dispatch(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Result<Value> {
     if op == mio_system::privileged::POWER && mio_update::writing_in_place() {
         anyhow::bail!("the update is being written to the stick");
     }
+    if op == mio_system::privileged::POWER && mio_system::partitions::changing() {
+        anyhow::bail!("the partitions of the stick are being changed");
+    }
+    let changes = changes_partitions(op);
+    if changes && mio_update::writing_in_place() {
+        anyhow::bail!("an update is running; try again when it is done");
+    }
+    let _alone = changes.then(|| DRIVES.write().unwrap_or_else(PoisonError::into_inner));
+    let _drives = op
+        .starts_with("drives.")
+        .then(|| DRIVES.read().unwrap_or_else(PoisonError::into_inner));
     if let Some(done) = mio_sources::privileged::serve(op, args.clone()) {
         return done;
     }

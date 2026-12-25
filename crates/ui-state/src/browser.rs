@@ -30,6 +30,7 @@ pub enum Tool {
     Sort,
     Hidden,
     AddFolder,
+    StickSettings,
     Refresh,
 }
 
@@ -97,6 +98,7 @@ pub struct BrowserState {
     pub mounting: bool,
     pub untouched: bool,
     pub extra: usize,
+    pub stick: bool,
     pub loading: bool,
     pub slow: bool,
     want: Option<(u64, PathBuf)>,
@@ -126,6 +128,7 @@ impl BrowserState {
             mounting: false,
             untouched: false,
             extra: 0,
+            stick: false,
             loading: false,
             slow: false,
             want: None,
@@ -369,6 +372,9 @@ impl BrowserState {
 
     pub fn tools(&self) -> &'static [Tool] {
         match self.location {
+            Location::Places if self.stick && self.mode == BrowseMode::Play => {
+                &[Tool::StickSettings, Tool::Refresh]
+            }
             Location::Places => &[Tool::Refresh],
             Location::Dir(_) if !self.picking() => {
                 &[Tool::Search, Tool::Sort, Tool::Hidden, Tool::AddFolder]
@@ -822,6 +828,21 @@ mod tests {
         state.leave(Path::new("/mnt/disk"));
         assert_eq!(state.location, Location::Places);
         assert_eq!(state.row_count(), 3);
+    }
+
+    #[test]
+    fn stick_settings_sit_next_to_refresh_only_while_browsing() {
+        let mut state = BrowserState::new(BrowseMode::Play, vec![place("Disk", "/mnt/disk")]);
+        assert_eq!(state.tools(), [Tool::Refresh]);
+        state.stick = true;
+        assert_eq!(state.tools(), [Tool::StickSettings, Tool::Refresh]);
+        assert!(state.step(key(Key::Down)));
+        assert_eq!(state.tool(), Some(Tool::StickSettings));
+        assert!(state.step(key(Key::Right)));
+        assert_eq!(state.tool(), Some(Tool::Refresh));
+        let mut picking = BrowserState::new(BrowseMode::PickFolder, Vec::new());
+        picking.stick = true;
+        assert_eq!(picking.tools(), [Tool::Refresh]);
     }
 
     #[test]

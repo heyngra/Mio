@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::bluetooth;
+use crate::partitions;
 use crate::power::{self, Inhibit, Power};
 use crate::pppoe;
 use crate::stick::{self, STICK_MOUNT, Stick};
@@ -29,6 +30,13 @@ pub const BT_UNBLOCK: &str = "bluetooth.unblock";
 pub const STICK_EJECT: &str = "stick.eject";
 pub const STICK_CLEANUP: &str = "stick.cleanup";
 pub const STICK_REMOUNT: &str = "stick.remount";
+pub const PARTITIONS_INSPECT: &str = "stick.partitions.inspect";
+pub const PARTITIONS_CREATE: &str = "stick.partitions.create_media";
+pub const PARTITIONS_DELETE: &str = "stick.partitions.delete_media";
+pub const PARTITIONS_RENAME: &str = "stick.partitions.rename_media";
+pub const PARTITIONS_RESIZE_DATA: &str = "stick.partitions.resize_data";
+pub const PARTITIONS_LIMITS: &str = "stick.partitions.shrink_limits";
+pub const PARTITIONS_SHRINK: &str = "stick.partitions.shrink_external";
 pub const VENTOY_SETUP: &str = "ventoy.setup";
 pub const GPU_BOOST: &str = "system.gpu_boost";
 
@@ -60,6 +68,15 @@ fn stick_salt() -> std::sync::MutexGuard<'static, Option<Vec<u8>>> {
     STICK_SALT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+pub(crate) fn known_salt() -> Result<Vec<u8>> {
+    if let Some(salt) = stick_salt().clone() {
+        return Ok(salt);
+    }
+    Ok(std::fs::read(
+        Path::new(STICK_MOUNT).join("mio/install-salt"),
+    )?)
 }
 
 pub fn remember_stick_salt() {
@@ -173,6 +190,29 @@ pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<
             remember_stick_salt();
             mio_helper::reply(stick)
         }),
+        PARTITIONS_INSPECT => partitions::inspect_here().and_then(mio_helper::reply),
+        PARTITIONS_CREATE => mio_helper::args(args)
+            .and_then(|c: partitions::Create| {
+                partitions::create_media_here(c.start_lba, c.sectors, &c.label)
+            })
+            .and_then(mio_helper::reply),
+        PARTITIONS_DELETE => mio_helper::args(args)
+            .and_then(|partuuid: String| partitions::delete_media_here(&partuuid))
+            .and_then(mio_helper::reply),
+        PARTITIONS_RENAME => mio_helper::args(args)
+            .and_then(|r: partitions::Rename| partitions::rename_media_here(&r.partuuid, &r.label))
+            .and_then(mio_helper::reply),
+        PARTITIONS_LIMITS => mio_helper::args(args)
+            .and_then(|partuuid: String| partitions::shrink_limits_here(&partuuid))
+            .and_then(mio_helper::reply),
+        PARTITIONS_SHRINK => mio_helper::args(args)
+            .and_then(|s: partitions::Shrink| {
+                partitions::shrink_external_here(&s.partuuid, s.new_sectors)
+            })
+            .and_then(mio_helper::reply),
+        PARTITIONS_RESIZE_DATA => mio_helper::args(args)
+            .and_then(|sectors: u64| partitions::resize_data_here(sectors, &known_salt()?))
+            .and_then(mio_helper::reply),
         VENTOY_SETUP => stick::setup_ventoy_data_here().and_then(|()| {
             remember_stick_salt();
             mio_helper::reply(())

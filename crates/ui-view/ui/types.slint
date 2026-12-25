@@ -212,6 +212,7 @@ export struct FilesData {
     picking: bool,
     tool: bool,
     tool-at: int,
+    stick: bool,
     loading: bool,
     query: string,
     searching: bool,
@@ -321,6 +322,7 @@ export enum OverlayKind {
     unlock-drive,
     wifi-enterprise,
     pppoe,
+    partition,
     bt-passkey,
     allow-hosts,
 }

@@ -1,0 +1,230 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Icon, SpinIcon } from "../components/icon.slint";
+import { Button } from "../components/button.slint";
+import { Tag } from "../components/tag.slint";
+
+export enum PartLook {
+    system,
+    data,
+    files,
+    anime,
+    free,
+}
+
+export struct PartButtonData {
+    id: int,
+    text: string,
+    danger: bool,
+}
+
+export struct PartRowData {
+    look: PartLook,
+    title: string,
+    sub: string,
+    size: string,
+    weight: float,
+    buttons: [PartButtonData],
+}
+
+component PartButton inherits Rectangle {
+    in property <PartButtonData> data;
+    in property <bool> focused;
+    callback clicked();
+    callback at-focus(length, length);
+    width: button.width;
+    height: button.height;
+    changed focused => {
+        if (self.focused) {
+            root.at-focus(root.absolute-position.y - 24px, root.height + 48px);
+        }
+    }
+    button := Button {
+        x: 0px;
+        y: 0px;
+        small: true;
+        text: root.data.text;
+        kind: root.data.danger ? "danger" : "normal";
+        focused: root.focused;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component PartRow inherits Rectangle {
+    in property <PartRowData> data;
+    in property <int> key-stop;
+    in property <bool> divider;
+    callback picked(int);
+    callback at-focus(length, length);
+    height: 72px;
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 14px;
+        spacing: 16px;
+        Rectangle {
+            width: 24px;
+            Icon {
+                y: (parent.height - self.height) / 2;
+                source: root.data.look == PartLook.system ? Icons.lock : root.data.look == PartLook.data ? Icons.hard-drive : root.data.look == PartLook.anime ? Icons.film : root.data.look == PartLook.free ? Icons.plus : Icons.folder;
+                tint: root.data.look == PartLook.anime ? Theme.accent : Theme.dim;
+                size: 24px;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.data.title;
+                color: root.data.look == PartLook.free ? Theme.dim : Theme.text;
+                font-size: Theme.font;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.data.sub;
+                color: Theme.dim;
+                font-size: Theme.font-small;
+                overflow: elide;
+            }
+        }
+        if root.data.look == PartLook.system: Rectangle {
+            width: tag.width;
+            tag := Tag {
+                y: (parent.height - self.height) / 2;
+                text: @tr("System");
+            }
+        }
+        for b in root.data.buttons: Rectangle {
+            width: button.width;
+            button := PartButton {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                data: b;
+                focused: b.id == root.key-stop;
+                clicked => {
+                    root.picked(b.id);
+                }
+                at-focus(y, h) => {
+                    root.at-focus(y, h);
+                }
+            }
+        }
+    }
+    if root.divider: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+}
+
+export component PartitionsPanel inherits VerticalLayout {
+    in property <bool> loading;
+    in property <string> stick;
+    in property <[PartRowData]> rows;
+    in property <int> key-stop;
+    callback back();
+    callback picked(int);
+    callback at-focus(length, length);
+    spacing: 20px;
+    HorizontalLayout {
+        height: 44px;
+        spacing: 14px;
+        Button {
+            small: true;
+            icon: Icons.chevron-left;
+            label: @tr("Back");
+            clicked => {
+                root.back();
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: @tr("USB partitions");
+            color: Theme.text;
+            font-size: Theme.font-xl;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.stick;
+            color: Theme.dim;
+            font-size: Theme.font;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    if root.loading: HorizontalLayout {
+        height: 84px;
+        alignment: center;
+        spacing: 12px;
+        Rectangle {
+            width: 24px;
+            SpinIcon {
+                y: (parent.height - self.height) / 2;
+                source: Icons.loader;
+                tint: Theme.dim;
+                size: 24px;
+                spin: true;
+            }
+        }
+        Text {
+            text: @tr("Reading the stick");
+            color: Theme.dim;
+            font-size: Theme.font;
+            vertical-alignment: center;
+        }
+    }
+    if !root.loading: HorizontalLayout {
+        height: 84px;
+        spacing: 4px;
+        for part in root.rows: Rectangle {
+            horizontal-stretch: part.weight;
+            min-width: 116px;
+            preferred-width: 0px;
+            border-radius: 10px;
+            background: part.look == PartLook.data ? Theme.accent : part.look == PartLook.anime ? Theme.accent.with-alpha(0.18) : part.look == PartLook.free ? transparent : Theme.surface-3;
+            border-width: part.look == PartLook.anime || part.look == PartLook.free ? 1.5px : 0px;
+            border-color: part.look == PartLook.anime ? Theme.accent : Theme.line;
+            VerticalLayout {
+                padding: 12px;
+                alignment: start;
+                spacing: 3px;
+                Text {
+                    text: part.title;
+                    color: part.look == PartLook.data ? Theme.on-accent : part.look == PartLook.free ? Theme.dim : Theme.text;
+                    font-size: Theme.font;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                Text {
+                    text: part.size;
+                    color: part.look == PartLook.data ? Theme.on-accent : part.look == PartLook.free ? Theme.faint : Theme.dim;
+                    font-size: Theme.font-small;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+    if !root.loading: Rectangle {
+        border-radius: 14px;
+        background: Theme.surface;
+        border-width: 0.8px;
+        border-color: Theme.line;
+        VerticalLayout {
+            for part[i] in root.rows: PartRow {
+                data: part;
+                key-stop: root.key-stop;
+                divider: i < root.rows.length - 1;
+                picked(id) => {
+                    root.picked(id);
+                }
+                at-focus(y, h) => {
+                    root.at-focus(y, h);
+                }
+            }
+        }
+    }
+}

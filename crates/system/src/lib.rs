@@ -18,6 +18,7 @@ mod net;
 mod netlink;
 pub mod pad;
 mod panel;
+pub mod partitions;
 mod power;
 pub mod pppoe;
 pub mod privileged;
