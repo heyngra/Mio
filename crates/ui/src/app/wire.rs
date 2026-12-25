@@ -325,6 +325,9 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     b.on_files_add_folder(|| {
         with_app(App::files_add_folder);
     });
+    b.on_files_stick_settings(|| {
+        with_app(App::files_stick_settings);
+    });
     b.on_files_refresh(|| {
         with_app(App::files_refresh);
     });

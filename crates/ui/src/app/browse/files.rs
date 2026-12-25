@@ -23,7 +23,6 @@ pub(in crate::app) struct FilesUi {
     pub(in crate::app) detail_start: usize,
     pub(in crate::app) slow_timer: slint::Timer,
     pub(in crate::app) details_timer: slint::Timer,
-    pub(in crate::app) stick_usage: Option<(u64, Option<f32>)>,
     pub(in crate::app) places_cache: Option<Vec<Place>>,
     pub(in crate::app) places_gen: crate::app::latest::Latest,
     pub(in crate::app) places_scanning: bool,
@@ -69,7 +68,6 @@ impl FilesUi {
             detail_start: 0,
             slow_timer: Default::default(),
             details_timer: slint::Timer::default(),
-            stick_usage: None,
             places_cache: None,
             places_gen: Default::default(),
             places_scanning: false,
@@ -167,7 +165,7 @@ impl FilesUi {
 fn tool_index(tool: Option<Tool>) -> i32 {
     match tool {
         Some(Tool::Search | Tool::Refresh) => 0,
-        Some(Tool::Sort) => 1,
+        Some(Tool::Sort | Tool::StickSettings) => 1,
         Some(Tool::Hidden) => 2,
         Some(Tool::AddFolder) => 3,
         None => -1,
@@ -286,6 +284,7 @@ impl App {
             picking: browser.picking(),
             tool: tool.is_some(),
             tool_at: tool_index(tool),
+            stick: browser.tools().contains(&Tool::StickSettings),
             loading: browser.shows_loading(),
             query: browser.query().into(),
             searching: self.files.searching,
@@ -412,6 +411,7 @@ impl App {
         b.set_files(FilesData {
             selected: tool.map_or(browser.nav.index() as i32, |_| -1),
             tool_at: tool_index(tool),
+            stick: browser.tools().contains(&Tool::StickSettings),
             ..files
         });
     }
@@ -427,36 +427,15 @@ impl App {
             on: false,
             icon: icon("plus"),
         });
-        self.stick_card().into_iter().chain(add).collect()
+        add.into_iter().collect()
     }
 
     fn sync_extra_cards(&mut self) {
         let extra = self.extra_cards().len();
         if let Some(browser) = &mut self.browser {
             browser.set_extra(extra);
+            browser.stick = self.data.on_stick();
         }
-    }
-
-    pub(super) fn stick_card(&self) -> Option<DriveData> {
-        if !self.data.on_stick() {
-            return None;
-        }
-        let (free, share) = self.files.stick_usage.unwrap_or((0, None));
-        let saving = self.data.saving();
-        Some(DriveData {
-            name: "Mio stick".into(),
-            subtitle: if share.is_some() {
-                format!("{} free", human_size(free)).into()
-            } else {
-                "Settings and history".into()
-            },
-            progress: share.unwrap_or(-1.0),
-            tag: if saving { "Saving" } else { "Not saving" }.into(),
-            tag_kind: if saving { "ok" } else { "warn" }.into(),
-            tag_icon: Default::default(),
-            on: false,
-            icon: icon("usb"),
-        })
     }
 
     pub(super) fn file_row(&self, browser: &BrowserState, i: usize, entry: &DirEntry) -> FileData {
@@ -596,6 +575,7 @@ impl App {
                             Tool::Sort => self.files_sort(),
                             Tool::Hidden => self.files_hidden(),
                             Tool::AddFolder => self.files_add_folder(),
+                            Tool::StickSettings => self.files_stick_settings(),
                             Tool::Refresh => self.files_refresh(),
                         }
                         return None;
@@ -649,12 +629,9 @@ impl App {
         let Some(browser) = &self.browser else {
             return;
         };
-        let count = browser.places.len();
         let Some(place) = browser.places.get(index) else {
-            match index - count {
-                0 if self.data.on_stick() => self.open_storage_settings(),
-                _ if cfg!(target_os = "linux") => self.open_new_share(),
-                _ => {}
+            if cfg!(target_os = "linux") {
+                self.open_new_share();
             }
             return;
         };
@@ -753,7 +730,10 @@ impl App {
         }
     }
 
-    pub(super) fn open_storage_settings(&mut self) {
+    pub(crate) fn files_stick_settings(&mut self) {
+        if self.ignore_input {
+            return;
+        }
         self.handle(Action::OpenSettings);
         if let Some(storage) = crate::settings::Category::ALL
             .iter()
