@@ -148,6 +148,8 @@ pub fn remount(name: &str, mount: &Path, salt: &[u8]) -> Result<Stick> {
 
 #[cfg(target_os = "linux")]
 pub use linux::{ReturnWatcher, remount_here, setup_ventoy_data_here, watch_return_at};
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{operation, remount_locked};
 #[cfg(not(target_os = "linux"))]
 pub use other::{ReturnWatcher, remount_here, setup_ventoy_data_here, watch_return_at};
 
@@ -250,8 +252,8 @@ mod linux {
     use std::fs;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::process::Command;
-    use std::sync::Mutex;
     use std::sync::atomic::Ordering;
+    use std::sync::{Mutex, MutexGuard};
 
     use anyhow::{Context, Result, bail};
 
@@ -259,6 +261,10 @@ mod linux {
     use crate::netlink::Socket;
 
     static STICK_OP: Mutex<()> = Mutex::new(());
+
+    pub(crate) fn operation() -> MutexGuard<'static, ()> {
+        STICK_OP.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     #[derive(Clone)]
     pub struct ReturnWatcher {
@@ -442,7 +448,7 @@ mod linux {
         }
 
         pub fn eject_here(&self) -> Result<()> {
-            let _op = STICK_OP.lock().unwrap_or_else(|e| e.into_inner());
+            let _op = operation();
             unsafe { libc::sync() };
             let out = Command::new("umount")
                 .arg(&self.mount)
@@ -456,7 +462,7 @@ mod linux {
         }
 
         pub fn cleanup_here(&self) {
-            let _op = STICK_OP.lock().unwrap_or_else(|e| e.into_inner());
+            let _op = operation();
             force_unmount(&self.mount);
             let _ = teardown_ventoy_backing(true);
         }
@@ -491,7 +497,7 @@ mod linux {
     }
 
     pub fn setup_ventoy_data_here() -> Result<()> {
-        let _op = STICK_OP.lock().unwrap_or_else(|e| e.into_inner());
+        let _op = operation();
         if !is_ventoy() {
             bail!("not booted from Ventoy");
         }
@@ -643,7 +649,16 @@ mod linux {
     }
 
     pub fn remount_here(name: &str, mount: &Path, salt: &[u8]) -> Result<Stick> {
-        let _op = STICK_OP.lock().unwrap_or_else(|e| e.into_inner());
+        let _op = operation();
+        remount_locked(name, mount, salt, false)
+    }
+
+    pub(crate) fn remount_locked(
+        name: &str,
+        mount: &Path,
+        salt: &[u8],
+        known_data: bool,
+    ) -> Result<Stick> {
         if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric()) {
             bail!("{name} is not a partition name");
         }
@@ -660,7 +675,7 @@ mod linux {
         }
         let uevent = fs::read_to_string(Path::new("/sys/class/block").join(name).join("uevent"))
             .unwrap_or_default();
-        if !uevent.lines().any(|line| line == "PARTNAME=data") {
+        if !known_data && !uevent.lines().any(|line| line == "PARTNAME=data") {
             bail!("{name} is not the stick's data partition");
         }
         if let Some(mount_str) = mount.to_str()

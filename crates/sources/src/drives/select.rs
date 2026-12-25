@@ -468,6 +468,22 @@ mod tests {
     }
 
     #[test]
+    fn an_anime_partition_on_the_stick_is_listed_with_the_drives() {
+        let mut data = dev("sdx3", Some("ext4"), "sdx");
+        data.partlabel = Some("data".into());
+        let mut media = dev("sdx4", Some("exfat"), "sdx");
+        media.partlabel = Some("mio-media".into());
+        let mut second = dev("sdx5", Some("exfat"), "sdx");
+        second.partlabel = Some("mio-media-2".into());
+        let devs = [data, media, second];
+        let picked: Vec<_> = mountable(&devs, Some("sdx"), None)
+            .into_iter()
+            .map(|(d, _)| d.name.as_str())
+            .collect();
+        assert_eq!(picked, ["sdx4", "sdx5"]);
+    }
+
+    #[test]
     fn reinserted_data_is_reserved_without_the_boot_disk_sequence() {
         let mut own = dev("sdc3", Some("ext4"), "sdc");
         own.partlabel = Some("data".into());
