@@ -1,6 +1,7 @@
 use std::io::{Read, Seek};
 use std::path::PathBuf;
 
+use mio_flash::exfat;
 use mio_flash::gpt::{self, SECTOR, Table};
 use mio_flash::shrink::{self, Target};
 use mio_flash::usb::{self, Stick};
@@ -19,6 +20,7 @@ pub struct Part {
     pub first: u64,
     pub last: u64,
     pub fs: Option<&'static str>,
+    pub label: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,7 +72,9 @@ impl StickInfo {
 }
 
 pub fn display_name(part: &Part) -> String {
-    if part.name.is_empty() || GENERIC_NAMES.contains(&part.name.as_str()) {
+    if let Some(label) = &part.label {
+        label.clone()
+    } else if part.name.is_empty() || GENERIC_NAMES.contains(&part.name.as_str()) {
         part.fs.unwrap_or("Partition").to_string()
     } else {
         part.name.clone()
@@ -188,6 +192,14 @@ pub fn describe<D: Read + Seek>(file: &mut D, sectors: u64) -> (Layout, Option<T
                     first: e.first(),
                     last: e.last(),
                     fs: shrink::probe(file, e.first()),
+                    label: e
+                        .is_media()
+                        .then(|| {
+                            exfat::read_label(|lba, count| {
+                                gpt::read_sectors(file, e.first() + lba, count).ok()
+                            })
+                        })
+                        .flatten(),
                 })
                 .collect();
             parts.sort_by_key(|p| p.first);
@@ -219,6 +231,7 @@ fn mbr<D: Read + Seek>(file: &mut D, sectors: u64) -> Vec<Part> {
                 first,
                 last: first + count - 1,
                 fs: shrink::probe(file, first),
+                label: None,
             })
         })
         .collect();

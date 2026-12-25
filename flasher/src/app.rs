@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use mio_flash::gpt::{SECTOR, Table};
+use mio_flash::gpt::{MEDIA_MIN, MediaSpec, SECTOR, Table};
+use mio_flash::{exfat, size};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
 use crate::elevate::Elevation;
@@ -37,6 +38,29 @@ struct Run {
 }
 
 #[derive(Default)]
+struct MediaChoice {
+    on: bool,
+    label: String,
+    sectors: u64,
+    max: u64,
+}
+
+impl MediaChoice {
+    fn spec(&self) -> Option<MediaSpec> {
+        self.on.then(|| MediaSpec {
+            label: self.label.clone(),
+            sectors: self.sectors.clamp(MEDIA_MIN, self.max.max(MEDIA_MIN)),
+        })
+    }
+
+    fn label_error(&self) -> Option<&'static str> {
+        self.on
+            .then(|| exfat::clean_label(&self.label).err())
+            .flatten()
+    }
+}
+
+#[derive(Default)]
 struct App {
     releases: Vec<Release>,
     release_images: Vec<Option<Image>>,
@@ -51,6 +75,7 @@ struct App {
     erase: bool,
     guid: [u8; 16],
     preview: Option<Preview>,
+    media: MediaChoice,
     cancel: Arc<AtomicBool>,
     scanning: bool,
     fetched: bool,
@@ -244,6 +269,7 @@ fn wire(ui: &AppWindow, app: &Shared) {
         let mut app = a.borrow_mut();
         app.stick = app.sticks.get(i as usize).map(|s| s.id.clone());
         app.erase = false;
+        app.media = MediaChoice::default();
         refresh_sources(&ui, &app);
     });
 
@@ -252,6 +278,62 @@ fn wire(ui: &AppWindow, app: &Shared) {
         let Some(ui) = ui_handle() else { return };
         let mut app = a.borrow_mut();
         app.erase = !app.erase;
+        show_preview(&ui, &mut app);
+    });
+
+    let a = app.clone();
+    ui.on_toggle_media(move || {
+        let Some(ui) = ui_handle() else { return };
+        let mut app = a.borrow_mut();
+        app.media.on = !app.media.on && app.media.max > 0;
+        if app.media.on && app.media.sectors == 0 {
+            app.media.label = "Anime".into();
+            app.media.sectors = size::snap(app.media.max, app.media.max);
+        }
+        show_preview(&ui, &mut app);
+        show_media_text(&ui, &app);
+    });
+
+    let a = app.clone();
+    ui.on_media_scrubbed(move |share| {
+        let Some(ui) = ui_handle() else { return };
+        let mut app = a.borrow_mut();
+        let room = app.media.max.saturating_sub(MEDIA_MIN);
+        let wanted = MEDIA_MIN + (room as f64 * f64::from(share.clamp(0.0, 1.0))) as u64;
+        app.media.sectors = size::snap(wanted, app.media.max);
+        show_preview(&ui, &mut app);
+        show_media_text(&ui, &app);
+    });
+
+    let a = app.clone();
+    ui.on_media_size_typed(move |typed| {
+        let Some(ui) = ui_handle() else { return };
+        let mut app = a.borrow_mut();
+        let sectors = size::typed_sectors(&typed);
+        let fits = sectors.and_then(|s| size::fit(s, MEDIA_MIN, app.media.max));
+        ui.set_media_size_bad(fits.is_none());
+        if let Some(sectors) = fits {
+            app.media.sectors = sectors;
+            show_preview(&ui, &mut app);
+        }
+    });
+
+    let a = app.clone();
+    ui.on_media_size_done(move || {
+        let Some(ui) = ui_handle() else { return };
+        let mut app = a.borrow_mut();
+        if let Some(sectors) = size::typed_sectors(&ui.get_media_size()) {
+            app.media.sectors = sectors.clamp(MEDIA_MIN, app.media.max.max(MEDIA_MIN));
+            show_preview(&ui, &mut app);
+        }
+        show_media_text(&ui, &app);
+    });
+
+    let a = app.clone();
+    ui.on_media_label_typed(move |label| {
+        let Some(ui) = ui_handle() else { return };
+        let mut app = a.borrow_mut();
+        app.media.label = label.into();
         show_preview(&ui, &mut app);
     });
 
@@ -628,7 +710,26 @@ fn show_preview(ui: &AppWindow, app: &mut App) {
         ui.set_preview_ready(false);
         return;
     };
-    let preview = layout::preview(&table, &stick, app.erase, app.guid);
+    let mut preview = layout::preview(&table, &stick, app.erase, app.guid, None);
+    app.media.max = preview.media_max;
+    if app.media.max == 0 {
+        app.media.on = false;
+    }
+    let mut spec = app.media.spec();
+    if app.media.label_error().is_some()
+        && let Some(spec) = &mut spec
+    {
+        spec.label = "Anime".into();
+    }
+    if let Some(spec) = spec {
+        app.media.sectors = spec.sectors;
+        preview = layout::preview(&table, &stick, app.erase, app.guid, Some(&spec));
+    }
+    let room = app.media.max.saturating_sub(MEDIA_MIN).max(1);
+    ui.set_media_shown(app.media.max > 0);
+    ui.set_media_on(app.media.on);
+    ui.set_media_share(app.media.sectors.saturating_sub(MEDIA_MIN) as f32 / room as f32);
+    ui.set_media_label_bad(app.media.label_error().is_some());
     ui.set_stick_size(text::binary(stick.bytes()).into());
     ui.set_before(model(preview.before.iter().map(seg).collect()));
     ui.set_after(model(preview.after.iter().map(seg).collect()));
@@ -645,6 +746,12 @@ fn show_preview(ui: &AppWindow, app: &mut App) {
     );
     ui.set_preview_ready(true);
     app.preview = Some(preview);
+}
+
+fn show_media_text(ui: &AppWindow, app: &App) {
+    ui.set_media_label(app.media.label.as_str().into());
+    ui.set_media_size(size::gigabytes(app.media.sectors).into());
+    ui.set_media_size_bad(false);
 }
 
 fn show_flash(ui: &AppWindow, app: &App) {
@@ -745,6 +852,7 @@ fn start_job(ui: &AppWindow, app: &mut App) {
         erase,
         guid: app.guid,
         accept_unsigned,
+        media: app.media.spec(),
     };
     std::thread::spawn(move || {
         job::run(job, &cancel, &mut |event| {

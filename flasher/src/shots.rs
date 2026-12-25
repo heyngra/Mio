@@ -129,6 +129,8 @@ fn frame(ui: &AppWindow, n: usize) -> &'static str {
     ui.set_preview_ready(true);
     ui.set_preview_error("".into());
     ui.set_erase_shown(true);
+    ui.set_media_shown(true);
+    ui.set_media_on(false);
     match n {
         0 => {
             ui.set_page(0);
@@ -186,6 +188,7 @@ fn frame(ui: &AppWindow, n: usize) -> &'static str {
                 seg("root-b", "660 MB", "New", 2, 660.0),
             ]));
             ui.set_erase(false);
+            ui.set_media_shown(false);
             "preview-shrink"
         }
         7 => {
@@ -242,6 +245,22 @@ fn frame(ui: &AppWindow, n: usize) -> &'static str {
             result(ui, 1, "alert", "Checksum mismatch", "", "Close", "Retry");
             "mismatch"
         }
+        13 => {
+            ui.set_page(2);
+            ui.set_stick_size("29.8 GB".into());
+            ui.set_before(model(mio([0, 0, 0, 0, 4], false)));
+            let mut after = mio([1, 1, 0, 0, 4], true);
+            after.pop();
+            after.push(seg("Anime", "exFAT, 20.0 GB", "New", 2, 20480.0));
+            after.push(seg("Free", "8.1 GB", "", 4, 8323.0));
+            ui.set_after(model(after));
+            ui.set_erase(false);
+            ui.set_media_on(true);
+            ui.set_media_share(0.74);
+            ui.set_media_label("Anime".into());
+            ui.set_media_size("20".into());
+            "preview-anime"
+        }
         _ => {
             result(ui, 1, "usb", "Stick removed", "", "Close", "Retry");
             ui.set_result_ring(arc(0.46).into());
@@ -259,7 +278,7 @@ pub fn run(dir: PathBuf) {
         let ui = weak.upgrade().expect("the window");
         for (theme, forced) in [("dark", 1), ("light", 2)] {
             ui.global::<Theme>().set_forced(forced);
-            for n in 0..14 {
+            for n in 0..15 {
                 let name = frame(&ui, n);
                 let shot = ui.window().take_snapshot().expect("a snapshot");
                 let path = dir.join(format!("{:02}-{name}-{theme}.png", n + 1));
@@ -345,6 +364,12 @@ pub fn drive(dir: PathBuf, image: String) {
                 4 => {
                     let ready = ui.get_preview_ready();
                     if ready {
+                        if std::env::var_os("MIO_FLASHER_ANIME").is_some() {
+                            ui.invoke_toggle_media();
+                            ui.invoke_media_label_typed("Movies".into());
+                            ui.set_media_label("Movies".into());
+                            ui.invoke_media_size_typed("1.5".into());
+                        }
                         save(&ui, &dir, "drive-2-preview");
                         ui.invoke_go_next();
                     }
