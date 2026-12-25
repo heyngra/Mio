@@ -27,6 +27,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
+      skip-tests: ${{ steps.version.outputs.skip-tests }}
     steps:
       - id: version
         env:
@@ -62,6 +63,11 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh pr view "$NUMBER" --json labels --jq '.labels[].name' | grep -qx 'skip-tests'; then
+            echo "skip-tests=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip-tests=false" >> "$GITHUB_OUTPUT"
+          fi
 
   builder:
     needs: plan
@@ -102,8 +108,10 @@ jobs:
           MIO_BUILDER_IMAGE: ${{ needs.builder.outputs.image }}
         with:
           version: ${{ needs.plan.outputs.version }}
+          boot-test: ${{ needs.plan.outputs.skip-tests != 'true' }}
 
       - name: Rust tests
+        if: ${{ needs.plan.outputs.skip-tests != 'true' }}
         run: cargo test --workspace --exclude mio-preview --lib --bins --tests --release --locked
 
       - name: Compress and checksum

@@ -509,6 +509,7 @@ mountroot()
 		dev=$(readlink -f "$want_dev")
 
 		echo "${dev##*/} $(sed -n 's/^DISKSEQ=//p' "/sys/class/block/${dev##*/}/uevent")" >"$work/root"
+		sed -n 's/^PARTUUID=//p' "/sys/class/block/${dev##*/}/uevent" >"$work/root-partuuid"
 		mio_resume
 	fi
 
@@ -563,6 +564,7 @@ mountroot()
 				udevadm settle --timeout=3 2>/dev/null
 				dev=$(readlink -f "$want_dev")
 				echo "${dev##*/} $(sed -n 's/^DISKSEQ=//p' "/sys/class/block/${dev##*/}/uevent")" >"$work/root"
+				sed -n 's/^PARTUUID=//p' "/sys/class/block/${dev##*/}/uevent" >"$work/root-partuuid"
 				mio_message copy
 				continue
 			fi

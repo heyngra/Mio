@@ -312,10 +312,44 @@ if [ -r "$VENTOY_INFO" ]; then
 	exit $?
 fi
 
+find_by_partuuid() {
+	for ev in /sys/class/block/*/uevent; do
+		[ -r "$ev" ] || continue
+		if grep -qix "PARTUUID=$1" "$ev" 2>/dev/null; then
+			devname=$(sed -n 's/^DEVNAME=//p' "$ev" 2>/dev/null)
+			if [ -n "$devname" ] && [ -b "/dev/$devname" ]; then
+				printf '/dev/%s\n' "$devname"
+				return 0
+			fi
+		fi
+	done
+	return 1
+}
+
 root=
 if read -r name seq </run/mio/root 2>/dev/null && [ -n "$seq" ] \
 	&& grep -qx "DISKSEQ=$seq" "/sys/class/block/$name/uevent" 2>/dev/null; then
 	root="/dev/$name"
+fi
+if [ -z "$root" ] || [ ! -b "$root" ]; then
+	partuuid=$(cat /run/mio/root-partuuid 2>/dev/null)
+	if [ -n "$partuuid" ]; then
+		i=0
+		while [ "$i" -lt 25 ]; do
+			root=$(find_by_partuuid "$partuuid") && break
+			sleep 0.2
+			i=$((i + 1))
+		done
+		if [ -n "$root" ] && [ -b "$root" ]; then
+			udevadm settle --timeout=5 2>/dev/null
+			new_name=${root##*/}
+			new_seq=$(sed -n 's/^DISKSEQ=//p' "/sys/class/block/$new_name/uevent" 2>/dev/null)
+			if [ -n "$new_name" ] && [ -n "$new_seq" ]; then
+				printf '%s %s\n' "$new_name" "$new_seq" >/run/mio/root.new && mv -f /run/mio/root.new /run/mio/root
+				say "DATA boot stick reconnected as $root (DISKSEQ=$new_seq)"
+			fi
+		fi
+	fi
 fi
 if [ -z "$root" ] || [ ! -b "$root" ]; then
 	say "DATA none (the partition Mio started from is not known or not connected)"
