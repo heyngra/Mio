@@ -294,6 +294,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     if std::env::var_os("MIO_AUTOMOUNT").is_some() {
         app.refresh_drives();
     }
+    let update_status = app.updates.status.clone();
     APP.with(|a| *a.borrow_mut() = Some(Rc::new(RefCell::new(app))));
     wire_callbacks(&ui);
     with_app(App::start_screens);
@@ -306,6 +307,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         player,
         counters,
         display_hz,
+        update_status,
     });
 
     ui.run().context("the window event loop failed")?;

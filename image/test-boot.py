@@ -113,12 +113,22 @@ def run_trial(image, kind, secure, cpus, timeout):
                     text = f.read()
             except FileNotFoundError:
                 continue
-            if re.search(r"MIO: PLAYER_VERDICT .*\n" if secure else r"MIO: SECUREBOOT .*\n", text):
+            if re.search(r"MIO: TEST_DONE\b" if secure else r"MIO: SECUREBOOT .*\n", text):
                 break
+        if secure and "MIO: TEST_DONE" in text and qemu.poll() is None:
+            try:
+                qemu.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                pass
     finally:
         if qemu.poll() is None:
             qemu.kill()
         out = qemu.communicate()[0]
+    try:
+        with open(serial_log, "r", errors="replace") as f:
+            text = f.read()
+    except FileNotFoundError:
+        pass
     env = esp_env(disk, tmp)
     tried_b = text.count("waiting for /dev/disk/by-partlabel/root-b")
     tried_a = text.count("waiting for /dev/disk/by-partlabel/root-a")
@@ -135,7 +145,8 @@ def run_trial(image, kind, secure, cpus, timeout):
         check("firmware booted shim and GRUB with Secure Boot on",
               "UEFI Secure Boot is enabled" in text or "Secure boot enabled" in text)
         check("GRUB booted slot b's kernel", f"/k/{env.get('b_k')}/vmlinuz" in cmdline and "mio.slot=b" in cmdline.split(), cmdline)
-        check("the tested slot was kept", env.get("trial") == "" and env.get("a_root", "").lower() == trial_root)
+        check("the tested slot was kept", env.get("trial") == "" and env.get("a_root", "").lower() == trial_root,
+              f"{env} want={trial_root}")
         check("booted to userspace with Secure Boot enabled", "MIO: BOOT_OK" in text and "enabled" in sb.lower(), sb)
         check("Mio player self-test passed", bool(re.search(r"MIO: PLAYER_VERDICT .*selftest PASS", text)))
     else:

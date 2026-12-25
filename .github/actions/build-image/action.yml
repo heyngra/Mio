@@ -143,6 +143,7 @@ runs:
         name: boot-logs-${{ inputs.version }}
         path: |
           /tmp/mio-qemu-*/serial.log*
+          /tmp/mio-trial-*/serial.log*
           /tmp/vm-shell-*/*.log
           /tmp/mio-test-data.log
           /tmp/mio-test-dev-*/results.json
