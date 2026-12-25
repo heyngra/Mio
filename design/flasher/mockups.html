@@ -92,6 +92,16 @@ svg.s16 { width: 16px; height: 16px; } svg.s20 { width: 20px; height: 20px; } sv
 .toggle::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 12px; background: var(--dim); }
 .toggle.on { background: var(--danger); }
 .toggle.on::after { left: 24px; background: #fff; }
+.toggle.acc.on { background: var(--accent); } .toggle.acc.on::after { background: var(--on-accent); }
+.togs { display: flex; gap: 36px; margin-top: auto; } .big-preview .togs .tog { margin: 0; padding: 0; }
+.big-preview.tight { padding: 16px 20px; gap: 10px; } .big-preview.tight .bar { height: 84px; }
+.media { display: flex; align-items: center; gap: 14px; height: 44px; }
+.media .field { width: 168px; height: 44px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); display: flex; align-items: center; padding: 0 14px; font-size: 15px; font-weight: 600; }
+.media .track { flex: 1; height: 8px; border-radius: 4px; background: var(--surface-3); position: relative; }
+.media .track i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--accent); }
+.media .track i::after { content: ""; position: absolute; right: -11px; top: -7px; width: 22px; height: 22px; border-radius: 11px; background: var(--paper); }
+.media span { color: var(--dim); font-size: 14px; font-weight: 600; }
+.media .num { width: 104px; justify-content: space-between; }
 
 .big-preview { flex: 1; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 .blabel { font-size: 14px; font-weight: 600; color: var(--dim); display: flex; justify-content: space-between; }
@@ -239,6 +249,13 @@ const preview = (before, after, size, erase, noErase) => win(topBar('Preview', 2
   <div class="blabel"><span>After</span></div>${bar(after)}
   ${noErase ? '' : `<div class="tog"><div class="toggle ${erase ? 'on' : ''}"></div>Erase everything</div>`}</div>` + next());
 
+const withAnime = (segs, gib, k = 'new') => [...segs.slice(0, -1), { n: 'Anime', m: gib * GiB, k, z: `exFAT, ${gib} GB`, a: ACT[k] }, { n: 'Free', m: segs.at(-1).m - gib * GiB, k: 'free' }];
+const mediaPreview = (before, after, size, on, erase) => win(topBar('Preview', 2) + `<div class="big-preview tight">
+  <div class="blabel"><span>Before</span><span>${fmt(size)}</span></div>${bar(before)}
+  <div class="blabel"><span>After</span></div>${bar(after)}
+  <div class="togs"><div class="tog"><div class="toggle acc ${on ? 'on' : ''}"></div>Create anime partition</div><div class="tog"><div class="toggle ${erase ? 'on' : ''}"></div>Erase everything</div></div>
+  ${on ? '<div class="media"><span>Name</span><div class="field">Anime</div><span>Size</span><div class="track"><i style="width:71%"></i></div><div class="field num">20<span>GB</span></div></div>' : ''}</div>` + next());
+
 const mini = segs => `<div class="mini">${segs.map(s => `<i class="${s.k}" style="flex-grow:${s.m}"></i>`).join('')}</div>`;
 const flashPage = (o = {}) => win(topBar('Flash', 3) + `<div class="sum">
   <div class="pair">
@@ -265,6 +282,8 @@ const FRAMES = [
   ['Preview', 'Mio on the stick, saved data kept', preview(BEFORE_MIO, AFTER_KEEP, S32)],
   ['Preview, erase', '', preview(BEFORE_LOST, AFTER_ERASE, S32, true)],
   ['Preview, shrink', 'Last partition shrinks, Mio goes after it', preview(BEFORE_FILES, AFTER_FILES, S64)],
+  ['Preview, anime partition off', '', mediaPreview(BEFORE_MIO, AFTER_KEEP, S32, false)],
+  ['Preview, anime partition on', 'Name, size, and the bar follows live', mediaPreview(BEFORE_MIO, withAnime(AFTER_KEEP, 20), S32, true)],
   ['Flash, locked', 'Button unlocks after 5 s', flashPage({ n: 5 })],
   ['Flash, erase', 'After the countdown', flashPage({ erase: true })],
   ['Flashing', '', running(46,
