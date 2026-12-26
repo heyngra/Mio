@@ -1,9 +1,10 @@
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
 
 use crate::library::is_video_file;
-use crate::parse::{Kind, parse_filename, re};
+use crate::parse::{Kind, bare_words, parse_filename, re};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatchFile {
@@ -33,6 +34,12 @@ static EXTRA_FOLDER: LazyLock<Regex> = LazyLock::new(|| {
 });
 static FOLDER_SEASON: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?i)^(?:season[ ._-]?(\d{1,2})|s(\d{1,2}))$"));
+static BARE_NUMBER: LazyLock<Regex> = LazyLock::new(|| re(r"^(\d{1,3})(?:v(\d{1,2}))?\.?$"));
+static NOT_A_SERIES: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?:^|\s)(?:op|opening|ed|ending|nc|ncop|nced|pv|cm|movies?|films?|parts?|vol|volume|disc|disk|cd|dvd|ova|oad|special|sp|extra|bonus|trailer|preview|menu|season|sample)\.?$",
+    )
+});
 
 fn name_of(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
@@ -78,6 +85,66 @@ struct Candidate {
 }
 
 fn candidates(files: &[BatchFile]) -> Vec<Candidate> {
+    let named = named_candidates(files);
+    if named.is_empty() {
+        numbered_candidates(files)
+    } else {
+        named
+    }
+}
+
+fn bare_numbers(words: &str) -> Vec<(String, u32, u32)> {
+    let tokens: Vec<&str> = words.split(' ').collect();
+    tokens
+        .iter()
+        .enumerate()
+        .filter_map(|(at, token)| {
+            let caps = BARE_NUMBER.captures(token)?;
+            let before = tokens[..at].join(" ");
+            if NOT_A_SERIES.is_match(&before) {
+                return None;
+            }
+            let version = caps.get(2).and_then(|v| v.as_str().parse().ok());
+            Some((before, caps[1].parse().ok()?, version.unwrap_or(1)))
+        })
+        .collect()
+}
+
+fn numbered_candidates(files: &[BatchFile]) -> Vec<Candidate> {
+    let numbered: Vec<_> = files
+        .iter()
+        .filter(|f| is_video_file(std::path::Path::new(&f.path)))
+        .filter(|f| !is_extra(&f.path))
+        .map(|f| (f, bare_numbers(&bare_words(name_of(&f.path)))))
+        .collect();
+    let mut series: HashMap<&str, HashSet<u32>> = HashMap::new();
+    for (before, number, _) in numbered.iter().flat_map(|(_, found)| found) {
+        series.entry(before).or_default().insert(*number);
+    }
+    numbered
+        .iter()
+        .filter_map(|(f, found)| {
+            let mut chosen: Option<(usize, u32, u32)> = None;
+            for (before, number, version) in found {
+                let size = series[before.as_str()].len();
+                if size > 1 && chosen.is_none_or(|(most, ..)| size > most) {
+                    chosen = Some((size, *number, *version));
+                }
+            }
+            let (_, number, version) = chosen?;
+            Some(Candidate {
+                index: f.index,
+                size: f.size,
+                season: folder_season(&f.path),
+                first: number,
+                last: number,
+                version,
+            })
+        })
+        .collect()
+}
+
+fn named_candidates(files: &[BatchFile]) -> Vec<Candidate> {
     files
         .iter()
         .filter(|f| is_video_file(std::path::Path::new(&f.path)))
@@ -278,6 +345,52 @@ mod tests {
             );
         }
         assert_eq!(pick_episode(&torrent, want(13)), None);
+    }
+
+    #[test]
+    fn bare_numbers_are_read_by_comparing_the_files() {
+        for style in [
+            "03 Lucky Star [DVD][ABCD1234].mkv",
+            "Tengen Toppa Gurren Lagann 03 [720p].mkv",
+            "Lucky_Star_03_[DVD].avi",
+            "Lucky.Star.03.avi",
+            "Mob Psycho 100 03 [1080p].mkv",
+            "Show 03 Some Name.mkv",
+            "03. Some Name.mkv",
+            "03.mkv",
+            "Gurren Lagann 1x03.mkv",
+        ] {
+            let names: Vec<String> = (1..=12)
+                .map(|n| format!("Pack/{}", style.replace("03", &format!("{n:02}"))))
+                .collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let torrent = files(&names);
+            for n in 1..=12 {
+                assert_eq!(
+                    pick_episode(&torrent, want(n)),
+                    Some(n as usize - 1),
+                    "{style} {n}"
+                );
+            }
+            assert_eq!(pick_episode(&torrent, want(13)), None, "{style}");
+            assert_eq!(next_file(&torrent, 2), Some(3), "{style}");
+        }
+    }
+
+    #[test]
+    fn numbers_that_are_not_episodes_are_not_guessed() {
+        for names in [
+            ["Mob Psycho 100 Alpha.mkv", "Mob Psycho 100 Beta.mkv"],
+            ["Show Movie 1.mkv", "Show Movie 2.mkv"],
+            ["Show Opening 1.mkv", "Show Opening 2.mkv"],
+            ["Show Disc 1.mkv", "Show Disc 2.mkv"],
+        ] {
+            let torrent = files(&names);
+            assert_eq!(pick_episode(&torrent, want(1)), None, "{names:?}");
+            assert_eq!(pick_episode(&torrent, want(100)), None, "{names:?}");
+        }
+        let mixed = files(&["Show - 01.mkv", "Show 02 Making.mkv", "Show 03 Making.mkv"]);
+        assert_eq!(pick_episode(&mixed, want(2)), None);
     }
 
     #[test]
