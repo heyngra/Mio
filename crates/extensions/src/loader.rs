@@ -679,8 +679,8 @@ mod tests {
     #[test]
     fn specs_join_and_resolve_to_hosts() {
         assert_eq!(
-            join_spec("gh:u/r/nyaasearch", "sources/nyaa"),
-            "gh:u/r/nyaasearch/sources/nyaa"
+            join_spec("gh:u/r/extensions", "sources/search"),
+            "gh:u/r/extensions/sources/search"
         );
         assert_eq!(join_spec("gh:u/r/dir/index.json", "../x.js"), "gh:u/r/x.js");
         assert_eq!(join_spec("npm:pkg", "a/b"), "npm:pkg/a/b");

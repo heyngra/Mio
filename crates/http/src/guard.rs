@@ -225,13 +225,13 @@ mod tests {
 
     #[test]
     fn listed_names_reach_only_public_addresses_unless_local() {
-        let gate = List(vec![("nyaa.example", false), ("nas.lan", true)]);
+        let gate = List(vec![("source.example", false), ("nas.lan", true)]);
         assert_eq!(
-            check(&gate, "nyaa.example", &[ip("1.2.3.4"), ip("10.0.0.2")]).unwrap(),
+            check(&gate, "source.example", &[ip("1.2.3.4"), ip("10.0.0.2")]).unwrap(),
             [ip("1.2.3.4")]
         );
         assert_eq!(
-            check(&gate, "nyaa.example", &[ip("127.0.0.1")])
+            check(&gate, "source.example", &[ip("127.0.0.1")])
                 .unwrap_err()
                 .why,
             Why::Private

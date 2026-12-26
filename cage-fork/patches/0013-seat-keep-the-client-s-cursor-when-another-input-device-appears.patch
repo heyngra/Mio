@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: heyngra <heyngra.wspolpraca@gmail.com>
+Date: Sat, 26 Dec 2026 12:00:00 +0100
+Subject: [PATCH] seat: keep the client's cursor when another input device
+ appears
+
+Every new input device reset the cursor to the default image, also a headset
+that only has media keys. The client does not set its cursor again, so the
+pointer stayed invisible.
+---
+diff --git a/seat.c b/seat.c
+index 60766f8..4f01269 100644
+--- a/seat.c
++++ b/seat.c
+@@ -117,6 +117,7 @@ static void
+ update_capabilities(struct cg_seat *seat)
+ {
+ 	uint32_t caps = 0;
++	bool had_pointer = (seat->seat->capabilities & WL_SEAT_CAPABILITY_POINTER) != 0;
+ 
+ 	if (!wl_list_empty(&seat->keyboard_groups)) {
+ 		caps |= WL_SEAT_CAPABILITY_KEYBOARD;
+@@ -132,7 +133,7 @@ update_capabilities(struct cg_seat *seat)
+ 	/* Hide cursor if the seat doesn't have pointer capability. */
+ 	if ((caps & WL_SEAT_CAPABILITY_POINTER) == 0) {
+ 		wlr_cursor_unset_image(seat->cursor);
+-	} else {
++	} else if (!had_pointer) {
+ 		wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, DEFAULT_XCURSOR);
+ 	}
+ }

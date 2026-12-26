@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 const INDEX: &str = include_str!("fixtures/repo/index.json");
 const ABSTRACT: &str = include_str!("fixtures/repo/sources/abstract.js");
-const NYAALIKE: &str = include_str!("fixtures/repo/sources/nyaalike.js");
+const SEARCH_SOURCE: &str = include_str!("fixtures/repo/sources/search.js");
 const HAYASE: &str = include_str!("fixtures/repo/sources/hayase.js");
 const BROKEN: &str = include_str!("fixtures/repo/sources/broken.js");
 
@@ -31,7 +31,7 @@ fn serve(index: &Index) -> Server {
         }
     });
     server.text("/repo/sources/abstract.js", ABSTRACT);
-    server.text("/repo/sources/nyaalike.js", NYAALIKE);
+    server.text("/repo/sources/search.js", SEARCH_SOURCE);
     server.text("/repo/sources/hayase.js", HAYASE);
     server.text("/repo/sources/broken.js", BROKEN);
     server
@@ -67,11 +67,11 @@ fn index_with_extra_source(base: &str) -> String {
         .as_array()
         .unwrap()
         .iter()
-        .find(|e| e["id"] == "fixture-nyaa")
+        .find(|e| e["id"] == "fixture-search")
         .unwrap()
         .clone();
-    extra["id"] = json!("fixture-nyaa-2");
-    extra["name"] = json!("Fixture Nyaa 2");
+    extra["id"] = json!("fixture-search-2");
+    extra["name"] = json!("Fixture Search 2");
     list.as_array_mut().unwrap().push(extra);
     list.to_string()
 }
@@ -107,7 +107,7 @@ fn a_repository_is_named_and_counts_its_sources() {
         Some("sub")
     );
     assert_eq!(source(&added, "fixture-hayase").languages, ["US"]);
-    assert_eq!(source(&added, "fixture-nyaa").media, None);
+    assert_eq!(source(&added, "fixture-search").media, None);
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn checking_finds_nothing_when_the_versions_match() {
             source_failures: vec![]
         }
     );
-    assert_eq!(source(&ext.sources(), "fixture-nyaa").version, "1.0.0");
+    assert_eq!(source(&ext.sources(), "fixture-search").version, "1.0.0");
 }
 
 #[test]
@@ -138,7 +138,11 @@ fn checking_reloads_the_source_whose_version_changed() {
     let ext = Extensions::start(Arc::new(MemoryStore::new()) as Arc<dyn Store>, options());
     wait(|done| ext.add_repository(&server.url("/repo/index.json"), done)).unwrap();
 
-    *index.lock().unwrap() = Some(index_with_version(&server.url(""), "fixture-nyaa", "1.0.1"));
+    *index.lock().unwrap() = Some(index_with_version(
+        &server.url(""),
+        "fixture-search",
+        "1.0.1",
+    ));
     let report = wait(|done| ext.check_updates(done));
     assert_eq!(
         report,
@@ -151,8 +155,8 @@ fn checking_reloads_the_source_whose_version_changed() {
         }
     );
     let sources = ext.sources();
-    assert_eq!(source(&sources, "fixture-nyaa").version, "1.0.1");
-    assert_eq!(source(&sources, "fixture-nyaa").status, Status::Ready);
+    assert_eq!(source(&sources, "fixture-search").version, "1.0.1");
+    assert_eq!(source(&sources, "fixture-search").status, Status::Ready);
     assert_eq!(sources.len(), 4);
 }
 
@@ -178,8 +182,8 @@ fn checking_adds_the_sources_a_repository_gained() {
     );
     let sources = ext.sources();
     assert_eq!(sources.len(), 5);
-    assert_eq!(source(&sources, "fixture-nyaa-2").status, Status::Ready);
-    assert_eq!(source(&sources, "fixture-nyaa").version, "1.0.0");
+    assert_eq!(source(&sources, "fixture-search-2").status, Status::Ready);
+    assert_eq!(source(&sources, "fixture-search").version, "1.0.0");
 }
 
 #[test]
@@ -200,8 +204,8 @@ fn a_repository_that_cannot_be_reached_is_reported_and_keeps_its_sources() {
     assert_eq!(ext.repositories(), [link]);
     let sources = ext.sources();
     assert_eq!(sources.len(), 4);
-    assert_eq!(source(&sources, "fixture-nyaa").version, "1.0.0");
-    assert_eq!(source(&sources, "fixture-nyaa").status, Status::Ready);
+    assert_eq!(source(&sources, "fixture-search").version, "1.0.0");
+    assert_eq!(source(&sources, "fixture-search").status, Status::Ready);
 }
 
 #[test]

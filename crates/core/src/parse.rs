@@ -69,6 +69,8 @@ static SXE: LazyLock<Regex> = LazyLock::new(|| {
         r"(?i)(?:^|\s)(?:S(\d{1,2})\s?)?E(\d{1,4})(?:v(\d{1,2}))?(?:\s?[-~]\s?E?(\d{1,4}))?(?:\s|-|:|$)",
     )
 });
+static CROSS: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?i)(?:^|\s)(\d{1,2})x(\d{2,3})(?:v(\d{1,2}))?(?:\s|-|$)"));
 static SPECIAL_DASH: LazyLock<Regex> = LazyLock::new(|| {
     re(
         r"(?i)\s-\s+(?:(NCOP|NCED|OVA|OAD|SPECIALS?|SP|EXTRA|RECAP)\s*(\d{1,3})?|(OP|ED|PV|CM)\s*(\d{1,3}))(?:\s+-\s.*)?$",
@@ -203,6 +205,19 @@ pub fn parse_filename(file_name: &str) -> ParsedName {
     parsed
 }
 
+pub(crate) fn bare_words(file_name: &str) -> String {
+    let stem = strip_extension(file_name.trim()).replace('_', " ");
+    let unbracketed = BRACKETS.replace_all(&stem, " ");
+    let mut core = collapse(&CODEC_DOT.replace_all(&unbracketed, "${1}26${2}"));
+    if !core.contains(' ') {
+        core = collapse(&core.replace('.', " "));
+    }
+    if let Some(cut) = tech_start(&core) {
+        core.truncate(cut);
+    }
+    core.trim().to_lowercase()
+}
+
 pub fn leads_with_episode(file_name: &str) -> bool {
     LEAD_SXE.is_match(strip_extension(file_name.trim()))
 }
@@ -333,6 +348,7 @@ fn parse_u32(m: Option<regex::Match<'_>>) -> Option<u32> {
 fn find_episode(core: &str) -> Option<Hit> {
     [
         sxe(core),
+        cross(core),
         special(core),
         episode_word(core),
         dash_number(core),
@@ -366,6 +382,25 @@ fn sxe(core: &str) -> Option<Hit> {
         episode: Some(ranged(
             number,
             parse_u32(caps.get(4)),
+            parse_u32(caps.get(3)),
+        )),
+    })
+}
+
+fn cross(core: &str) -> Option<Hit> {
+    let caps = CROSS.captures(core)?;
+    let season = parse_u32(caps.get(1))?;
+    Some(Hit {
+        end: caps.get(0)?.start(),
+        season: Some(season),
+        kind: if season == 0 {
+            Kind::Special("SPECIAL".to_string())
+        } else {
+            Kind::Episode
+        },
+        episode: Some(ranged(
+            parse_u32(caps.get(2))?,
+            None,
             parse_u32(caps.get(3)),
         )),
     })
@@ -468,6 +503,17 @@ mod tests {
         ];
         for (name, show, want) in cases {
             assert_eq!(episode_name(name, show).as_deref(), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_season_and_episode_joined_by_an_x_are_read() {
+        let parsed = parse_filename("Gurren Lagann 1x04 - Title [720p].mkv");
+        assert_eq!(parsed.title, "Gurren Lagann");
+        assert_eq!(parsed.season, Some(1));
+        assert_eq!(parsed.episode.map(|e| e.number), Some(4));
+        for name in ["Show 640x480.mkv", "Show 1920x1080.mkv", "Show x264.mkv"] {
+            assert_eq!(parse_filename(name).episode, None, "{name}");
         }
     }
 

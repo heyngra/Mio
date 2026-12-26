@@ -422,7 +422,7 @@ mod tests {
     #[test]
     fn url_literals_in_code_are_found() {
         let code = r#"
-            const BASE = 'https://nyaa.example/?page=rss'
+            const BASE = 'https://source.example/?page=rss'
             fetch(`https://api.Tracker.example:8443/v1/${q}`)
             const ns = "http://www.w3.org/2000/svg"
             const local = "http://127.0.0.1:9696"
@@ -439,7 +439,7 @@ mod tests {
                 "127.0.0.1",
                 "api.tracker.example",
                 "fd00::5",
-                "nyaa.example"
+                "source.example"
             ]
         );
         let hidden = "const u = atob('aHR0cHM6Ly9oaWRkZW4uZXhhbXBsZS9zZWFyY2g='); const k = 'bm90IGEgdXJsIGF0IGFsbA=='";
@@ -452,8 +452,8 @@ mod tests {
     #[test]
     fn typed_entries_are_normalised() {
         assert_eq!(
-            entry_host("https://Nyaa.Example/x?y").as_deref(),
-            Some("nyaa.example")
+            entry_host("https://Source.Example/x?y").as_deref(),
+            Some("source.example")
         );
         assert_eq!(entry_host("nas.lan:8080").as_deref(), Some("nas.lan"));
         assert_eq!(
@@ -494,7 +494,7 @@ mod tests {
         ] {
             assert!(is_local_name(h), "{h}");
         }
-        for h in ["nyaa.example", "1.1.1.1", "*.example.org"] {
+        for h in ["source.example", "1.1.1.1", "*.example.org"] {
             assert!(!is_local_name(h), "{h}");
         }
     }
@@ -512,16 +512,16 @@ mod tests {
         let policies = Policies::default();
         let mut list = HostList::default();
         list.allowed.push(HostEntry {
-            host: "nyaa.example".into(),
+            host: "source.example".into(),
             local: false,
         });
         policies.set("x", &list, vec!["10.0.0.9".into()]);
-        assert_eq!(policies.local("x", "nyaa.example"), None);
+        assert_eq!(policies.local("x", "source.example"), None);
         assert_eq!(policies.local("x", "10.0.0.9"), Some(true));
         list.confirmed = true;
         policies.set("x", &list, vec![]);
-        assert_eq!(policies.local("x", "nyaa.example"), Some(false));
-        assert_eq!(policies.local("y", "nyaa.example"), None);
+        assert_eq!(policies.local("x", "source.example"), Some(false));
+        assert_eq!(policies.local("y", "source.example"), None);
     }
 
     #[test]

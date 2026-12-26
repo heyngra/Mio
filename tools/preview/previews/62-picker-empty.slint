@@ -44,7 +44,7 @@ export component Preview inherits Window {
             initials: "FB",
             sources: [
                 { title: "Samsung T7", subtitle: "Anime/Frieren, 10 files" },
-                { title: "Torrent sources", subtitle: "Nyaa, SubsPlease, 28 episodes" },
+                { title: "Torrent sources", subtitle: "Source A, Source C, 28 episodes" },
             ],
             tabs: [
                 { label: "Episodes", count: "", on: true, disabled: false },
@@ -151,9 +151,9 @@ export component Preview inherits Window {
         empty-title: "No releases for episode 6";
         empty-hint: "";
         sources: [
-            { name: "Nyaa", note: "no results", failed: false },
-            { name: "SubsPlease", note: "no results", failed: false },
-            { name: "AnimeTosho", note: "couldn't be reached", failed: true },
+            { name: "Source A", note: "no results", failed: false },
+            { name: "Source C", note: "no results", failed: false },
+            { name: "Source B", note: "couldn't be reached", failed: true },
         ];
     }
     status-bar := Rectangle {

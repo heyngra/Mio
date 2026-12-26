@@ -830,7 +830,7 @@ mod resolver_tests {
         let pinned = pin_udp_trackers(
             &resolver,
             urls(&[
-                "udp://tracker.opentrackr.org:1337/announce",
+                "udp://tracker.example.net:1337/announce",
                 "udp://203.0.113.8:6969/announce",
             ]),
         )

@@ -1129,6 +1129,7 @@ impl App {
     fn media_key(&mut self, key: mio_system::keys::MediaKey, source: &mio_system::keys::KeySource) {
         use crate::buttons::Button;
         use mio_system::keys::MediaKey::*;
+        self.user_active();
         match key {
             BrightnessUp => self.step_brightness(5),
             BrightnessDown => self.step_brightness(-5),

@@ -387,7 +387,7 @@ pub mod tests {
     #[test]
     fn a_source_lists_its_media_and_languages() {
         let repo = "https://example.org/Hayase-Extensions/raw/branch/main/index.json";
-        let mut first = source("nyaa", repo);
+        let mut first = source("alpha", repo);
         first.media = Some("sub".into());
         first.languages = vec!["US".into()];
         let row = source_row(2, &first);
@@ -396,7 +396,7 @@ pub mod tests {
         assert_eq!(row.switch, Some(true));
         assert!(row.accent && !row.locked);
 
-        let second = source_row(3, &source("tosho", repo));
+        let second = source_row(3, &source("beta", repo));
         assert_eq!(second.sub, "");
     }
 
@@ -455,7 +455,7 @@ pub mod tests {
 
     #[test]
     fn the_settings_page_lists_the_switch_then_each_setting_in_order() {
-        let mut s = source("nyaa", "https://example.org/index.json");
+        let mut s = source("alpha", "https://example.org/index.json");
         s.settings = vec![
             setting("key", SettingKind::Text, true),
             setting("raw", SettingKind::Toggle, false),
@@ -522,7 +522,7 @@ pub mod tests {
             state,
         };
         s.hosts = vec![
-            host("nyaa.example", false, HostState::Allowed),
+            host("source.example", false, HostState::Allowed),
             host("10.0.0.5", true, HostState::Settings),
             host("cdn.example", false, HostState::Proposed),
             host("127.0.0.1", true, HostState::Proposed),
@@ -538,7 +538,7 @@ pub mod tests {
             view,
             [
                 ("Allow all", "", "", ""),
-                ("nyaa.example", "", "trash-2", ""),
+                ("source.example", "", "trash-2", ""),
                 ("10.0.0.5", "From settings, local network", "", ""),
                 ("cdn.example", "Not allowed", "", "Allow"),
                 ("127.0.0.1", "Not allowed, local network", "", "Allow"),

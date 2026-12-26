@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 const INDEX: &str = include_str!("fixtures/repo/index.json");
 const ABSTRACT: &str = include_str!("fixtures/repo/sources/abstract.js");
-const NYAALIKE: &str = include_str!("fixtures/repo/sources/nyaalike.js");
+const SEARCH_SOURCE: &str = include_str!("fixtures/repo/sources/search.js");
 const HAYASE: &str = include_str!("fixtures/repo/sources/hayase.js");
 const BROKEN: &str = include_str!("fixtures/repo/sources/broken.js");
 
@@ -36,7 +36,7 @@ fn serve(torrents: &[(String, SocketAddr)]) -> Server {
     let index = INDEX.replace("{{BASE}}", &base);
     server.route("/repo/index.json", move |_| Reply::ok(index.clone()));
     server.text("/repo/sources/abstract.js", ABSTRACT);
-    server.text("/repo/sources/nyaalike.js", NYAALIKE);
+    server.text("/repo/sources/search.js", SEARCH_SOURCE);
     server.text("/repo/sources/hayase.js", HAYASE);
     server.text("/repo/sources/broken.js", BROKEN);
     let torrents = torrents.to_vec();
