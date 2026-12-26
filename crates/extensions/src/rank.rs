@@ -337,6 +337,37 @@ impl Default for Prefs {
     }
 }
 
+fn trackers(magnet: &str) -> impl Iterator<Item = &str> {
+    magnet
+        .strip_prefix("magnet:?")
+        .unwrap_or_default()
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .filter(|(key, value)| (*key == "tr" || key.starts_with("tr.")) && !value.is_empty())
+        .map(|(_, value)| value)
+}
+
+fn add_trackers(link: &mut String, other: &str) {
+    if !link.starts_with("magnet:?") {
+        return;
+    }
+    let plain = |tracker: &str| {
+        tracker
+            .to_ascii_lowercase()
+            .replace("%3a", ":")
+            .replace("%2f", "/")
+    };
+    let mut known: Vec<String> = trackers(link).map(plain).collect();
+    for tracker in trackers(other) {
+        let key = plain(tracker);
+        if !known.contains(&key) {
+            link.push_str("&tr=");
+            link.push_str(tracker);
+            known.push(key);
+        }
+    }
+}
+
 pub fn merge(answers: Vec<(String, Vec<Raw>)>, prefs: &Prefs) -> Vec<Release> {
     let mut releases: Vec<Release> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
@@ -367,6 +398,7 @@ pub fn merge(answers: Vec<(String, Vec<Raw>)>, prefs: &Prefs) -> Vec<Release> {
                     if !opens(&existing.link) && opens(&release.link) {
                         existing.link = release.link.clone();
                     }
+                    add_trackers(&mut existing.link, &release.link);
                     if existing.size == 0 {
                         existing.size = release.size;
                     }
@@ -498,6 +530,55 @@ mod tests {
         assert_eq!(merged[2].hash, h3);
         assert_eq!(merged.iter().filter(|r| r.best).count(), 1);
         assert!(merged[1].best);
+    }
+
+    #[test]
+    fn duplicates_keep_the_trackers_of_every_source() {
+        let bare = format!("magnet:?xt=urn:btih:{H1}");
+        let linked = |link: &str, accuracy: &str| {
+            let mut raw = raw("[G] Show - 01", H1, 10, accuracy);
+            raw.link = link.to_string();
+            vec![raw]
+        };
+        let one = format!("{bare}&tr=udp%3A%2F%2Fone.example%3A80%2Fannounce");
+        let both = format!(
+            "{bare}&tr=udp://one.example:80/announce&tr.1=udp://two.example:80/announce&tr="
+        );
+        let file = "https://source.example/1.torrent";
+        let two = "&tr=udp://two.example:80/announce";
+        let cases = [
+            (vec![bare.as_str(), one.as_str()], one.clone()),
+            (vec![one.as_str(), bare.as_str()], one.clone()),
+            (vec![one.as_str(), both.as_str()], format!("{one}{two}")),
+            (
+                vec![bare.as_str(), one.as_str(), both.as_str()],
+                format!("{one}{two}"),
+            ),
+            (vec![H1, one.as_str()], one.clone()),
+            (vec![file, one.as_str()], file.to_string()),
+            (vec![bare.as_str(), file], bare.clone()),
+        ];
+        for (links, want) in cases {
+            for accuracies in [["high", "low", "low"], ["low", "low", "low"]] {
+                let answers = links
+                    .iter()
+                    .zip(accuracies)
+                    .map(|(link, accuracy)| (link.to_string(), linked(link, accuracy)))
+                    .collect();
+                let merged = merge(answers, &Prefs::default());
+                assert_eq!(merged.len(), 1);
+                assert_eq!(merged[0].link, want, "{links:?}");
+            }
+        }
+        let swapped = merge(
+            vec![
+                ("a".into(), linked(&one, "low")),
+                ("b".into(), linked(&bare, "high")),
+            ],
+            &Prefs::default(),
+        );
+        assert_eq!(swapped[0].sources, ["b", "a"]);
+        assert_eq!(swapped[0].link, one);
     }
 
     #[test]
