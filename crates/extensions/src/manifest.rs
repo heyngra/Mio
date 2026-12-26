@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn shiru_source_with_settings() {
-        let json = r#"[{"id":"nyaa","name":"Nyaa","version":"0.0.3","main":"sources/nyaa","update":"gh:u/r/nyaasearch","type":"torrent",
+        let json = r#"[{"id":"alpha","name":"Source A","version":"0.0.3","main":"sources/search","update":"gh:u/r/extensions","type":"torrent",
             "speed":"slow","accuracy":"medium","settings":[
               {"type":"text","key":"apiKey","label":"API Key","secret":true,"required":true},
               {"type":"toggle","key":"strict","label":"Strict"},
@@ -299,8 +299,8 @@ mod tests {
             panic!("sources")
         };
         let s = &list[0];
-        assert_eq!(s.main, ["sources/nyaa"]);
-        assert_eq!(s.update, ["gh:u/r/nyaasearch"]);
+        assert_eq!(s.main, ["sources/search"]);
+        assert_eq!(s.update, ["gh:u/r/extensions"]);
         assert!(s.supported());
         assert_eq!(s.settings.len(), 4);
         assert!(s.settings[0].secret && s.settings[0].required);

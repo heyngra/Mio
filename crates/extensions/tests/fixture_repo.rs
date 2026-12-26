@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 const INDEX: &str = include_str!("fixtures/repo/index.json");
 const ABSTRACT: &str = include_str!("fixtures/repo/sources/abstract.js");
-const NYAALIKE: &str = include_str!("fixtures/repo/sources/nyaalike.js");
+const SEARCH_SOURCE: &str = include_str!("fixtures/repo/sources/search.js");
 const HAYASE: &str = include_str!("fixtures/repo/sources/hayase.js");
 const BROKEN: &str = include_str!("fixtures/repo/sources/broken.js");
 
@@ -29,7 +29,7 @@ fn serve(seeded_hash: &str, peer: std::net::SocketAddr) -> Server {
     let index = INDEX.replace("{{BASE}}", &base);
     server.route("/repo/index.json", move |_| Reply::ok(index.clone()));
     server.text("/repo/sources/abstract.js", ABSTRACT);
-    server.text("/repo/sources/nyaalike.js", NYAALIKE);
+    server.text("/repo/sources/search.js", SEARCH_SOURCE);
     server.text("/repo/sources/hayase.js", HAYASE);
     server.text("/repo/sources/broken.js", BROKEN);
 
@@ -125,14 +125,14 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
             .unwrap_or_else(|| panic!("no source {id}"))
     };
     assert_eq!(sources.len(), 4);
-    assert_eq!(by_id("fixture-nyaa").status, Status::Ready);
+    assert_eq!(by_id("fixture-search").status, Status::Ready);
     assert_eq!(by_id("fixture-hayase").status, Status::Ready);
     assert_eq!(by_id("fixture-broken").status, Status::Ready);
     assert_eq!(by_id("fixture-nzb").status, Status::Unsupported);
-    assert_eq!(by_id("fixture-nyaa").values["api"], server.url("/api"));
-    assert_eq!(by_id("fixture-nyaa").values["trusted"], false);
+    assert_eq!(by_id("fixture-search").values["api"], server.url("/api"));
+    assert_eq!(by_id("fixture-search").values["trusted"], false);
     assert!(
-        by_id("fixture-nyaa")
+        by_id("fixture-search")
             .settings
             .iter()
             .any(|s| s.key == "token" && s.secret)
@@ -140,27 +140,28 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
     assert_eq!(by_id("fixture-hayase").values["api"], server.url("/api"));
     assert_eq!(ext.repositories(), [server.url("/repo/index.json")]);
 
-    let nyaa = by_id("fixture-nyaa");
-    assert!(!nyaa.hosts_confirmed);
-    assert!(nyaa.hosts_pending());
+    let search = by_id("fixture-search");
+    assert!(!search.hosts_confirmed);
+    assert!(search.hosts_pending());
     assert!(
-        nyaa.hosts
+        search
+            .hosts
             .iter()
             .any(|h| h.host == "127.0.0.1" && h.local && h.state == HostState::Proposed),
         "{:?}",
-        nyaa.hosts
+        search.hosts
     );
     let unconfirmed = ask(&ext, request(5, false));
     assert!(unconfirmed.releases.is_empty() && unconfirmed.failures.is_empty());
     confirm(&ext, &sources);
-    let nyaa = ext
+    let search = ext
         .sources()
         .into_iter()
-        .find(|s| s.id == "fixture-nyaa")
+        .find(|s| s.id == "fixture-search")
         .unwrap();
-    assert!(nyaa.hosts_confirmed && !nyaa.hosts_pending());
+    assert!(search.hosts_confirmed && !search.hosts_pending());
 
-    assert!(wait(|done| ext.validate("fixture-nyaa", done)).unwrap());
+    assert!(wait(|done| ext.validate("fixture-search", done)).unwrap());
     assert!(wait(|done| ext.validate("fixture-hayase", done)).unwrap());
     assert!(!wait(|done| ext.validate("fixture-broken", done)).unwrap());
 
@@ -172,13 +173,13 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
         "{:?}",
         outcome.failures
     );
-    assert_eq!(outcome.answered, ["fixture-nyaa", "fixture-hayase"]);
+    assert_eq!(outcome.answered, ["fixture-search", "fixture-hayase"]);
 
     let titles: Vec<&str> = outcome.releases.iter().map(|r| r.title.as_str()).collect();
     assert_eq!(outcome.releases.len(), 3, "{titles:?}");
     let top = &outcome.releases[0];
     assert_eq!(top.hash, hash);
-    assert_eq!(top.sources, ["fixture-hayase", "fixture-nyaa"]);
+    assert_eq!(top.sources, ["fixture-hayase", "fixture-search"]);
     assert_eq!(top.seeders, 50);
     assert_eq!(top.resolution, Some(1080));
     assert_eq!(top.group.as_deref(), Some("Fixture"));
@@ -210,13 +211,13 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
 
     ext.set_enabled("fixture-hayase", false);
     let without = ask(&ext, request(5, false));
-    assert_eq!(without.answered, ["fixture-nyaa"]);
+    assert_eq!(without.answered, ["fixture-search"]);
     assert_eq!(without.releases[0].seeders, 40);
     ext.set_enabled("fixture-hayase", true);
 
     let hits = server.hit_count("/api/search");
     ext.set_settings(
-        "fixture-nyaa",
+        "fixture-search",
         BTreeMap::from([
             ("token".to_string(), json!("s3cret")),
             ("trusted".to_string(), json!(true)),
@@ -224,13 +225,13 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
     );
     let trusted = ask(&ext, request(5, false));
     assert!(server.hit_count("/api/search") > hits);
-    let nyaa_only: Vec<_> = trusted
+    let search_only: Vec<_> = trusted
         .releases
         .iter()
-        .filter(|r| r.sources == ["fixture-nyaa"])
+        .filter(|r| r.sources == ["fixture-search"])
         .collect();
     assert_eq!(
-        nyaa_only.len(),
+        search_only.len(),
         1,
         "the untrusted 720p row is filtered out by this.settings.trusted"
     );
@@ -242,13 +243,16 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
     );
 
     ext.set_settings(
-        "fixture-nyaa",
+        "fixture-search",
         BTreeMap::from([
             ("token".to_string(), json!("s3cret")),
             ("trusted".to_string(), json!(false)),
         ]),
     );
-    let saved = store.setting("ext.settings.fixture-nyaa").unwrap().unwrap();
+    let saved = store
+        .setting("ext.settings.fixture-search")
+        .unwrap()
+        .unwrap();
     assert!(
         saved.contains("s3cret") && !saved.contains("trusted"),
         "{saved}"
@@ -270,14 +274,14 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
         again
             .sources()
             .iter()
-            .find(|s| s.id == "fixture-nyaa")
+            .find(|s| s.id == "fixture-search")
             .unwrap()
             .values["token"],
         "s3cret"
     );
     again.remove_repository(&server.url("/repo/index.json"));
-    assert_eq!(store.setting("ext.settings.fixture-nyaa").unwrap(), None);
-    assert_eq!(store.setting("ext.hosts.fixture-nyaa").unwrap(), None);
+    assert_eq!(store.setting("ext.settings.fixture-search").unwrap(), None);
+    assert_eq!(store.setting("ext.hosts.fixture-search").unwrap(), None);
 }
 
 #[test]

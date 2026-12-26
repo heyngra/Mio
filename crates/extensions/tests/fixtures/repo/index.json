@@ -1,14 +1,14 @@
 [
   {
-    "id": "fixture-nyaa",
-    "name": "Fixture Nyaa",
+    "id": "fixture-search",
+    "name": "Fixture Search",
     "version": "1.0.0",
-    "main": "sources/nyaalike.js",
+    "main": "sources/search.js",
     "update": "{{BASE}}/repo",
     "type": "torrent",
     "speed": "fast",
     "accuracy": "medium",
-    "description": "A small Nyaa-like source for tests: a JSON search API, filtered by episode with anitomyscript.",
+    "description": "A small source for tests: a JSON search API, filtered by episode with anitomyscript.",
     "settings": [
       { "type": "text", "key": "api", "label": "API", "default": "{{BASE}}/api" },
       { "type": "text", "key": "token", "label": "Token", "secret": true },

@@ -455,7 +455,10 @@ mod tests {
             H1
         );
         assert_eq!(info_hash("", H1), H1);
-        assert_eq!(info_hash("", "https://nyaa.si/download/1.torrent"), "");
+        assert_eq!(
+            info_hash("", "https://source.example/download/1.torrent"),
+            ""
+        );
         assert_eq!(
             info_hash("", "magnet:?xt=urn:btih:3WBFL3G4PSSV7MF37AJSHWDQMLNR63I4"),
             H1

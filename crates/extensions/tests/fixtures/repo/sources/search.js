@@ -1,6 +1,6 @@
 import AbstractSource from './abstract.js'
 
-export default new class FixtureNyaa extends AbstractSource {
+export default new class FixtureSearch extends AbstractSource {
   async #search (title) {
     const res = await fetch(`${this.settings.api}/search?q=${encodeURIComponent(title)}`, {
       headers: { 'X-Token': this.settings.token ?? '' }

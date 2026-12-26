@@ -19,8 +19,8 @@ const SOURCES: [(&str, &str); 4] = [
         include_str!("../../extensions/tests/fixtures/repo/sources/abstract.js"),
     ),
     (
-        "nyaalike.js",
-        include_str!("../../extensions/tests/fixtures/repo/sources/nyaalike.js"),
+        "search.js",
+        include_str!("../../extensions/tests/fixtures/repo/sources/search.js"),
     ),
     (
         "hayase.js",

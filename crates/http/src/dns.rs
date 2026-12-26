@@ -435,9 +435,9 @@ mod tests {
 
     #[test]
     fn a_query_asks_recursively_for_one_name_with_edns() {
-        let q = query(0xBEEF, "Nyaa.si.", AAAA).unwrap();
+        let q = query(0xBEEF, "Host.example.", AAAA).unwrap();
         let mut want = vec![0xBE, 0xEF, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 1];
-        want.extend(b"\x04Nyaa\x02si\x00");
+        want.extend(b"\x04Host\x07example\x00");
         want.extend([0, 28, 0, 1]);
         want.extend([0, 0, 41, 0x04, 0xD0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(q, want);
@@ -451,7 +451,7 @@ mod tests {
     fn answers_give_their_addresses_and_the_shortest_ttl() {
         let m = reply(
             7,
-            "nyaa.si",
+            "host.example",
             A,
             &[
                 record(&QNAME, A, 300, &[203, 0, 113, 9]),
@@ -460,7 +460,7 @@ mod tests {
             ],
         );
         assert_eq!(
-            parse(&m, 7, "NYAA.si.").unwrap(),
+            parse(&m, 7, "HOST.example.").unwrap(),
             Reply::Answer(Answer {
                 ips: vec![v4("203.0.113.9"), v4("203.0.113.10")],
                 ttl: 120
@@ -468,12 +468,12 @@ mod tests {
         );
         let m = reply(
             8,
-            "nyaa.si",
+            "host.example",
             AAAA,
             &[record(&QNAME, AAAA, 60, &v6_bytes("2001:db8::7"))],
         );
         assert_eq!(
-            parse(&m, 8, "nyaa.si").unwrap(),
+            parse(&m, 8, "host.example").unwrap(),
             Reply::Answer(Answer {
                 ips: vec![v6("2001:db8::7")],
                 ttl: 60

@@ -204,7 +204,7 @@ SCREENS["night-picker-all"] = () => {
       <div class="dim ell" style="font-size:14px;margin-top:5px">[Judas] Dandadan (Season 1) [1080p][HEVC x265 10bit][Dual-Audio]</div></div>
     <div style="width:70px;font-weight:700">1080p</div><div style="width:90px" class="dim">5.8 GB</div>
     <div style="width:80px;color:var(--ok);font-weight:700" class="row gap4">${ic("arrow-up", "i16")}1.4k</div>
-    <div style="width:60px" class="dim">73</div><div style="width:90px" class="dim">3 d</div><div style="width:100px"><span class="tag">Nyaa</span></div></div>`;
+    <div style="width:60px" class="dim">73</div><div style="width:90px" class="dim">3 d</div><div style="width:100px"><span class="tag">Source A</span></div></div>`;
   const marker = `<div class="row gap16" style="padding:14px 18px;border-radius:16px;border:1px solid transparent">`;
   const at = html.indexOf(marker, html.indexOf(marker) + 10);
   return (html.slice(0, at) + row + html.slice(at))

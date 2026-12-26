@@ -168,7 +168,7 @@ SCREENS.series = (o = {}) => {
       </div>
       <div class="panel" style="width:330px;padding:6px 0">
         ${listRow("hard-drive", "Samsung T7", "Anime/Frieren, 10 files", "", { accent: true })}
-        ${o.noSources ? listRow("magnet", "No torrent sources", "Add one in Settings → Extensions", "") : listRow("magnet", "Torrent sources", "Nyaa, SubsPlease, 28 episodes", "")}
+        ${o.noSources ? listRow("magnet", "No torrent sources", "Add one in Settings → Extensions", "") : listRow("magnet", "Torrent sources", "Source A, Source C, 28 episodes", "")}
       </div>
     </div>
     <div class="row gap12" style="margin-top:30px">
@@ -319,7 +319,7 @@ SCREENS.torrents = () => {
         <div style="width:270px;height:152px;border-radius:12px;overflow:hidden;position:relative;flex:none"><img src="${epThumb(s, 7)}" style="width:100%;height:100%;object-fit:cover">
           <div class="prog"><div style="width:39%"></div></div></div>
         <div class="grow">
-          <div class="row gap8"><span class="tag accent">${ic("arrow-down", "i16")}Downloading</span><span class="tag">Nyaa</span><span class="tag">1080p</span><span class="tag">HEVC</span></div>
+          <div class="row gap8"><span class="tag accent">${ic("arrow-down", "i16")}Downloading</span><span class="tag">Source A</span><span class="tag">1080p</span><span class="tag">HEVC</span></div>
           <div class="ell" style="font-size:24px;font-weight:700;margin-top:10px">${title(s)}</div>
           <div class="ell" style="font-weight:600;margin-top:2px">Episode 7, ${epTitle(s, 7)}</div>
           <div class="dim ell" style="font-size:14px;margin-top:6px">[Judas] Sousou no Frieren S1 (BD 1080p HEVC x265 10bit Dual-Audio), 34.2 GB</div>
@@ -396,11 +396,11 @@ SCREENS["torrent-picker"] = (o = {}) => {
     ${o.table || `<div class="row gap16 faint" style="padding:18px 18px 8px;font-size:14px;font-weight:700;">
       <div class="grow">Release</div><div style="width:70px">Quality</div><div style="width:90px">Size</div><div style="width:80px">Seeds</div><div style="width:60px">Peers</div><div style="width:90px">Age</div><div style="width:100px">Source</div></div>
     <div class="col gap4" style="max-height:calc(100% - 290px);overflow:hidden">
-      ${r(true, "SubsPlease", "[SubsPlease] Dandadan - 06 (1080p) [A1B2C3D4].mkv", "1080p", "1.4 GB", "2.1k", "96", "2 h", ["Simulcast"], "SubsPlease")}
-      ${r(false, "Erai-raws", "[Erai-raws] Dandadan - 06 [1080p][Multiple Subtitle][HEVC].mkv", "1080p", "720 MB", "640", "41", "2 h", ["HEVC", "Multi-sub"], "Nyaa")}
-      ${r(false, "ToonsHub", "Dandadan S01E06 1080p CR WEB-DL AAC2.0 H 264-ToonsHub", "1080p", "1.3 GB", "312", "22", "3 h", ["WEB-DL"], "Nyaa")}
-      ${r(false, "Judas", "[Judas] Dandadan - S01E06 [1080p][HEVC x265 10bit][Dual-Audio]", "1080p", "480 MB", "188", "12", "5 h", ["Dual audio", "10-bit"], "AnimeTosho")}
-      ${o.stutter ? r(false, "ASW", "[ASW] Dandadan - 06 [1080p AV1 Opus].mkv", "1080p", "310 MB", "950", "60", "2 h", ["AV1"], "Nyaa", { dim: true, warn: true }) : r(false, "SubsPlease", "[SubsPlease] Dandadan - 06 (720p) [E5F6A7B8].mkv", "720p", "720 MB", "820", "30", "2 h", [], "SubsPlease")}
+      ${r(true, "SubsPlease", "[SubsPlease] Dandadan - 06 (1080p) [A1B2C3D4].mkv", "1080p", "1.4 GB", "2.1k", "96", "2 h", ["Simulcast"], "Source C")}
+      ${r(false, "Erai-raws", "[Erai-raws] Dandadan - 06 [1080p][Multiple Subtitle][HEVC].mkv", "1080p", "720 MB", "640", "41", "2 h", ["HEVC", "Multi-sub"], "Source A")}
+      ${r(false, "ToonsHub", "Dandadan S01E06 1080p CR WEB-DL AAC2.0 H 264-ToonsHub", "1080p", "1.3 GB", "312", "22", "3 h", ["WEB-DL"], "Source A")}
+      ${r(false, "Judas", "[Judas] Dandadan - S01E06 [1080p][HEVC x265 10bit][Dual-Audio]", "1080p", "480 MB", "188", "12", "5 h", ["Dual audio", "10-bit"], "Source B")}
+      ${o.stutter ? r(false, "ASW", "[ASW] Dandadan - 06 [1080p AV1 Opus].mkv", "1080p", "310 MB", "950", "60", "2 h", ["AV1"], "Source A", { dim: true, warn: true }) : r(false, "SubsPlease", "[SubsPlease] Dandadan - 06 (720p) [E5F6A7B8].mkv", "720p", "720 MB", "820", "30", "2 h", [], "Source C")}
     </div>`}
     <div class="row gap12" style="position:absolute;left:28px;right:28px;bottom:24px">
       <span class="dim row gap8" style="font-size:14px">${ic("memory-stick", "i16")}3.4 GB RAM free</span><div class="grow"></div>
@@ -414,9 +414,9 @@ SCREENS["picker-empty"] = () => SCREENS["torrent-picker"]({
     <div style="color:var(--dim);display:grid;place-items:center">${ic("search-x", "i36")}</div>
     <h2 style="margin-top:20px">No releases for episode 6</h2>
     <div class="panel" style="width:480px;margin-top:26px;padding:6px 0">
-      <div class="row gap12" style="height:52px;padding:0 18px"><span class="faint">${ic("circle-minus", "i20")}</span><span><b style="font-weight:600">Nyaa</b> <span class="dim">no results</span></span></div>
-      <div class="row gap12" style="height:52px;padding:0 18px"><span class="faint">${ic("circle-minus", "i20")}</span><span><b style="font-weight:600">SubsPlease</b> <span class="dim">no results</span></span></div>
-      <div class="row gap12" style="height:52px;padding:0 18px;color:var(--warn)">${ic("triangle-alert", "i20")}<span><b style="font-weight:600">AnimeTosho</b> couldn't be reached</span><div class="grow"></div><span style="font-weight:700;color:var(--accent)">Retry</span></div>
+      <div class="row gap12" style="height:52px;padding:0 18px"><span class="faint">${ic("circle-minus", "i20")}</span><span><b style="font-weight:600">Source A</b> <span class="dim">no results</span></span></div>
+      <div class="row gap12" style="height:52px;padding:0 18px"><span class="faint">${ic("circle-minus", "i20")}</span><span><b style="font-weight:600">Source C</b> <span class="dim">no results</span></span></div>
+      <div class="row gap12" style="height:52px;padding:0 18px;color:var(--warn)">${ic("triangle-alert", "i20")}<span><b style="font-weight:600">Source B</b> couldn't be reached</span><div class="grow"></div><span style="font-weight:700;color:var(--accent)">Retry</span></div>
     </div></div>`,
   footer: `<div class="row gap12" style="font-size:14px;font-weight:600">${toggle(false)}Always pick best</div>`,
 });
@@ -504,9 +504,9 @@ SCREENS["settings-network"] = () => settings("Network & VPN", `
 SCREENS["settings-extensions"] = () => settings("Extensions", `
   <div class="row gap12"><h2>Extensions</h2><div class="grow"></div><div class="btn sm">${ic("refresh-cw", "i20")}Check updates</div><div class="btn sm primary">${ic("plus", "i20")}Add repository</div></div>
   ${group("Torrent sources", `
-    ${listRow("puzzle", "Nyaa", "Sub, All languages", `<span class="tag">Medium accuracy</span>${toggle(true)}`, { accent: true })}
-    ${listRow("puzzle", "SubsPlease", "Sub, English", `<span class="tag ok">High accuracy</span>${toggle(true)}`, { accent: true })}
-    ${listRow("puzzle", "AnimeTosho", "", `<span class="tag">Medium accuracy</span>${toggle(false)}`)}`)}
+    ${listRow("puzzle", "Source A", "Sub, All languages", `<span class="tag">Medium accuracy</span>${toggle(true)}`, { accent: true })}
+    ${listRow("puzzle", "Source C", "Sub, English", `<span class="tag ok">High accuracy</span>${toggle(true)}`, { accent: true })}
+    ${listRow("puzzle", "Source B", "", `<span class="tag">Medium accuracy</span>${toggle(false)}`)}`)}
   ${group("Repositories", `
     ${listRow("link", "Hayase-Extensions", "example.org/u/Hayase-Extensions, 4 extensions", `<div class="btn sm icon ghost">${ic("trash-2", "i20")}</div>`)}
     ${listRow("link", "shiru-extensions", "github.com/…/shiru-extensions, 6 extensions", `<div class="btn sm icon ghost">${ic("trash-2", "i20")}</div>`)}`)}
@@ -523,7 +523,7 @@ SCREENS["extension-settings"] = () => settings("Extensions", `
   <div class="btn sm">${ic("chevron-left", "i20")}Back</div>
   <div class="row gap20" style="margin-top:22px">
     <div style="color:var(--accent);display:grid;place-items:center">${ic("puzzle", "i28")}</div>
-    <div class="grow"><h2 style="font-size:24px">AnimeTosho</h2></div>
+    <div class="grow"><h2 style="font-size:24px">Source B</h2></div>
   </div>
   <div class="row gap8" style="margin-top:18px"><span class="tag">Medium accuracy</span><span class="tag">Moderate speed</span><span class="tag warn">${ic("triangle-alert", "i16")}Unregulated</span></div>
   <div class="row gap12" style="margin-top:12px;font-size:14px"><span style="color:var(--warn)">${ic("triangle-alert", "i16")}</span><span class="dim">Anyone can upload to this source without an account. Releases may be mislabelled.</span></div>
