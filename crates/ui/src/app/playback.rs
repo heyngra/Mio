@@ -125,6 +125,8 @@ impl App {
             back_to,
             series_back: self.view.series_back,
             overlay_shown: true,
+            pointer_pos: self.view.pointer_pos,
+            touch_input: self.view.touch_input,
             file_dir: path.parent().map(Path::to_path_buf),
             ..PlayerView::new()
         };
@@ -662,11 +664,19 @@ impl App {
     }
 
     pub(super) fn poke_overlay(&mut self, force: bool) {
-        if !force && self.view.overlay_shown && self.view.last_poke.elapsed() < POKE_THROTTLE {
+        let now = Instant::now();
+        let was_shown = self.view.overlay_shown;
+        if !force && was_shown && now.saturating_duration_since(self.view.last_poke) < POKE_THROTTLE
+        {
             return;
         }
-        self.view.last_poke = Instant::now();
+        self.view.tap_timer.stop();
+        self.view.last_poke = now;
+        if !was_shown {
+            self.view.shown_at = now;
+        }
         self.view.overlay_shown = true;
+        self.view.hide_guard.clear();
         self.live
             .overlay_timer
             .start(TimerMode::SingleShot, OVERLAY_TIMEOUT, || {
@@ -680,7 +690,11 @@ impl App {
         if self.view.scrub.is_some() || self.view.gesture.pressed() {
             return;
         }
+        self.view.tap_timer.stop();
         self.view.overlay_shown = false;
+        self.view
+            .hide_guard
+            .hidden(Instant::now(), self.view.pointer_pos, false);
         self.reset_bar();
         self.sync_player();
         self.retime();
@@ -723,11 +737,45 @@ impl App {
         )
     }
 
+    pub(super) fn set_touch_input(&mut self, touch: bool) {
+        self.view.touch_input = touch;
+    }
+
+    pub(super) fn cursor_moved(&mut self, x: f32, y: f32) {
+        self.view.touch_input = false;
+        self.view.pointer_pos = Some((x, y));
+        if self.ignore_input || !self.watching() {
+            return;
+        }
+        let on_video = self.video_on_main()
+            || self
+                .ui()
+                .is_some_and(|ui| ui.global::<crate::Player>().get_over_video());
+        if !on_video {
+            return;
+        }
+        self.wake_on_pointer_move();
+    }
+
     pub(super) fn pointer_moved(&mut self) {
         if self.ignore_input || !self.watching() {
             return;
         }
-        self.poke_overlay(false);
+        self.wake_on_pointer_move();
+    }
+
+    fn wake_on_pointer_move(&mut self) {
+        if self.view.overlay_shown {
+            self.poke_overlay(false);
+            return;
+        }
+        if self
+            .view
+            .hide_guard
+            .should_wake(Instant::now(), self.view.pointer_pos)
+        {
+            self.poke_overlay(false);
+        }
     }
 
     pub(super) fn set_volume_fraction(&mut self, fraction: f32) {
