@@ -352,7 +352,11 @@ struct PlayerView {
     back_to: Screen,
     series_back: Screen,
     overlay_shown: bool,
+    shown_at: Instant,
     last_poke: Instant,
+    pointer_pos: Option<(f32, f32)>,
+    touch_input: bool,
+    hide_guard: crate::gesture::HideGuard,
     menu: Option<(Menu, ListNav)>,
     popup: Option<playerui::Popup>,
     speed_timer: Timer,
@@ -422,11 +426,16 @@ impl PlayerLive {
 
 impl PlayerView {
     fn new() -> Self {
+        let now = Instant::now();
         Self {
             back_to: Screen::Home,
             series_back: Screen::Home,
             overlay_shown: false,
-            last_poke: Instant::now(),
+            shown_at: now,
+            last_poke: now,
+            pointer_pos: None,
+            touch_input: false,
+            hide_guard: Default::default(),
             menu: None,
             popup: None,
             speed_timer: Timer::default(),

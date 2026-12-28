@@ -8,6 +8,9 @@ pub const CANCEL_PX: f32 = 80.0;
 pub const HOLD_AFTER: Duration = Duration::from_millis(450);
 pub const DOUBLE_TAP: Duration = Duration::from_millis(300);
 pub const JUMP_SECS: f64 = 10.0;
+pub const HIDE_COOLDOWN: Duration = Duration::from_millis(250);
+pub const WAKE_MOVE_PX: f32 = 8.0;
+pub const EXPLICIT_WAKE_PX: f32 = 24.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Zone {
@@ -284,6 +287,47 @@ pub enum ToggleEffect {
     CloseSheet,
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub struct HideGuard {
+    anchor: Option<(f32, f32)>,
+    hidden_at: Option<Instant>,
+}
+
+impl HideGuard {
+    pub fn hidden(&mut self, now: Instant, pos: Option<(f32, f32)>, explicit: bool) {
+        self.anchor = pos;
+        self.hidden_at = explicit.then_some(now);
+    }
+
+    pub fn clear(&mut self) {
+        self.anchor = None;
+        self.hidden_at = None;
+    }
+
+    pub fn should_wake(&mut self, now: Instant, pos: Option<(f32, f32)>) -> bool {
+        let in_cooldown = self
+            .hidden_at
+            .is_some_and(|at| now.saturating_duration_since(at) < HIDE_COOLDOWN);
+        let Some(pos) = pos else {
+            return !in_cooldown;
+        };
+        let Some(anchor) = self.anchor else {
+            if in_cooldown {
+                self.anchor = Some(pos);
+                return false;
+            }
+            return true;
+        };
+        let threshold = if in_cooldown {
+            EXPLICIT_WAKE_PX
+        } else {
+            WAKE_MOVE_PX
+        };
+        let (dx, dy) = (pos.0 - anchor.0, pos.1 - anchor.1);
+        dx * dx + dy * dy >= threshold * threshold
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -460,5 +504,29 @@ mod tests {
         let mut g = Gesture::default();
         g.down(0.0, 0.0);
         g.moved(50.0, 0.0, 0.0, 0.0, ctx());
+    }
+
+    #[test]
+    fn hide_guard_ignores_small_jitter_and_wakes_on_deliberate_move() {
+        let t0 = Instant::now();
+        let mut guard = HideGuard::default();
+        guard.hidden(t0, Some((100.0, 100.0)), true);
+        // Tiny release jitter during explicit cooldown does not re-show.
+        assert!(!guard.should_wake(t0 + Duration::from_millis(50), Some((103.0, 102.0))));
+        assert!(!guard.should_wake(t0 + Duration::from_millis(100), Some((115.0, 100.0))));
+        // Deliberate large move during cooldown still wakes.
+        assert!(guard.should_wake(t0 + Duration::from_millis(100), Some((130.0, 100.0))));
+        // After cooldown, normal travel threshold applies.
+        assert!(!guard.should_wake(t0 + HIDE_COOLDOWN, Some((104.0, 100.0))));
+        assert!(guard.should_wake(t0 + HIDE_COOLDOWN, Some((110.0, 100.0))));
+    }
+
+    #[test]
+    fn hide_guard_for_auto_hide_wakes_immediately_past_deadzone() {
+        let t0 = Instant::now();
+        let mut guard = HideGuard::default();
+        guard.hidden(t0, Some((200.0, 200.0)), false);
+        assert!(!guard.should_wake(t0 + Duration::from_millis(10), Some((203.0, 203.0))));
+        assert!(guard.should_wake(t0 + Duration::from_millis(10), Some((209.0, 200.0))));
     }
 }

@@ -34,7 +34,7 @@ impl App {
             return;
         }
         self.view.gesture.down(x, y);
-        if !self.prefs.touch_gestures {
+        if !self.view.touch_input || !self.prefs.touch_gestures {
             return;
         }
         self.view
@@ -54,7 +54,11 @@ impl App {
     }
 
     pub(crate) fn video_move(&mut self, x: f32, y: f32, w: f32, h: f32) {
-        if self.ignore_input || !self.view.gesture.pressed() || !self.prefs.touch_gestures {
+        if self.ignore_input
+            || !self.view.gesture.pressed()
+            || !self.view.touch_input
+            || !self.prefs.touch_gestures
+        {
             return;
         }
         let ctx = self.gesture_context();
@@ -110,7 +114,7 @@ impl App {
             self.close_menu();
             return;
         }
-        if !self.prefs.touch_gestures {
+        if !self.view.touch_input || !self.prefs.touch_gestures {
             self.toggle_controls();
             return;
         }
@@ -133,12 +137,16 @@ impl App {
     }
 
     pub(super) fn toggle_controls(&mut self) {
-        let just_now = self.view.last_poke.elapsed() < POKE_THROTTLE;
+        self.view.tap_timer.stop();
+        let just_now = self.view.shown_at.elapsed() < POKE_THROTTLE;
         match gesture::toggle_controls(self.view.overlay_shown, just_now, self.view.menu.is_some())
         {
             ToggleEffect::CloseSheet => self.close_menu(),
             ToggleEffect::Hide => {
                 self.view.overlay_shown = false;
+                self.view
+                    .hide_guard
+                    .hidden(Instant::now(), self.view.pointer_pos, true);
                 self.live.overlay_timer.stop();
                 self.sync_player();
                 self.retime();

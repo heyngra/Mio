@@ -610,6 +610,7 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
                 if let Some(ui) = weak.upgrade() {
                     ui.set_mouse_active(false);
                 }
+                with_app(|a| a.set_touch_input(true));
                 match touch.phase {
                     TouchPhase::Started => {
                         let mut active = touches.borrow_mut();
@@ -639,9 +640,19 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
                     ui.set_mouse_active(true);
                 }
                 cursor.set((position.x, position.y));
-                with_app(App::user_active);
+                let scale = f64::from(window.scale_factor());
+                let x = (position.x / scale) as f32;
+                let y = (position.y / scale) as f32;
+                with_app(move |a| {
+                    a.user_active();
+                    a.cursor_moved(x, y);
+                });
             }
             WindowEvent::MouseInput { state, .. } => {
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_mouse_active(true);
+                }
+                with_app(|a| a.set_touch_input(false));
                 if *state == ElementState::Pressed {
                     with_app(|a| a.choices.multi_touch = false);
                 }
