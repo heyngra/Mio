@@ -86,11 +86,14 @@ struct Candidate {
 
 fn candidates(files: &[BatchFile]) -> Vec<Candidate> {
     let named = named_candidates(files);
-    if named.is_empty() {
-        numbered_candidates(files)
-    } else {
-        named
+    if !named.is_empty() {
+        return named;
     }
+    let numbered = numbered_candidates(files);
+    if !numbered.is_empty() {
+        return numbered;
+    }
+    special_candidates(files)
 }
 
 fn bare_numbers(words: &str) -> Vec<(String, u32, u32)> {
@@ -167,6 +170,29 @@ fn named_candidates(files: &[BatchFile]) -> Vec<Candidate> {
         .collect()
 }
 
+fn special_candidates(files: &[BatchFile]) -> Vec<Candidate> {
+    files
+        .iter()
+        .filter(|f| is_video_file(std::path::Path::new(&f.path)))
+        .filter(|f| !is_extra(&f.path))
+        .filter_map(|f| {
+            let parsed = parse_filename(name_of(&f.path));
+            if parsed.season != Some(0) {
+                return None;
+            }
+            let number = parsed.episode?;
+            Some(Candidate {
+                index: f.index,
+                size: f.size,
+                season: Some(0),
+                first: number.number,
+                last: number.last.unwrap_or(number.number).max(number.number),
+                version: number.version.unwrap_or(1),
+            })
+        })
+        .collect()
+}
+
 fn best(found: Vec<&Candidate>) -> Option<usize> {
     found
         .into_iter()
@@ -229,9 +255,38 @@ pub fn pick_episode(files: &[BatchFile], wanted: Wanted) -> Option<usize> {
     if !by_episode.is_empty() {
         return best(by_episode);
     }
-    wanted
+    if let Some(hit) = wanted
         .absolute
         .and_then(|a| best(found.iter().filter(|c| covers(c, a)).collect()))
+    {
+        return Some(hit);
+    }
+
+    let in_season: Vec<&Candidate> = found
+        .iter()
+        .filter(|c| c.season.is_none() || season.is_none() || c.season == season)
+        .collect();
+    let base = in_season.iter().map(|c| c.first).min()?;
+    let last = in_season.iter().map(|c| c.last).max()?;
+    let offset_allowed =
+        season == Some(0) || wanted.episode_count.is_some_and(|count| base > count);
+    let within_count = wanted
+        .episode_count
+        .is_none_or(|count| wanted.episode <= count);
+    if base > 1
+        && offset_allowed
+        && within_count
+        && (base..=last).all(|n| in_season.iter().any(|c| covers(c, n)))
+    {
+        let shifted = base.checked_add(wanted.episode.checked_sub(1)?)?;
+        return best(
+            in_season
+                .into_iter()
+                .filter(|c| covers(c, shifted))
+                .collect(),
+        );
+    }
+    None
 }
 
 pub fn next_file(files: &[BatchFile], current: usize) -> Option<usize> {
@@ -572,5 +627,62 @@ mod tests {
             ..Wanted::default()
         };
         assert_eq!(pick_episode(&files(&["Show - 07.mkv"]), flagged), Some(0));
+    }
+
+    #[test]
+    fn season_zero_specials_with_offset_numbering_match_entry_episodes() {
+        let torrent = files(&[
+            "Monogatari.S00E42.1080p.AMZN.WEB-DL.JPN.DDP2.0.H.264-ToonsHub.mkv",
+            "Monogatari.S00E43.1080p.AMZN.WEB-DL.JPN.DDP2.0.H.264-ToonsHub.mkv",
+        ]);
+        let two = |episode| Wanted {
+            episode,
+            episode_count: Some(2),
+            ..Wanted::default()
+        };
+        assert_eq!(pick_episode(&torrent, two(1)), Some(0));
+        assert_eq!(pick_episode(&torrent, two(2)), Some(1));
+        assert_eq!(pick_episode(&torrent, two(3)), None);
+        assert_eq!(pick_episode(&torrent, want(1)), Some(0));
+        assert_eq!(pick_episode(&torrent, want(2)), Some(1));
+        assert_eq!(next_file(&torrent, 0), Some(1));
+        assert_eq!(next_file(&torrent, 1), None);
+    }
+
+    #[test]
+    fn continued_numbering_beyond_episode_count_maps_by_offset() {
+        let names: Vec<String> = (13..=24)
+            .map(|n| format!("[Group] Show - {n:02} [1080p].mkv"))
+            .collect();
+        let torrent = files(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        let cour_two = |episode| Wanted {
+            episode,
+            episode_count: Some(12),
+            ..Wanted::default()
+        };
+        assert_eq!(pick_episode(&torrent, cour_two(1)), Some(0));
+        assert_eq!(pick_episode(&torrent, cour_two(12)), Some(11));
+        assert_eq!(pick_episode(&torrent, cour_two(25)), None);
+        assert_eq!(pick_episode(&torrent[..6], cour_two(7)), None);
+    }
+
+    #[test]
+    fn partial_and_gapped_batches_are_not_shifted() {
+        let partial = files(&[
+            "[Group] Show - 07 [1080p].mkv",
+            "[Group] Show - 08 [1080p].mkv",
+        ]);
+        let twelve = Wanted {
+            episode: 1,
+            episode_count: Some(12),
+            ..Wanted::default()
+        };
+        assert_eq!(pick_episode(&partial, twelve), None);
+
+        let gapped = files(&["Show S00E10.mkv", "Show S00E42.mkv"]);
+        assert_eq!(pick_episode(&gapped, want(1)), None);
+
+        let mixed = files(&["Show S00E01.mkv", "Show S01E01.mkv", "Show S01E02.mkv"]);
+        assert_eq!(pick_episode(&mixed, want(1)), Some(1));
     }
 }
